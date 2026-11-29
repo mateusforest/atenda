@@ -12,6 +12,20 @@ As telas Configurações, Integrações e Meu painel usam Supabase Auth (SUPABAS
 
 Para integrar uma API HTTPS, configure a busca GET, o parâmetro de consulta e/ou o cadastro POST com JSON. Defina a autenticação e conceda as operações por agente. Na tela Integrações use o agente selecionado ou abra Testar no cartão do agente. O comando buscar abre a consulta e cadastrar abre o formulário para revisão. Cadastros utilizam Idempotency-Key quando o destino oferece suporte.
 
+### Proteção do cadastro
+
+A função limita o cadastro a 24 tentativas por IP e minuto por instância. O controle da borda usa a regra em `ops/signup-firewall.json`, com contadores regionais por IP e um limite inicial de 12 por minuto. As três condições da regra identificam exclusivamente o envio do formulário de cadastro.
+
+Na pasta vinculada ao projeto Atenda, confira as regras atuais com `vercel firewall rules list`. Estes comandos preparam um rascunho de acompanhamento no PowerShell 7.
+
+```powershell
+$signupRule = Get-Content -Raw -LiteralPath ops/signup-firewall.json | ConvertFrom-Json | ConvertTo-Json -Depth 12 -Compress
+vercel firewall rules add --data $signupRule --yes
+vercel firewall diff
+```
+
+Se a regra já existir, use `rules update "Atenda - cadastro público" --data $signupRule` para alterar o rascunho. A publicação da configuração do firewall é uma operação separada do deploy. Revise todos os rascunhos antes de publicá-los. O modo inicial registra excedentes. Após conferir o tráfego de redes compartilhadas, ajuste o limite e troque a ação de excedente de `log` para `rate_limit` para responder HTTP 429 na borda. Para reverter, volte à ação `log` e publique a revisão. [Guia de limites da Vercel](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)
+
 ## Agentes e voz no Windows
 
 Com `OPENAI_API_KEY` no servidor do portal, as sugestões passam ao `gpt-6-luna`, via Responses API. O teste do agente roda na nuvem; nas conversas a IA recebe contexto do canal vinculado. O dono do canal e os assinantes com uma mensalidade vigente podem testar perfis; o piloto de WhatsApp ainda vincula uma conta a um canal. No conector, a mesma variável habilita a transcrição `gpt-transcribe`. Sem chave, o piloto existente identifica o motor local na tela. Em um host Linux com o gateway exposto apenas em loopback na porta 38741, configure `ATENDA_STATE_DIR` (persistente) e `ATENDA_MEDIA_DIR` (mídia do WA-AKG) para o conector.
@@ -31,6 +45,8 @@ Para hospedar o número em uma VPS Linux com Docker Compose, use `gateway/compos
 Para migrar uma sessão existente, faça backup do MySQL, de `data/auth`, das mídias e de `atendimento.sqlite`. Durante o corte, pare o supervisor do Windows e o gateway antes da cópia final consistente. Restaure esses dados na VPS com a mesma sessão, as mesmas credenciais e permissões de leitura e escrita para os serviços. Mantenha apenas um conector ativo por instalação. Confirme a conexão e teste uma conversa pelo número migrado antes de desativar definitivamente a instalação anterior.
 
 ## Assinaturas da Atenda
+
+O checkout da Atenda em produção usa a Stripe para a mensalidade Empresa. O Pix Automático solicita autorização mensal pelo total contratado. O portal acompanha a primeira fatura até a confirmação do pagamento. Consulte o [guia do checkout Stripe](docs/checkout-stripe.md) para configurar os eventos, a URL de retorno e os ambientes. As instruções de Sicredi e Lyra abaixo se aplicam às instalações que usam essas integrações.
 
 O checkout em **Assinatura** usa Supabase Auth e Vercel Blob privado. O servidor calcula R$ 490 por mês, mais R$ 190 por agente adicional contratado. A escolha no simulador de equipe é independente da assinatura cobrada. Use as variáveis de `.env.example` apenas no servidor. O modo padrão é `sandbox`; produção exige `BILLING_ENV=production` e credenciais de produção. A conta PJ recebedora e os contratos do estabelecimento precisam estar habilitados.
 

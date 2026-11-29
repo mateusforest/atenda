@@ -4,7 +4,7 @@ import {reduceSeat,seatAvailability} from '../lib/stripe-seats.mjs';
 import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import QRCode from 'qrcode';
-import {basePrice,extraPrice,billingConfig,stripePublishableKey,prepare,reconcilePix,problem,todayBR} from '../lib/subscriptions.mjs';
+import {basePrice,extraPrice,awaitingFirstPayment,billingConfig,stripePublishableKey,prepare,reconcilePix,problem,todayBR} from '../lib/subscriptions.mjs';
 import {sicredi} from '../lib/sicredi.mjs';
 import {verifyNotice,cardNotice,cancelCard} from '../lib/lyra.mjs';
 
@@ -41,7 +41,8 @@ async function notice(root,req){
 async function publicInfo(s){
   if(!s)return null;
   const {id,amount,seats,method,status,first,invoices,code}=s;
-  return {id,amount,seats,method,status,first,renewal:s.renewal,cancelAt:s.cancelAt,overdue:s.overdue,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
+  return {id,amount,seats,method,status,first,awaitingFirstPayment:awaitingFirstPayment(s),
+    renewal:s.renewal,cancelAt:s.cancelAt,overdue:s.overdue,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
     qr:code?await QRCode.toDataURL(code,{margin:3,width:280}):undefined,cardForm:method==='card'&&status==='pending'?s.cardForm:undefined};
 }
 function cronAuthorized(req){

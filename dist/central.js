@@ -356,6 +356,11 @@ function customerHome() {
     ['answered', 'Respondidas', 'agent', 'answered']
   ];
   return `<whatsapp-overview>
+    <section class="first-conversation" data-first-conversation hidden aria-labelledby="first-conversation-title">
+      <img src="/assets/dot-avatar.webp" alt="" width="52" height="52">
+      <div><h2 id="first-conversation-title"></h2><p></p></div>
+      <button type="button" class="btn"></button>
+    </section>
     <section class="mini-office"><div class="mini-office-head"><div><h2>Escritório dos Dots</h2><p>Selecione um Dot para ver sua estação.</p></div><button type="button" class="btn light" onclick="go('office')">Abrir escritório <span aria-hidden="true">↗</span></button></div>
     <office-glimpse></office-glimpse>
     <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div></section>
@@ -479,7 +484,7 @@ async function answer(topic){const team=data.team.filter(a=>!a.archived), first=
  case 'team':return ['Sua equipe tem '+team.length+' agente(s), com '+team.filter(a=>a.licensed&&!a.paused).length+' ativo(s). Em Configurar, você pode ajustar as perguntas e o tom de voz.',['Gerenciar agentes',()=>go('agent')]];
  case 'auto':return ['Abra WhatsApp, selecione o agente em Respostas automáticas com Luna e ative o atendimento. Configure os termos de encaminhamento na ficha do agente.',['Abrir WhatsApp',()=>go('channel')]];
  case 'wa':return ['Abra WhatsApp para consultar a sessão. Clique em Conectar WhatsApp e escaneie pelo menu Aparelhos conectados do telefone.',['Abrir WhatsApp',()=>go('channel')]];
- case 'plan':return ['Em Configurações, abra Assinatura para gerenciar as vagas da equipe. O Dot de Captação e Leads tem proposta separada.',['Ver assinatura',()=>go('billing')]];
+ case 'plan':return ['Em Configurações, abra Assinatura para gerenciar as vagas da equipe. Captação Ativa custa mais R$ 390 por mês. Peça a ativação à equipe comercial em Captação e Leads.',['Ver assinatura',()=>go('billing')]];
  case 'quotes':return [data.threads.some(t=>t.trip)?'Há fichas de viagem no portal. Abra Cotações para consultar o pedido e atualizar a etapa.':'Ainda não há fichas de viagem neste painel. Elas aparecem quando o agente de viagens encaminha um pedido.',['Ver conversas',()=>inbox()]];
  default:return ['Você está em '+currentPage()+'. Posso consultar a fila, mostrar sua equipe, iniciar um teste ou orientar a conexão do WhatsApp.']
  }}

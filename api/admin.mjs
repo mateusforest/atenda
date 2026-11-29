@@ -5,6 +5,9 @@ import {isWorker} from '../lib/official-channel.mjs';
 import {saveLunaKey,lunaKey} from '../lib/luna-key.mjs';
 import {lunaReply} from '../lib/luna.mjs';
 import {persistService} from '../lib/whatsapp-crm.mjs';
+import {createSignupLimit,signupAddress} from '../lib/signup-limit.mjs';
+
+const signupRetryAfter=createSignupLimit();
 
 async function signup(body){
   const email=typeof body.email==='string'?body.email.trim():'',password=body.password;
@@ -22,17 +25,29 @@ async function signup(body){
   const user=result.user||result;
   if(uuid.test(user.id)&&(result.access_token||user.identities?.length)){
     const {setSignupType}=await import('../lib/account-type.mjs');
-    await setSignupType(user.id,spaces.space);
-    await registerAccount(user,true);
+    // Auth already created the account. The portal can recover both records on first access.
+    try{
+      await setSignupType(user.id,spaces.space);
+      await registerAccount(user);
+    }catch{
+      console.warn('Atenda: registro complementar pendente após cadastro.');
+    }
   }
   return result.access_token?{access_token:result.access_token,refresh_token:result.refresh_token,expires_at:result.expires_at,expires_in:result.expires_in}:{accepted:true};
 }
-export default async function admin(req,res){
+export default async function admin(req,res,{localEditor=false,signupLimit=signupRetryAfter}={}){
   res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Content-Type','application/json; charset=utf-8');
   const send=(code,data)=>{res.statusCode=code;res.end(JSON.stringify(data))};
   try{
     const params=new URL(req.url,'https://atenda.local').searchParams,action=params.get('action')||'overview';
+    if(action==='signup'&&req.method==='POST'){
+      const wait=signupLimit(signupAddress(req));
+      if(wait){
+        res.setHeader('Retry-After',String(wait));
+        return send(429,{error:'Muitas tentativas de cadastro. Aguarde um minuto e tente de novo.'});
+      }
+    }
     const body=typeof req.body==='string'?JSON.parse(req.body):req.body||{};
     if(action==='signup'&&req.method==='POST')return send(200,await signup(body));
     if(action==='personal-message'&&req.method==='POST'){
@@ -106,6 +121,10 @@ export default async function admin(req,res){
     if(action==='visit'&&req.method==='POST'){await registerAccount(user);return send(200,{admin:allowed})}
     if(!allowed)throw fault(403,'Esta área é exclusiva do proprietário da Atenda.');
     if(action==='access'&&req.method==='GET')return send(200,{admin:true});
+    if(action==='editor-mf'&&req.method==='GET'){
+      const {editorMarketing}=await import('../lib/editor-mf.mjs');
+      return send(200,await editorMarketing(params.get('brand'),{localEditor}));
+    }
     if(action==='capture'&&req.method==='POST'&&['grant','revoke'].includes(body.mode)){
       const {captureAccess}=await import('../lib/capture-access.mjs');
       return send(200,await captureAccess(body.account,body.agent,body.mode));

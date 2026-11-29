@@ -7,6 +7,36 @@ const script = name => readFileSync(new URL('../dist/'+name, import.meta.url), '
 const company = script('empresa.js');
 const admin = script('admin.js');
 
+test('a visão geral orienta a conexão e a primeira conversa usando a sessão do número',async()=>{
+  const fields={h2:{},p:{},button:{}},box={querySelector:tag=>fields[tag]};
+  const status={},list={replaceChildren(){}},listeners=new Map(),paths=[];
+  let subscriber,reads=0,total=0,accessPending=true,retries=0;
+  const document={hidden:true,addEventListener:(name,callback)=>listeners.set(name,callback),removeEventListener:name=>listeners.delete(name)};
+  const Overview=vm.runInNewContext(script('inbox.js')+'\nWhatsAppOverview',{
+    HTMLElement:class {},customElements:{define(){}},document,
+    accountChannel:{subscribe(view){subscriber=view;view.paint({state:'unknown'})},refresh(){retries++},remove(){subscriber=null}},
+    go:page=>paths.push(page),location:{origin:'https://atenda.test'},URL,AbortController,
+    AtendaAuth:{access:async()=>'fixture'},setTimeout:()=>1,clearTimeout(){},
+    fetch:async()=>{reads++;return accessPending?Response.json({error:'Conta ainda indisponível.'},{status:403}):Response.json({counts:{total},chats:[]})}
+  });
+  const overview=new Overview();
+  overview.querySelector=key=>({'[data-first-conversation]':box,'.wa-feedback':status,'.wa-recent':list}[key]);
+  overview.querySelectorAll=()=>[];
+  overview.connectedCallback();assert.equal(reads,0);
+  assert.equal(box.hidden,false);fields.button.onclick();assert.equal(retries,1);
+  subscriber.paint({state:'offline',canPair:true});
+  assert.equal(box.hidden,false);fields.button.onclick();assert.deepEqual(paths,['channel']);
+  document.hidden=false;listeners.get('visibilitychange')();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reads,1);
+  accessPending=false;subscriber.paint({state:'connected'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reads,2);
+  assert.equal(box.hidden,false);fields.button.onclick();assert.deepEqual(paths,['channel','chat']);
+  total=1;await overview.refresh();assert.equal(box.hidden,true);
+  overview.disconnectedCallback();assert.equal(subscriber,null);assert.equal(listeners.size,0);
+});
+
 test('abrir Meu painel durante a primeira leitura reaproveita a consulta e preserva a próxima tela', async () => {
   let reads = 0, renders = 0;
   const response = Promise.withResolvers();

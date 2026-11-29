@@ -64,7 +64,7 @@ export function voiceService(db, sessionId) {
           const seconds=Number(info.stdout.trim());
           if(!(seconds>0&&seconds<=900))throw fault(422,'O áudio deve ter até 15 minutos.');
           const {stdout}=await run('ffmpeg',['-v','error','-nostdin','-i',path,'-t','900','-vn','-ar','16000','-ac','1','-b:a','24k','-f','mp3','pipe:1'],{encoding:'buffer',timeout:90000,maxBuffer:2800000});
-          const response=await fetch('https://atenda-amber.vercel.app/api/admin?action=auto-voice',{method:'POST',redirect:'error',signal:AbortSignal.timeout(85000),
+          const response=await fetch('https://atendadot.com/api/admin?action=auto-voice',{method:'POST',redirect:'error',signal:AbortSignal.timeout(85000),
             headers:{Authorization:'Bearer '+workerToken('atenda-luna-autoreply-v1'),'Content-Type':'application/json'},body:JSON.stringify({audio:stdout.toString('base64')})});
           const result=await response.json();
           if(!response.ok)throw fault(response.status,result.error||'Transcrição indisponível.');

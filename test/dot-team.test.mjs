@@ -75,15 +75,18 @@ test('cada número pertence à combinação de empresa e Dot, inclusive após re
 
 test('captação considera liberação comercial, modelo, telefone autorizado e empresa',async()=>{
   const owner=randomUUID(),agent=randomUUID(),model=models.findIndex(m=>m.premium);
-  let access='approved',archived=false;
+  let access='approved',archived=false,subscriptionEnd;
   const lead={section:'leads',name:'Teste',status:'Novo',contact:'+55 11 90000-0000',captureConsent:{phone:'5511900000000'}};
   const read=async path=>{
     assert.ok(path.startsWith('empresas/'+owner+'/'));
     if(path.endsWith('captacao.json'))return {state:{dots:{[agent]:{status:access}}}};
-    if(path.endsWith('agentes.json'))return {state:{team:[{id:agent,model,licensed:true,archived}]}};
+    if(path.endsWith('agentes.json'))return {state:{team:[{id:agent,model,licensed:true,archived}],subscriptionEnd}};
     return {state:{records:[lead,{...lead,status:'Perdido'},{...lead,contact:'5511900000001'},{...lead,contact:'5511900000000'},{...lead,captureConsent:null}]}};
   };
   assert.deepEqual(await captureLeads(owner,agent,read),[{phone:lead.captureConsent.phone,name:'Teste'}]);
+  subscriptionEnd={until:Math.floor(Date.now()/1000)-1};
+  await assert.rejects(captureLeads(owner,agent,read),{status:409});
+  subscriptionEnd=undefined;
   await assert.rejects(captureLeads(owner,randomUUID(),read),{status:403});
   archived=true;await assert.rejects(captureLeads(owner,agent,read),{status:409});
   archived=false;access='requested';await assert.rejects(captureLeads(owner,agent,read),{status:403});
@@ -106,7 +109,10 @@ test('captação não repete primeiro contato após resultado incerto, reinício
   }
   const first=open('um');await Promise.all([first.tick(),first.tick()]);
   assert.equal(first.status().counts.unconfirmed,1);
-  fail=false;await open('um').tick();await open('dois').tick();assert.equal(sends,1);
+  fail=false;const restarted=open('um');await restarted.tick();
+  assert.throws(()=>open('dois'),{status:409});
+  restarted.configure({owner,agent,enabled:false,message:'Olá, {nome}'});
+  await open('dois').tick();assert.equal(sends,1);
   owner.id=randomUUID();const other=open('tres');active=null;await other.tick();assert.equal(sends,1);
   active=agent;await other.tick();assert.equal(sends,2);assert.equal(other.status().counts.sent,1);
   db.close();

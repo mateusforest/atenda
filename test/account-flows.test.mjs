@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 
 const html=readFileSync(new URL('../dist/acesso.html',import.meta.url),'utf8');
 const code=html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
-function page(url){
+function page(url,signupResponse){
   const elements=new Map(),calls=[];
   function field(name){
     if(!elements.has(name))elements.set(name,{value:'',closest:()=>field('label-'+name),setCustomValidity(){},after(){}});
@@ -19,7 +19,7 @@ function page(url){
   const result={access_token:'test-session',refresh_token:'test-refresh'};
   const auth={forgetDevice:async()=>{},restore:async()=>false,finishLogin:async value=>{auth.session=value},request:async(...args)=>{calls.push(args);return result},save:value=>{auth.session=value},clear:()=>{auth.session=null}};
   vm.runInNewContext(code,{location,URLSearchParams,history:{replaceState(){}},sessionStorage:{setItem(){}},
-    document:{getElementById:field,createElement:()=>({})},AtendaAuth:auth,AtendaEmail:{init:()=>false},fetch:async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({accepted:true})}}});
+    document:{getElementById:field,createElement:()=>({})},AtendaAuth:auth,AtendaEmail:{init:()=>false},fetch:async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return signupResponse||{ok:true,json:async()=>({accepted:true})}}});
   return {field,calls,auth,submit:()=>form.onsubmit({preventDefault(){}}),destination:()=>destination};
 }
 test('cadastro solicita confirmação, login usa a senha e abre o destino',async()=>{
@@ -40,6 +40,12 @@ test('cadastro pessoal e empresa com rotinas internas enviam a escolha ao servid
     assert.equal(p.calls[0][1].spaces.customer,space==='personal');
     assert.equal(p.calls[0][1].spaces.internal,true);
   }
+});
+test('cadastro explica o limite mesmo quando o firewall responde sem JSON',async()=>{
+  const p=page('https://atendadot.com/cadastro',{ok:false,status:429});
+  await p.submit();
+  assert.match(p.field('notice').textContent,/Aguarde um pouco/);
+  assert.equal(p.field('send').disabled,false);
 });
 test('recuperação envia link e usa somente a sessão recebida no link para trocar a senha',async()=>{
   const p=page('https://atendadot.com/login?acao=recuperar');

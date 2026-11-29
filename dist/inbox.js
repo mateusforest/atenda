@@ -95,19 +95,58 @@ class WhatsAppOverview extends HTMLElement {
     };
     this.request=new AbortController();
     this.previous=null;
-    this.refresh();
+    this.conversationCount=null;
+    this.resumeOnStatus=false;
+    accountChannel.subscribe(this);
+    this.onVisibility=()=>{
+      clearTimeout(this.timer);
+      this.request.abort();
+      this.request=new AbortController();
+      if(!document.hidden)this.refresh();
+    };
+    document.addEventListener('visibilitychange',this.onVisibility);
+    if(!document.hidden)this.refresh();
   }
   disconnectedCallback() {
+    accountChannel.remove(this);
+    document.removeEventListener('visibilitychange',this.onVisibility);
     this.request.abort();
     clearTimeout(this.timer);
   }
+  paint(channel=this.channel){
+    this.channel=channel;
+    if(channel?.state==='connected'&&this.resumeOnStatus&&!document.hidden){
+      this.refresh();
+    }
+    const box=this.querySelector('[data-first-conversation]');
+    const pair=channel?.state==='offline'&&channel.canPair;
+    const firstMessage=channel?.state==='connected'&&this.conversationCount===0;
+    const retry=channel?.state==='unknown'&&!this.conversationCount;
+    box.hidden=!(pair||firstMessage||retry);
+    if(box.hidden)return;
+    const heading=box.querySelector('h2'),detail=box.querySelector('p'),button=box.querySelector('button');
+    if(retry){
+      heading.textContent='Confira a conexão do WhatsApp';
+      detail.textContent='Ainda não conseguimos consultar seu número. Tente novamente para continuar.';
+      button.textContent='Consultar conexão';
+      button.onclick=()=>accountChannel.refresh();
+      return;
+    }
+    heading.textContent=pair?'Conecte o WhatsApp da empresa':'Receba sua primeira mensagem';
+    detail.textContent=pair?'Abra o QR Code da Atenda e escaneie pelo WhatsApp que vai atender seus clientes.':'Seu número está conectado. Envie um oi de outro celular e acompanhe a chegada em Conversas.';
+    button.textContent=pair?'Abrir conexão do WhatsApp':'Abrir conversas';
+    button.onclick=()=>go(pair?'channel':'chat');
+  }
   async refresh() {
     const signal=this.request.signal;
+    this.resumeOnStatus=false;
     const output=this.querySelector('.wa-feedback');
     const list=this.querySelector('.wa-recent');
     try {
       const {counts,chats,activity}=await whatsappInboxRequest('?view=chats&scope='+this.scope,{signal});
       if(signal.aborted)return;
+      this.conversationCount=counts.total;
+      this.paint();
       this.querySelector('office-glimpse')?.setActivity?.(activity);
       for(const number of this.querySelectorAll('[data-count]')) {
         number.textContent=String(counts[number.dataset.count]).padStart(2,'0');
@@ -125,9 +164,12 @@ class WhatsAppOverview extends HTMLElement {
       list.replaceChildren();
       for(const number of this.querySelectorAll('[data-count]'))number.textContent='—';
       output.textContent=error.message;
-      if([401,403].includes(error.status))return;
+      if([401,403].includes(error.status)){
+        this.resumeOnStatus=true;
+        return;
+      }
     }
-    this.timer=setTimeout(()=>this.refresh(),6000);
+    this.timer=setTimeout(()=>this.refresh(),this.channel?.state==='connected'?6000:30000);
   }
 }
 customElements.define('whatsapp-overview', WhatsAppOverview);
