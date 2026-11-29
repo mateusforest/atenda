@@ -129,7 +129,7 @@ export default async function billing(req,res){
     if(s?.method==='stripe'&&cfg.stripe&&!['canceled','expired'].includes(s.status)){
       const before=JSON.stringify(s);
       if(req.method==='POST'&&['start','open'].includes(jsonBody(req)?.op)){
-        const secret=await openStripeCheckout(stripeClient(),s,user.email);
+        const secret=await openStripeCheckout(stripeClient(),s,user.email,req.headers.origin);
         if(secret)stripeCheckout={clientSecret:secret,publishableKey:stripePublishableKey()};
       }else if(s.checkoutId)await syncStripeContract(stripeClient(),s);
       else if(Date.now()>=Date.parse(s.acceptedAt)+7200000)s.status='expired';

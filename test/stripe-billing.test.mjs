@@ -23,6 +23,17 @@ test('checkout embutido calcula os itens em BRL e preserva a sessão ao retomar'
   assert.throws(()=>checkoutParams({...s,amount:1},email),{status:409});
   await assert.rejects(openStripeCheckout(api,{...s,id:'another'},email),{status:409});
 });
+test('checkout do domínio oficial retorna à sessão da Atenda mesmo com o endereço antigo configurado',()=>{
+  const previous=process.env.ATENDA_PUBLIC_URL;
+  process.env.ATENDA_PUBLIC_URL='https://atenda-amber.vercel.app';
+  try{
+    assert.equal(checkoutParams(contract(),email,'https://atendadot.com').return_url,'https://atendadot.com/checkout?retorno=stripe');
+    assert.equal(checkoutParams(contract(),email,'https://example.invalid').return_url,'https://atenda-amber.vercel.app/checkout?retorno=stripe');
+  }finally{
+    if(previous===undefined)delete process.env.ATENDA_PUBLIC_URL;
+    else process.env.ATENDA_PUBLIC_URL=previous;
+  }
+});
 test('a fatura paga confirma o período e o reenvio não duplica o registro',async()=>{
   const s=contract();s.checkoutId='cs_test_stub';
   const metadata={app:'atenda',contract:s.id},subId='sub_test';
