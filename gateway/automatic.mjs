@@ -17,7 +17,7 @@ export function incomingTime(time){
   const n=Number(time);
   return time!=null&&Number.isFinite(n)?(n<1e11?n*1000:n):Date.parse(time);
 }
-export function automaticAgent({db,sessionId,ownerId,gateway,execute,draft=cloudDraft}){
+export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,bookingProcessed,draft=cloudDraft}){
   const session=encodeURIComponent(sessionId);
   db.exec('create table if not exists automatic_agent(session text primary key,owner text,agent text,profile text,since integer,revision text)');
   db.exec('CREATE TABLE IF NOT EXISTS office_route(session TEXT,jid TEXT,revision TEXT,role TEXT,name TEXT,PRIMARY KEY(session,jid))');
@@ -63,11 +63,17 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,draft=cloud
           if(mark?.active||mark?.message===last.keyId)continue;
           const h=createHash('sha256').update(JSON.stringify([sessionId,chat.jid,last.keyId])).digest('hex');
           const requestId=[h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20,32)].join('-');
+          if(bookingProcessed?.(owner.id,requestId))continue;
           const previous=db.prepare('select key_id from sends where id=?').get(ownerId?sessionId+'/'+requestId:requestId);
           if(previous){if(!previous.key_id)failure='Envio sem confirmação. Confira o histórico da conversa.';continue}
           const context=await execute({...args,op:'suggestContext',messageId:last.keyId});
           if(context.handoff)continue;
-          const answer=context.text?context:await draft({...profile,...(profile.office?{previousRole:routeFor(chat.jid,row.revision)?.role}:{}),needsName:!!context.needsName},context.context,owner.id);
+          const booking=await reception?.({isCurrent:async()=>{
+            const latest=(await gateway('chat/'+session+'/'+encodeURIComponent(chat.jid))).at(-1);
+            return latest?.keyId===last.keyId&&!latest.fromMe&&current()?.revision===row.revision&&!db.prepare('SELECT active FROM team_handoffs WHERE session=? AND jid=?').get(sessionId,chat.jid)?.active;
+          },owner,jid:chat.jid,phoneJid:[last.remoteJid,last.senderJid].find(id=>/^\d+@s\.whatsapp\.net$/.test(id)),request:requestId,text:context.context?.at(-1)?.text||last.content});
+          if(booking?.handled)continue;
+          const answer=booking||(context.text?context:await draft({...profile,...(profile.office?{previousRole:routeFor(chat.jid,row.revision)?.role}:{}),needsName:!!context.needsName},context.context,owner.id));
           const text=promisesHandoff(answer.text)?'Você quer que eu encaminhe seu atendimento para a equipe?':answer.text;
           await execute({...args,op:'send',requestId,text,expectedMessageId:last.keyId,autoRevision:row.revision});
           if(profile.office&&answer.station)db.prepare('INSERT OR REPLACE INTO office_route VALUES(?,?,?,?,?)').run(sessionId,chat.jid,row.revision,answer.station.role,answer.station.name);

@@ -31,6 +31,8 @@ setInterval(()=>{void official.tick()},12000).unref();
 
 setInterval(()=>{channels.financeTick().catch(()=>console.error('Falha no processamento dos avisos financeiros.'))},5000).unref();
 
+setInterval(()=>{channels.agendaTick().catch(()=>console.error('Falha ao processar a agenda.'))},5000).unref();
+
 const bus=transport();
 bus.listen('request',async ({id,command})=>{
   let answer;
