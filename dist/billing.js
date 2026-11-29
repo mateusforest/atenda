@@ -13,11 +13,12 @@ function loadStripe(){
   return stripeScript;
 }
 class AtendaSubscription extends HTMLElement {
-  connectedCallback(){
+  async connectedCallback(){
     this.className='card stack pane';
     this.innerHTML='<div class="stack" data-billing></div><output role="status">Consultando assinatura…</output>';
     this.content=this.querySelector('[data-billing]');this.output=this.querySelector('output');
-    this.guest=!AtendaAuth.session;
+    try{this.guest=!await AtendaAuth.restore()}catch(e){this.output.textContent=e.message;return}
+    if(!this.isConnected)return;
     this.onReturn=event=>{if(event.persisted)this.run()};
     window.addEventListener('pageshow',this.onReturn);
     this.run();

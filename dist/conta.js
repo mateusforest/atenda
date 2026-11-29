@@ -20,9 +20,87 @@ const AtendaAuth = (() => {
     const g=group();
     return g?Object.values(readJSON(localStorage,'atenda.contas.nomes.'+g.root,{})):[];
   }
+  const deviceKey='atenda.dispositivo.v1';
+  const deviceGroup=()=>localStorage.getItem(deviceKey)||'';
+  async function device(body){
+    const send=async()=>{
+      const response=await fetch('/api/workspace?action=device',{method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json','X-Atenda-Device':'1'},body:JSON.stringify(body),signal:AbortSignal.timeout(24000)});
+      const value=await response.json();
+      if(!response.ok)throw Object.assign(Error(value.error||'Falha ao acessar este dispositivo.'),{status:response.status});
+      return value;
+    };
+    return globalThis.navigator?.locks?globalThis.navigator.locks.request('atenda-device',send):send();
+  }
+  function adopt(v){
+    const old=group(),g=old?.device===v.group?old:{root:v.root,sessions:{}};
+    const priorNames=old?readJSON(localStorage,'atenda.contas.nomes.'+old.root,{}):{};
+    const names=readJSON(localStorage,'atenda.contas.nomes.'+v.root,{});
+    g.device=v.group;
+    for(const id of v.ids){
+      if(!g.sessions[id])g.sessions[id]={device:v.group,id};
+      if(!names[id]&&priorNames[id])names[id]=priorNames[id];
+    }
+    for(const id of Object.keys(g.sessions))if(!v.ids.includes(id))delete g.sessions[id];
+    session={access_token:v.access_token,expires_at:v.expires_at,id:v.id,device:v.group};
+    g.sessions[v.id]=session;
+    const prior=names[v.id]||{};
+    names[v.id]={...prior,id:v.id,email:v.email};
+    localStorage.setItem('atenda.contas.nomes.'+v.root,JSON.stringify(names));
+    sessionStorage.setItem(storageKey,JSON.stringify(session));
+    sessionStorage.setItem(groupKey,JSON.stringify(g));
+    localStorage.setItem(deviceKey,v.group);
+    if(user?.id!==v.id)user=null;
+  }
+  async function restore(){
+    if(session?.device&&session.device!==deviceGroup())clear();
+    if(session||!deviceGroup()||sessionStorage.getItem('atenda.convite.isolado'))return !!session;
+    try{adopt(await device({op:'restore',group:deviceGroup()}));return true}
+    catch(e){if(e.status===401)return false;throw e}
+  }
+  async function trust(){
+    if(sessionStorage.getItem('atenda.convite.isolado'))throw Error('Entre diretamente no portal para lembrar contas neste dispositivo.');
+    const active=await verify(),initial=group(),saved=session;
+    if(saved.device)return;
+    // Reserve the currently selected account first; other sessions were individually authenticated in this tab.
+    const first=await device({op:'start',id:active.id,refresh:saved.refresh_token});
+    adopt(first);
+    let missing=0;
+    for(const [id,entry] of Object.entries(initial.sessions)){
+      if(id===active.id||!entry.refresh_token)continue;
+      try{
+        const v=await device({op:'add',id,refresh:entry.refresh_token,group:first.group,activate:false});
+        const g=group();g.sessions[id]={device:v.group,id};sessionStorage.setItem(groupKey,JSON.stringify(g));
+        const names=readJSON(localStorage,'atenda.contas.nomes.'+initial.root,{});
+        const target=readJSON(localStorage,'atenda.contas.nomes.'+first.root,{});
+        target[id]={...names[id],id,email:v.email};localStorage.setItem('atenda.contas.nomes.'+first.root,JSON.stringify(target));
+      }catch(e){if(e.status!==401)throw e;missing++}
+    }
+    return missing;
+  }
+  async function finishLogin(result,{connecting=false,keep=false,invited=false}={}){
+    const currentDevice=connecting&&session?.device;
+    if(!connecting&&!invited)await forgetDevice();
+    if(!connecting)clear();
+    if(invited)sessionStorage.setItem('atenda.convite.isolado','1');
+    else sessionStorage.removeItem('atenda.convite.isolado');
+    if(currentDevice||keep){
+      const identity=await request('user','GET',undefined,result.access_token);
+      if(currentDevice){
+        adopt(await device({op:'add',id:identity.id,refresh:result.refresh_token,group:currentDevice}));
+      }else{
+        save(result);user=identity;remember(identity);await trust();
+      }
+    }else{save(result);user=null}
+  }
   async function selectAccount(id){
     const g=group(),other=g?.sessions[id];
     if(!other)return false;
+    if(other.device){
+      if(deviceGroup()!==other.device)return false;
+      try{adopt(await device({op:'restore',group:other.device,id}));return true}
+      catch(e){if(e.status===401)return false;throw e}
+    }
     let candidate=other;
     try{
       if(other.expires_at<Date.now()/1000+60)candidate=await request('token?grant_type=refresh_token','POST',{refresh_token:other.refresh_token});
@@ -72,12 +150,13 @@ const AtendaAuth = (() => {
     return value;
   }
   async function access(){
+    if(session?.device&&session.device!==deviceGroup())clear();
     if(!session?.access_token)throw Object.assign(Error('Entre para acessar o portal.'),{status:401});
     if(session.expires_at<Date.now()/1000+60){
       const old=session;
-      refreshing??=request('token?grant_type=refresh_token','POST',{refresh_token:old.refresh_token}).then(result=>{
+      refreshing??=(old.device?device({op:'restore',group:old.device,id:old.id,activate:false}):request('token?grant_type=refresh_token','POST',{refresh_token:old.refresh_token})).then(result=>{
         if(session!==old)throw Error('A sessão mudou. Entre novamente.');
-        save(result);if(user)remember(user);
+        if(old.device)adopt(result);else save(result);if(user)remember(user);
       }).catch(e=>{if(session===old&&[400,401,403].includes(e.status))clear();throw e}).finally(()=>refreshing=null);
       await refreshing;
     }
@@ -94,10 +173,20 @@ const AtendaAuth = (() => {
       return identity;
     } catch(e){if([401,403].includes(e.status))clear();throw e}
   }
+  async function forgetDevice(){
+    const gid=deviceGroup();
+    if(gid&&!sessionStorage.getItem('atenda.convite.isolado')){
+      await device({op:'forget',group:gid});localStorage.removeItem(deviceKey);
+    }
+  }
   async function logout(){
+    await forgetDevice();
     const tokens=new Set([session?.access_token,...Object.values(group()?.sessions||{}).map(s=>s.access_token)].filter(Boolean));
     clear();
     await Promise.allSettled([...tokens].map(token=>request('logout?scope=local','POST',undefined,token)));
   }
-  return {request,access,verify,save,clear,logout,accounts,selectAccount,remember,get session(){return session}, get user(){return user}};
+  globalThis.addEventListener?.('storage',event=>{
+    if(event.key===deviceKey&&session?.device&&session.device!==deviceGroup()){clear();location.replace('/login')}
+  });
+  return {request,access,verify,save,clear,logout,accounts,selectAccount,remember,trust,restore,finishLogin,forgetDevice,get hasDevice(){return !!deviceGroup()&&!sessionStorage.getItem('atenda.convite.isolado')},get trusted(){return !!session?.device&&session.device===deviceGroup()},get session(){return session}, get user(){return user}};
 })();

@@ -40,6 +40,7 @@ http.createServer(async(req,res)=>{
  pages.set('/checkout','checkout.html');
  pages.set('/checkout.css','checkout.css');
  pages.set('/team-ui.js','team-ui.js');
+ pages.set('/acesso-email.js','acesso-email.js');
  pages.set('/agenda.js','agenda.js');
  pages.set('/portal-spaces.js','portal-spaces.js');
  pages.set('/dot-home.js','dot-home.js');

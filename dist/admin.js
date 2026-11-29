@@ -1,4 +1,4 @@
-(() => {
+(async () => {
   const el=id=>document.getElementById(id);
   const states={missing:'Sem número',offline:'Desconectado',waiting:'Preparando QR',pairing:'Aguardando leitura',connected:'Conectado'};
   const contracts={authorized:'Autorizada',pending:'Aguardando autorização',canceled:'Cancelada',rejected:'Recusada',expired:'Expirada',creating:'Em contratação',review:'Em análise'};
@@ -99,7 +99,8 @@
     catch(e){if(!denial(e))el('key-message').textContent=e.message}
     finally{button.disabled=false}
   };
-  if(!AtendaAuth.session){location.replace('/login?next=admin');return}
+  try{if(!await AtendaAuth.restore()){location.replace('/login?next=admin');return}}
+  catch(e){el('access').textContent=e.message;return}
   api('luna').then(d=>{keyState(d);el('workspace').hidden=false;el('access').textContent='';if(location.hash==='#luna')el('luna-key').focus()})
     .catch(e=>{if(!denial(e)){el('key-state').textContent='Indisponível';el('key-message').textContent=e.message}});
   const metaForm=el('meta-form'),metaNotice=el('meta-notice');
