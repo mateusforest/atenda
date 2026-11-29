@@ -10,7 +10,8 @@ function scenario({prepaid=false,declined=false}={}){
     latest_invoice:{status:'paid'},items:{data:[item(49000,1)]}};
   if(prepaid)sub.items.data.push(item(19000,1));
   let state={team:[{id:'base',licensed:true},{id:'extra'},{id:'third'}]},rev=1,charges=0,loseResponse=false;
-  const api={invoices:{createPreview:async()=>({currency:'brl',amount_due:9400})},subscriptions:{
+  const api={prices:{list:async()=>({data:[{id:'price_extra',...item(19000,1).price}]})},
+    invoices:{createPreview:async()=>({currency:'brl',amount_due:9400})},subscriptions:{
     retrieve:async()=>structuredClone(sub),
     update:async(id,params,options)=>{
       assert.equal(id,sub.id);assert.equal(params.payment_behavior,'error_if_incomplete');
