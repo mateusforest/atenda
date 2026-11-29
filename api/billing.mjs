@@ -1,5 +1,6 @@
 import {read,write} from '../lib/billing-store.mjs';
 import {openStripeCheckout,syncStripeContract,cancelStripeContract,stripeClient} from '../lib/stripe-billing.mjs';
+import {reduceSeat,seatAvailability} from '../lib/stripe-seats.mjs';
 import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import QRCode from 'qrcode';
@@ -96,6 +97,8 @@ export default async function billing(req,res){
     }
     if(req.method==='POST'){
       const order=jsonBody(req);
+      if(['reduce-preview','reduce-confirm'].includes(order?.op))
+        return send(200,await reduceSeat(stripeClient(),user,s,order,cfg.environment));
       if(['seat-preview','seat-confirm'].includes(order?.op)){
         const {activateSeat}=await import('../lib/stripe-seats.mjs');
         return send(200,await activateSeat(stripeClient(),user,s,order,cfg.environment));
@@ -139,7 +142,8 @@ export default async function billing(req,res){
       else if(Date.now()>=Date.parse(s.acceptedAt)+7200000)s.status='expired';
       if(before!==JSON.stringify(s))await save();
     }
-    send(200,{config:cfg,basePrice,extraPrice,subscription:await publicInfo(s),stripeCheckout});
+    const capacity=s?.method==='stripe'&&s.status==='authorized'?await seatAvailability(user,s):undefined;
+    send(200,{config:cfg,basePrice,extraPrice,subscription:await publicInfo(s),capacity,stripeCheckout});
   }catch(e){
     if(e.type==='StripeInvalidRequestError'||e.type==='StripePermissionError'){
       const requestId=/^req_[a-zA-Z0-9]+$/.test(e.requestId)?e.requestId:'';

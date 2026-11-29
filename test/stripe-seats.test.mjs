@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activateSeat} from '../lib/stripe-seats.mjs';
+import {activateSeat,reduceSeat} from '../lib/stripe-seats.mjs';
 
 function scenario({prepaid=false,declined=false}={}){
   const user={id:'owner'},contract={id:'contract',method:'stripe',providerId:'sub',owner:user.id};
@@ -55,4 +55,40 @@ test('retoma uma resposta perdida após a Stripe atualizar sem repetir a cobran�
   await assert.rejects(s.run('seat-preview',undefined,'third'),{status:409});
   assert.equal((await s.run('seat-preview')).offer.processing,true);
   await s.run('seat-confirm',offer.id);assert.equal(s.charges(),1);
+});
+
+test('redução retira apenas vaga livre, preserva a base e repete confirmação sem alterar a próxima fatura',async()=>{
+  const user={id:'empresa'},contract={id:'contrato',owner:user.id,method:'stripe',providerId:'sub'};
+  const item=(amount,n)=>({id:'item'+amount,quantity:n,current_period_end:1900000000,
+    price:{currency:'brl',unit_amount:amount,recurring:{interval:'month',interval_count:1}}});
+  const sub={id:'sub',metadata:{contract:contract.id,app:'atenda'},livemode:false,status:'active',latest_invoice:{status:'paid'},
+    items:{data:[item(49000,1),item(19000,2)]}};
+  let updates=0,rev=1,state={team:[{id:'a'},{id:'b',licensed:true,seatContract:contract.id}]};
+  const storage={read:async()=>({state:structuredClone(state),rev}),write:async(path,next,expected)=>{
+    assert.equal(path,'empresas/empresa/agentes.json');assert.equal(expected,rev);state=structuredClone(next);return ++rev;
+  }};
+  const api={subscriptions:{retrieve:async()=>structuredClone(sub),update:async(id,params,options)=>{
+    assert.equal(id,'sub');assert.equal(params.proration_behavior,'none');assert.ok(options.idempotencyKey);
+    assert.equal(params.items[0].id,'item19000');assert.equal(params.billing_cycle_anchor,undefined);
+    if(params.items[0].deleted)sub.items.data.pop();else sub.items.data[1].quantity=params.items[0].quantity;
+    updates++;Object.assign(sub.metadata,params.metadata);
+    if(updates===1)throw Error('resposta perdida');
+    return structuredClone(sub);
+  }},invoices:{createPreview:async({subscription_details:details})=>{
+    if(details)assert.equal(details.proration_behavior,'none');
+    const n=details?(details.items[0].deleted?0:details.items[0].quantity):sub.items.data[1]?.quantity||0;
+    return {currency:'brl',amount_due:49000+n*19000};
+  }}};
+  const run=(op,offer,owner=user)=>reduceSeat(api,owner,contract,{op,offer,id:contract.id},'sandbox',storage);
+  await assert.rejects(run('reduce-preview',null,{id:'outra'}),{status:409});
+  const first=(await run('reduce-preview')).reduction;assert.equal(first.monthly,68000);assert.equal(first.due,0);
+  await assert.rejects(run('reduce-confirm',first.id),/resposta perdida/);
+  assert.equal((await run('reduce-confirm',first.id)).nextAmount,68000);
+  await run('reduce-confirm',first.id);assert.equal(updates,1);
+  await assert.rejects(run('reduce-preview'),{status:409});
+  state.team.pop();
+  const last=(await run('reduce-preview')).reduction;assert.equal(last.monthly,49000);
+  await assert.rejects(run('reduce-confirm','outra-previa'),{status:409});
+  assert.equal((await run('reduce-confirm',last.id)).nextAmount,49000);
+  assert.equal(updates,2);await assert.rejects(run('reduce-preview'),{status:409});
 });

@@ -31,7 +31,15 @@ class AtendaSubscription extends HTMLElement {
       const result=await res.json();
       if(!res.ok)throw Error(result.error||'Cobrança indisponível.');
       if(!this.isConnected)return;
-      this.output.textContent='';await this.show(result);
+      this.output.textContent='';
+      if(result.reduction){this.showReduction(payload.id,result.reduction);return}
+      if(result.reduced){
+        this.busy=false;await this.run();
+        if(!this.output.textContent)this.output.textContent=Number.isInteger(result.nextAmount)?
+          'Redução confirmada. Próxima fatura prevista pela Stripe: '+billingMoney(result.nextAmount)+'.':'Redução confirmada.';
+        return;
+      }
+      await this.show(result);
     }catch(e){
       this.output.textContent=e.message;
       if(!this.querySelector('[data-reload]')){
@@ -39,7 +47,15 @@ class AtendaSubscription extends HTMLElement {
       }
     }finally{this.busy=false;this.content.inert=false}
   }
-  async show({subscription:s,config,basePrice,extraPrice,stripeCheckout}){
+  showReduction(contract,q){
+    this.content.innerHTML='<section class="payment stack"><h2>Retirar uma vaga do plano</h2><p>A vaga livre será retirada na confirmação. O ciclo já pago permanece pelo valor original, sem estorno ou cobrança adicional.</p><strong data-total></strong><span data-renewal></span><span data-mode></span><button type="button" class="btn" data-confirm>Confirmar redução</button><button type="button" class="btn light" data-back>Voltar à assinatura</button></section>';
+    this.content.querySelector('[data-total]').textContent=q.target+(q.target===1?' agente':' agentes')+' · '+billingMoney(q.monthly)+' por mês';
+    this.content.querySelector('[data-renewal]').textContent='Hoje: '+billingMoney(q.due)+' · Próxima cobrança em '+new Date(q.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+    this.content.querySelector('[data-mode]').textContent=q.environment==='sandbox'?'Ambiente de homologação':'';
+    this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:'reduce-confirm',id:contract,offer:q.id});
+    this.content.querySelector('[data-back]').onclick=()=>this.run();
+  }
+  async show({subscription:s,config,basePrice,extraPrice,stripeCheckout,capacity}){
     this.checkout?.destroy();this.checkout=null;
     this.content.replaceChildren();
     const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;this.content.append(el);return el};
@@ -56,6 +72,12 @@ class AtendaSubscription extends HTMLElement {
       }
       if(s.status==='authorized'){
         const manage=document.createElement('a');manage.href='/portal#agentes';manage.className='manage-agents';manage.textContent='Gerenciar agentes';summary.append(manage);
+        if(capacity&&(s.seats>1||capacity.reducing)){
+          if(capacity.free||capacity.reducing)button(capacity.reducing?'Concluir redução':'Retirar uma vaga do plano',()=>this.run({op:'reduce-preview',id:s.id}));
+          else{
+            const release=add('a','Liberar um agente para reduzir o plano');release.href='/portal#assinatura';
+          }
+        }
       }
       if(stripeCheckout){
         const mount=add('div','');
