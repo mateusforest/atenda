@@ -1,5 +1,6 @@
 import {fault,uuid} from '../lib/wa-transport.mjs';
 import {captureAgent} from './capture.mjs';
+import {financialNotices} from './finance-notices.mjs';
 import {receiver} from './receiver.mjs';
 import {automaticAgent} from './automatic.mjs';
 import {serviceRecords} from './service-records.mjs';
@@ -26,10 +27,20 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official})
     open(row.session,row.email,row.owner_id);
   for(const row of db.prepare('SELECT * FROM agent_channels').all())
     open(row.session,row.email,row.owner_id);
+  const finance=financialNotices({db,gateway,async resolve(owner,channel){
+    const status=await execute({op:'status',owner,channel});
+    if(status.state!=='connected')return null;
+    if(channel)return db.prepare('SELECT session FROM agent_channels WHERE owner_id=? AND agent=?').get(owner.id,channel)?.session;
+    if(owner.email.toLowerCase()===legacyEmail.toLowerCase())return legacySession;
+    return db.prepare('SELECT session FROM company_channels WHERE owner_id=?').get(owner.id)?.session;
+  }});
   async function execute(cmd){
     if(cmd.op==='health')return legacy.execute(cmd);
     const owner=cmd.owner;
     if(!uuid.test(owner?.id)||typeof owner.email!=='string'||!owner.email)throw fault(403,'Empresa inválida.');
+    if(cmd.op==='finance-settings')return finance.settings(owner);
+    if(cmd.op==='finance-configure')return finance.configure(owner,cmd.settings);
+    if(cmd.op==='finance-event')return finance.receive(owner,cmd.event,cmd.source);
     if(cmd.op==='numbers'){
       return {numbers:db.prepare('SELECT agent FROM agent_channels WHERE owner_id=? ORDER BY rowid').all(owner.id).map(row=>row.agent)};
     }
@@ -64,6 +75,6 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official})
     }
     return channel.execute(cmd);
   }
-  return {execute,tick(){for(const c of channels.values()){void c.automatic.tick();void c.capture.tick()}},
+  return {execute,financeTick:finance.tick,tick(){for(const c of channels.values()){void c.automatic.tick();void c.capture.tick()}},
     sync(){for(const c of channels.values())void c.crm.sync()}};
 }
