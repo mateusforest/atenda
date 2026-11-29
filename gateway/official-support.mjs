@@ -1,3 +1,4 @@
+import {personalDot} from './personal-dot.mjs';
 import {createHash} from 'node:crypto';
 import {officialSession,workerToken} from '../lib/official-channel.mjs';
 import {fault,privateJid} from '../lib/wa-transport.mjs';
@@ -73,7 +74,35 @@ export function officialSupport({db,gateway,clientSession,draft=cloudDraft,deliv
     db.prepare("update official_events set state='sent' where id=?").run(id);
     return 'sent';
   }
+  const personal=personalDot({db,send:sendOnce});
+  async function personalCommand(owner,action){
+    if(action==='unlink')return personal.manage(owner,action);
+    const channel=await state(false,true);
+    const available=channel.state==='connected'&&!!channel.number&&!!settings().enabled;
+    if(action==='pair'&&!available)throw fault(409,'O WhatsApp oficial precisa estar conectado e ativo.');
+    return {...personal.manage(owner,action),available,number:available?channel.number:''};
+  }
+  async function personalInbox(jid,since){
+    const link=personal.binding(jid);if(!link)return;
+    const rows=await gateway('chat/'+officialSession+'/'+encodeURIComponent(jid));
+    for(const row of rows){
+      if(!row.keyId||row.fromMe||millis(row.timestamp)<Math.max(since,link.since)||!Number.isFinite(millis(row.timestamp)))continue;
+      const id=digest(jid+'|'+row.keyId);
+      if(seen(id)||/^ATENDA PESSOAL /i.test(row.content||''))continue;
+      if(personal.binding(jid)?.owner!==link.owner)return;
+      let text=row.content||'';
+      if(row.type==='AUDIO'){
+        const note=voice.state(jid,row);
+        if(!note.transcript&&!note.issue){voice.start(jid,row);return}
+        text=note.transcript||'';
+      }
+      const response=await personal.handle(jid,text,id,millis(row.timestamp));
+      if(response&&settings().enabled)await sendOnce(id,jid,response,'personal');
+    }
+  }
+  let personalCursor='';
   async function reply(chat,since){
+    if(personal.binding(chat.jid))return;
     if(!privateJid.test(chat.jid)||!(millis(chat.time)>=since))return;
     const path='chat/'+officialSession+'/'+encodeURIComponent(chat.jid);
     const rows=await gateway(path),m=rows.at(-1);
@@ -86,6 +115,11 @@ export function officialSupport({db,gateway,clientSession,draft=cloudDraft,deliv
       let s=voice.state(chat.jid,m);
       if(!s.transcript&&!s.issue){voice.start(chat.jid,m);return}
       incoming=s.transcript||'';
+    }
+    if(personal.binding(chat.jid)||/^ATENDA PESSOAL /i.test(incoming.trim())){
+      const response=await personal.handle(chat.jid,incoming,id,millis(m.timestamp));
+      if(response)await sendOnce(id,chat.jid,response,'personal');
+      return;
     }
     const word=incoming.trim().toLocaleLowerCase('pt-BR');
     let text;
@@ -111,10 +145,16 @@ export function officialSupport({db,gateway,clientSession,draft=cloudDraft,deliv
     if(busy||!settings().enabled)return;busy=true;
     try{
       const channel=await state(false);if(channel.state!=='connected')return;
+      let reminderIssue='';
+      try{await personal.tick()}catch{reminderIssue='Lembrete pessoal pendente.'}
       const since=settings().since;
+      const linked=personal.contacts(personalCursor);
+      personalCursor=linked.length===8?linked.at(-1):'';
+      let personalIssue='';
+      for(const jid of linked){try{await personalInbox(jid,since)}catch{personalIssue='Pedido pessoal pendente.'}}
       const inbox=await gateway('chat/'+officialSession+'?inbox=waiting&page='+page);
       page=inbox.more?page+1:1;
-      let partial='';
+      let partial=personalIssue||reminderIssue;
       for(const chat of inbox.chats){
         try{await reply(chat,since)}catch(e){partial=e.status?e.message:'Resposta do suporte pendente.'}
       }
@@ -134,5 +174,5 @@ export function officialSupport({db,gateway,clientSession,draft=cloudDraft,deliv
       issue=partial;
     }catch(e){issue=e.status?e.message:'Não foi possível concluir o ciclo do suporte.'}finally{busy=false}
   }
-  return {command,tick};
+  return {command,tick,personalCommand};
 }

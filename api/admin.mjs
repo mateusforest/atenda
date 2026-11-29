@@ -35,6 +35,11 @@ export default async function admin(req,res){
     const params=new URL(req.url,'https://atenda.local').searchParams,action=params.get('action')||'overview';
     const body=typeof req.body==='string'?JSON.parse(req.body):req.body||{};
     if(action==='signup'&&req.method==='POST')return send(200,await signup(body));
+    if(action==='personal-message'&&req.method==='POST'){
+      if(!isWorker(req.headers.authorization,'atenda-personal-v1'))throw fault(401,'Acesso restrito.');
+      const {personalMessage}=await import('../lib/personal-dot.mjs');
+      return send(200,await personalMessage(body));
+    }
     if(action==='agenda-check'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization,'atenda-agenda-v1'))throw fault(401,'Acesso restrito.');
       const {agendaAllowed}=await import('../lib/appointments.mjs');

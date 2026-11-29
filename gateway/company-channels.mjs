@@ -41,6 +41,7 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official})
     if(cmd.op==='health')return legacy.execute(cmd);
     const owner=cmd.owner;
     if(!uuid.test(owner?.id)||typeof owner.email!=='string'||!owner.email)throw fault(403,'Empresa inválida.');
+    if(cmd.op==='personal-wa')return official.personalCommand(owner.id,cmd.action);
     if(cmd.op==='agenda-list')return agenda.list(owner);
     if(cmd.op==='agenda-configure')return agenda.configure(owner,cmd.settings);
     if(cmd.op==='agenda-change')return agenda.mutate(owner,cmd.change,cmd.jid);

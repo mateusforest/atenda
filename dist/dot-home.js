@@ -15,6 +15,7 @@
       this.mode=PortalSpaces.mode;
       this.onclick=e=>{
         const button=e.target.closest('button');if(!button)return;
+        if(button.hasAttribute('data-personal-connect')){this.personalWhatsApp(button);return}
         if(button.dataset.kind)this.addEntry(button.dataset.kind);
         else if(button.dataset.campaign)this.addEntry('marketing',this.doc.state.records.find(r=>r.id===button.dataset.campaign));
         else if(button.dataset.complete)this.complete(button.dataset.complete);
@@ -45,7 +46,37 @@
     draw(){
       this.innerHTML=this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
         '<header class="dh-title"><h1>'+(this.mode==='personal'?'Pessoal':'Rotinas da equipe')+'</h1>'+
-        (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+'</header>'+this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
+        (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+'</header>'+(this.mode==='personal'?'<button class="btn" data-personal-connect>Conectar meu WhatsApp ao Dot</button>':'')+this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
+    }
+    async personalWhatsApp(button){
+      const modal=document.createElement('dialog');modal.className='dialog';
+      const panel=document.createElement('div');panel.className='stack';
+      const title=document.createElement('h2');title.textContent='Dot pessoal no WhatsApp';
+      const message=document.createElement('p');message.setAttribute('role','status');
+      const action=document.createElement('button');action.className='btn';action.hidden=true;
+      const open=document.createElement('a');open.className='btn';open.hidden=true;open.target='_blank';open.rel='noopener noreferrer';open.textContent='Enviar vínculo pelo WhatsApp';
+      const close=document.createElement('button');close.className='btn light';close.textContent='Fechar';close.onclick=()=>modal.close();
+      panel.append(title,message,action,open,close);modal.append(panel);document.body.append(modal);
+      modal.onclose=()=>{modal.remove();button.focus();this.load()};modal.showModal();
+      const run=async op=>{
+        action.disabled=true;message.textContent='Consultando o canal pessoal…';
+        try{
+          const token=await AtendaAuth.access();
+          const res=await fetch('/api/workspace?action=personal-wa',{method:op?'POST':'GET',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(op?{body:JSON.stringify({op})}:{})});
+          const data=await res.json();if(!res.ok)throw Error(data.error||'Canal indisponível.');
+          open.hidden=true;action.hidden=false;
+          if(data.command&&/^\d{7,15}$/.test(data.number)){
+            open.href='https://wa.me/'+data.number+'?text='+encodeURIComponent(data.command);
+            open.hidden=false;action.hidden=true;message.textContent='Envie a mensagem pronta pelo seu WhatsApp em até dez minutos. Depois peça para anotar uma despesa ou um compromisso com lembrete. Horário de Brasília.';
+          }else if(data.linked){
+            message.textContent='WhatsApp vinculado. Envie texto ou áudio para o número oficial. Seus registros aparecem neste espaço.';
+            action.textContent='Desvincular e cancelar lembretes';action.onclick=()=>{if(confirm('Desvincular este WhatsApp e cancelar os lembretes pendentes?'))run('unlink')};
+          }else{
+            message.textContent=data.available?'Vincule seu próprio WhatsApp para anotar despesas e compromissos. Piloto sem cobrança.':'O WhatsApp oficial ainda está indisponível.';
+            action.hidden=!data.available;action.textContent='Gerar vínculo';action.onclick=()=>run('pair');
+          }
+        }catch(e){message.textContent=e.message;action.hidden=true}finally{action.disabled=false}
+      };await run();
     }
     organizer(){
       const personal=this.mode==='personal',rows=this.entries();
@@ -59,7 +90,7 @@
           const value=[row.responsible,row.channel,row.plannedDate?.split('-').reverse().join('/'),row.nextAction][i];
           return value?'<small>'+label+' · '+esc(value)+'</small>':'';
         }).join(''):'')+'</div>'+(row.kind==='marketing'&&this.doc.canEdit!==false?'<button class="link" data-campaign="'+esc(row.id)+'" aria-label="Editar campanha '+esc(row.title)+'">Editar</button>':'')+
-          (detail?'<span>'+esc(detail)+'</span>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':this.doc.canEdit===false?'':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
+          (detail?'<span>'+esc(detail)+'</span>':'')+(row.remindAt&&!row.done?'<small>Lembrete pelo WhatsApp · '+esc(when.format(new Date(row.remindAt)))+'</small>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':this.doc.canEdit===false?'':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
       }).join('');
       return '<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
         (personal?'Registre seus gastos e organize seus compromissos.':'Organize campanhas, pendências contábeis e reuniões da equipe.')+'</p></div></div>'+
