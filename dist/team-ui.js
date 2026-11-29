@@ -1,4 +1,38 @@
 let showArchivedDots=false;
+// The office simulates public identities locally, independently of the live WhatsApp profile.
+function officeIdentity(dot,role){
+  const label=role==='atendimento'?'Recepção':models.find(m=>m.key===role)?.name||role;
+  const subject=dot?'agent.'+dot.id:'model.'+role;
+  const key='atenda.office.identity.'+encodeURIComponent(AtendaAuth.user.id)+'/'+subject;
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(key))}catch{}
+  return {key,label,defaultName:dot?.name?.trim()||label,name:typeof saved?.name==='string'?saved.name:'',
+    intro:typeof saved?.intro==='string'?saved.intro:''};
+}
+function officeIntro(profile){
+  const name=profile.name||profile.defaultName;
+  if(profile.intro)return profile.intro.replaceAll('{nome}',()=>name);
+  return name!==profile.label?'Aqui é '+name+', Dot de '+profile.label+'.':'Aqui é o Dot de '+profile.label+'.';
+}
+function officeIdentityFields(profile){
+  return '<fieldset><legend>Apresentação na mesa local</legend><label class="field">Nome que o cliente vê<input name="officeName" maxlength="80" value="'+esc(profile.name)+'" placeholder="'+esc(profile.defaultName)+'"></label>'+
+    '<label class="field">Frase ao assumir a conversa<textarea name="officeIntro" rows="3" maxlength="500" placeholder="Olá! Aqui é {nome}.">'+esc(profile.intro)+'</textarea></label>'+
+    '<small>Use {nome} para incluir o nome do Dot. Deixe a frase em branco para usar a apresentação padrão.</small>'+
+    '<section class="of-wa-preview" aria-label="Prévia da apresentação"><div class="of-wa-head"><span aria-hidden="true">a</span><div><b>Atenda</b><small>WhatsApp · prévia local</small></div></div>'+
+    '<div class="of-wa-log"><p class="of-wa-bubble received" data-intro-preview></p></div></section></fieldset>';
+}
+function bindOfficeIdentity(form,profile){
+  const read=()=>({...profile,defaultName:form.elements.namedItem('name')?.value.trim()||profile.defaultName,
+    name:form.elements.officeName.value.trim(),intro:form.elements.officeIntro.value.trim()});
+  const preview=()=>{form.querySelector('[data-intro-preview]').textContent=officeIntro(read())};
+  form.addEventListener('input',preview);preview();
+  return ()=>{
+    const {name,intro}=read();
+    if(profile.name===name&&profile.intro===intro)return;
+    if(name||intro)localStorage.setItem(profile.key,JSON.stringify({name,intro}));
+    else localStorage.removeItem(profile.key);
+  };
+}
 function avatarHue(dot){
   if(Number.isInteger(dot.avatarHue))return dot.avatarHue;
   const index=data.team?.findIndex(a=>a.id===dot.id)??-1;

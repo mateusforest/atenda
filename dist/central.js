@@ -116,7 +116,7 @@ async function newDraft(i){const a=makeAgent(i);if(i===customModel)a.functions=O
 function field(label,key,value,area=false){return '<label class="field">'+label+(area?'<textarea name="'+key+'" maxlength="2000">'+esc(value)+'</textarea>':'<input name="'+key+'" value="'+esc(value)+'" maxlength="240" required>')+'</label>'}
 function select(label,key,values,current){return '<label class="field">'+label+'<select name="'+key+'" aria-label="'+esc(label)+'">'+values.map(v=>'<option '+(v===current?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'}
 function configure(id){
- const a=findMember(id);
+ const a=findMember(id),identity=officeIdentity(a,models[a.model].key);
  const modelChoice=models[a.model].premium?'<p class="model-name">Captação e Leads · Premium</p>':a.model===customModel?'<div class="field">Modelo <strong>Personalizado</strong></div>':
    select('Modelo','model',[(models[a.model].label||models[a.model].name),models[customModel].name],(models[a.model].label||models[a.model].name));
  const modelSettings='<div data-model-settings '+(a.model===customModel?'':'hidden')+'>'+ (a.model===customModel?roleEditor(a):'')+'</div>';
@@ -126,6 +126,7 @@ function configure(id){
    field('Nome no portal','name',a.name)+
    '<label class="field">Objetivo do Dot<textarea name="goal" maxlength="4000" rows="3" required>'+esc(a.goal)+'</textarea></label>'+
    '<button type="button" data-goal class="link">Usar objetivo do modelo</button>'+modelSettings+'</fieldset>'+
+   officeIdentityFields(identity)+
    '<fieldset><legend>Roteiro da conversa</legend>'+field('Mensagem de abertura','greeting',a.greeting,true)+
    '<output class="preview" id="sample" aria-label="Prévia da abertura"></output>'+
    field('Próximas perguntas · uma por linha','question',a.question,true)+'</fieldset>'+
@@ -135,6 +136,9 @@ function configure(id){
    field('Encaminhar para uma pessoa ao mencionar','handoff',a.handoff,true)+'<small>Separe os termos por vírgulas.</small></fieldset>'+
    '<div class="editor-save"><output role="status" data-error></output><button class="btn" type="submit">Salvar configuração</button></div></form>');
  const form=document.querySelector('#memberForm');
+ const saveIdentity=bindOfficeIdentity(form,identity);
+ const memberValues=()=>JSON.stringify([...new FormData(form)].filter(([key])=>key!=='officeName'&&key!=='officeIntro'));
+ const originalValues=memberValues();
  const goal=form.elements.goal;
  const resizeGoal=()=>{goal.style.height='auto';goal.style.height=(goal.scrollHeight+3)+'px'};
  goal.oninput=resizeGoal;
@@ -171,7 +175,7 @@ function configure(id){
    v.functions=Object.fromEntries(values.getAll('role').map(key=>[key,values.get('role-'+key).trim()]));
  }
  const submit=form.querySelector('[type=submit]');if(submit.disabled)return;submit.disabled=true;
- try{await updateMember({...a,...v});dialog.close();go('agent')}
+ try{if(memberValues()!==originalValues)await updateMember({...a,...v});saveIdentity();dialog.close();go('agent')}
  catch(error){let out=form.querySelector('[data-error]');if(!out){out=document.createElement('output');out.dataset.error='';form.append(out)}out.textContent=error.message}
  finally{submit.disabled=false}};
 }
@@ -248,7 +252,8 @@ function go(p) {
     Empresa.selectSubscription();
     p = 'settings';
   }
-  if(p==='office'&&location.hash!=='#escritorio')history.replaceState(null,'','#escritorio');
+  if(p==='home'&&location.hash!=='#visao-geral')history.replaceState(null,'','#visao-geral');
+  else if(p==='office'&&location.hash!=='#escritorio')history.replaceState(null,'','#escritorio');
   else if(p!=='office'&&location.hash==='#escritorio')history.replaceState(null,'',p==='agent'?'#agentes':location.pathname+location.search);
   page = p;
   setMenu(false);
@@ -282,28 +287,19 @@ function openWhatsAppInbox(scope='all',chat=null){
   if(chat)panel.select(chat);
   else if(scope!==panel.scope.value){panel.scope.value=scope;panel.changePage(1)}
 }
-function home() {
+function home(){return '<dot-home></dot-home>'}
+function customerHome() {
   const first = data.team.find(a=>!a.archived)||{name:'Sem Dot ativo'};
-  const active = data.team.filter(agent => agent.licensed && !agent.paused).length;
+  const active = data.team.filter(agent => agent.licensed && !agent.paused && !agent.archived).length;
   const metrics = [
     ['total', 'Conversas no WhatsApp', 'chat', 'all'],
     ['waiting', 'Aguardando resposta', 'clock', 'waiting'],
     ['answered', 'Respondidas', 'agent', 'answered']
   ];
-  return `<section class="home-cover">
-    <div class="cover-copy">
-      <h1>Central de <em>atendimento.</em></h1>
-      <p>Acompanhe as conversas e organize o trabalho da sua equipe.</p>
-      <div class="cover-actions"><button class="btn" onclick="openWhatsAppInbox()">Abrir conversas <span aria-hidden="true">→</span></button>
-      <button class="link" onclick="chooseModel()">Adicionar agente</button></div>
-    </div>
-    <button type="button" class="cover-dot" data-open-dot aria-controls="dot-body" aria-label="Conversar com o Dot">
-      <span class="orbit-lines" aria-hidden="true"></span><img src="/dot.png" alt="" width="270" height="270">
-      <span class="dot-caption">Conversar com o Dot ${icon('diagonal')}</span>
-    </button>
-  </section>
-  <whatsapp-overview>
-    <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div>
+  return `<whatsapp-overview>
+    <section class="mini-office"><div class="mini-office-head"><div><h2>Escritório dos Dots</h2><p>Quem atende no WhatsApp da empresa.</p></div><button type="button" class="btn light" onclick="go('office')">Abrir escritório <span aria-hidden="true">↗</span></button></div>
+    <office-glimpse></office-glimpse>
+    <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div></section>
     <div class="grid home-columns">
       <section class="card recent-section"><div class="cardhead"><h2>Conversas recentes</h2><button class="link" onclick="openWhatsAppInbox()">Ver todas <span aria-hidden="true">→</span></button></div>
         <p class="wa-feedback" role="status">Consultando WhatsApp…</p><div class="wa-recent"></div></section>
@@ -311,7 +307,7 @@ function home() {
         <div class="team-first">${first.id?dotAvatar(first):''}<div><small>Atendimento inicial</small><strong>${esc(first.name)}</strong></div><span class="tag">${!first.id?'Sem agente':dotState(first)}</span></div>
         <div class="listrow">Dots ativos<b>${active}</b></div>
         <div class="listrow">WhatsApp<button class="link" onclick="go('channel')">Ver conexão</button></div>
-        <button class="btn light" onclick="go('agent')">Gerenciar equipe</button>
+        <button class="btn light" onclick="go('agent')">Gerenciar equipe</button><button class="link" onclick="chooseModel()">Adicionar agente</button>
       </section>
     </div>
   </whatsapp-overview>`;
@@ -365,6 +361,7 @@ function startTest(id){specialist=catalog.find(a=>a.id===id);if(specialist&&!dat
 function testView(){modal(trial.agentName,bubbles(trial)+'<form class="compose" id="testform"><input required maxlength="500" name="text" placeholder="Responda como viajante" aria-label="Resposta do viajante"><button class="btn">Enviar</button></form>');testform.onsubmit=e=>{e.preventDefault();const v=testform.elements.text.value.trim();if(!v)return;trial.messages.push([0,v]);const script=specialist?.questions||questions;if(step===script.length||/\b(humano|atendente|consultor)\b/i.test(v)){trial.messages.push([1,'Vou encaminhar seu atendimento para um consultor da agência.']);if(!specialist){trial.trip=trial.messages.filter(([out])=>!out).map(([,msg])=>msg);if(/\b(humano|atendente|consultor)\b/i.test(v))trial.trip.pop();trial.stage=0}trial.status=0;data.threads.unshift(trial);save();go('agent');openThread(trial.id);return}trial.messages.push([1,script[step++]]);testView()}}
 window.addEventListener('hashchange',()=>{
  if(!teamStore)return;
+ if(location.hash==='#visao-geral')go('home');
  if(location.hash==='#escritorio')go('office');
  if(location.hash==='#agentes')go('agent');
 });

@@ -1,8 +1,8 @@
-import {receptionIntent,specialistGreeting} from './office-reception.mjs';
+import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afterSaleTurn,requestsExchange,exchangeFeedback} from './office-reception.mjs';
 
 (() => {
   const flows = {
-    recepcao: {name:'Recepção automática',roles:['atendimento','orcamento','suporte']},
+    recepcao: {name:'Recepção automática',roles:['atendimento','orcamento','suporte','financeiro','pos-venda']},
     venda: {name:'Venda de produto', roles:['atendimento','orcamento','financeiro','pos-venda'],
       lead:'Queria um tênis para caminhada. Vocês têm o número 39?', context:'Tênis de caminhada · nº 39',
       lines:{
@@ -53,6 +53,17 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
   function assignment(step){
     return step.id ? active().find(dot=>dot.id===step.id) : active().find(dot=>models[dot.model].key===step.role);
   }
+  function dotIntro(step){
+    return officeIntro(officeIdentity(assignment(step),step.role));
+  }
+  function customerPreview(messages){
+    const bubbles=messages.filter(m=>m.from!=='Mesa'&&!m.internal).map(m=>{
+      const outgoing=m.from==='Você'||m.from==='Cliente';
+      return '<p class="of-wa-bubble '+(outgoing?'sent':'received')+'"><span class="of-sr">'+(outgoing?'Cliente':'Empresa')+': </span>'+esc(m.text)+'</p>';
+    }).join('');
+    return '<section class="of-wa-preview" aria-label="Prévia do WhatsApp do cliente"><div class="of-wa-head"><span aria-hidden="true">a</span><div><b>Atenda</b><small>WhatsApp · prévia local</small></div></div>'+
+      '<div class="of-wa-log" role="log" aria-label="Mensagens vistas pelo cliente">'+(bubbles||'<p class="of-wa-empty">Envie uma mensagem abaixo para começar.</p>')+'</div></section>';
+  }
   const paths={
     edit:'M4 20h4L20 8l-4-4L4 16v4z M14 6l4 4', play:'m8 5 11 7-11 7z',
     chat:'M20 12a8 8 0 0 1-8 8H4l1.6-4A8 8 0 1 1 20 12z M8 10h8 M8 14h5',
@@ -76,21 +87,64 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
     }
     // Older saved offices retain their custom sequences when reception first appears.
     const flow=saved.receptionVersion===1&&Object.hasOwn(flows,saved.flow)?saved.flow:'recepcao';
-    if(orders.recepcao?.map(step=>step.role).join(',')!==flows.recepcao.roles.join(','))delete orders.recepcao;
-    session={key,flow,orders,selected:0,turn:-1,done:false,note:'',reception:newConversation()};
+    if(orders.recepcao){
+      const expected=flows.recepcao.roles;
+      const savedSteps=orders.recepcao;
+      if(savedSteps.every((step,i)=>step.role===expected[i])){
+        for(const role of expected.slice(savedSteps.length)){
+          savedSteps.push({role,id:orders.venda?.find(step=>step.role===role)?.id||''});
+        }
+      }else delete orders.recepcao;
+    }
+    session={key,flow,orders,unsavedCases:new Map(),selected:0,turn:-1,done:false,note:'',reception:newConversation()};
     return session;
   }
-  function newConversation(){return {messages:[],draft:'',pending:null,destination:null}}
+  function newConversation(){return {messages:[],draft:'',pending:null,destination:null,quoteItem:'',paymentMethod:null,handoff:null,issue:'',route:['atendimento']}}
   function resetRun(s){s.turn=-1;s.done=false;s.selected=0;s.note='';s.reception=newConversation()}
   function save(s){
     try{localStorage.setItem(s.key,JSON.stringify({receptionVersion:1,flow:s.flow,orders:s.orders}))}
     catch{s.note='A alteração vale nesta sessão. O navegador não conseguiu salvar a mesa.'}
+  }
+  function messageLines(messages){
+    return messages.map(m=>{
+      const customer=m.from==='Você'||m.from==='Cliente';
+      const author=customer?'Cliente':m.from==='Você · Equipe'?(m.person||'Equipe'):m.from;
+      return '<p class="of-line '+(customer?'customer':'')+'"><b>'+esc(author)+'</b><span>'+esc(m.text)+'</span></p>';
+    }).join('');
+  }
+  function archivePrefix(s){return 'atenda.office.closed.'+encodeURIComponent(s.key)+'/'}
+  function archiveCase(s){
+    const r=s.reception,closedAt=Date.now();
+    const record={id:crypto.randomUUID(),closedAt,order:r.quoteItem||(r.supportReference?'Pedido '+r.supportReference:'Pedido da conversa'),
+      payment:r.paymentMethod,issue:r.issue,agency:r.handoff==='closed'?(r.person||'Equipe'):'Pós-venda',messages:r.messages.slice()};
+    try{localStorage.setItem(archivePrefix(s)+record.id,JSON.stringify(record))}
+    catch{
+      s.unsavedCases.set(record.id,record);
+      s.note='O navegador não conseguiu salvar este atendimento. Ele fica disponível nesta sessão.';
+    }
+  }
+  function archivedCases(s){
+    const records=new Map(s.unsavedCases),prefix=archivePrefix(s);
+    try{
+      for(const key of Object.keys(localStorage)){
+        if(!key.startsWith(prefix))continue;
+        try{
+          const record=JSON.parse(localStorage.getItem(key));
+          if(record?.id===key.slice(prefix.length)&&Number.isFinite(record.closedAt)&&
+              Array.isArray(record.messages)&&record.messages.every(m=>typeof m?.text==='string'&&typeof m.from==='string')){
+            records.set(record.id,record);
+          }
+        }catch{}
+      }
+    }catch{}
+    return [...records.values()].sort((a,b)=>b.closedAt-a.closedAt);
   }
   class DotOffice extends HTMLElement{
     connectedCallback(){
       this.state=workspace();
       this.onclick=e=>this.clickAction(e);
       this.oninput=e=>{
+        if(e.target.name==='person-name'){e.target.setCustomValidity('');this.state.reception.nameDraft=e.target.value}
         if(e.target.name==='customer-message'){e.target.setCustomValidity('');this.state.reception.draft=e.target.value}
       };
       this.onkeydown=e=>{
@@ -114,7 +168,7 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
     get steps(){return this.state.orders[this.state.flow]||defaultSteps(this.state.flow)}
     get flow(){return flows[this.state.flow]}
     message(step){
-      return this.flow.lines[step.role]||roleOf(step.role)[2].replaceAll('{nome}',()=>assignment(step)?.name||roleOf(step.role)[0]);
+      return dotIntro(step)+' '+(this.flow.lines[step.role]||roleOf(step.role)[2].replaceAll('{nome}',()=>assignment(step)?.name||roleOf(step.role)[0]));
     }
     clickAction(e){
       const button=e.target.closest('button[data-act]');
@@ -122,6 +176,43 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
       const s=this.state,steps=this.steps;
       switch(button.dataset.act){
         case 'edit':return this.edit();
+        case 'identity':return this.editIdentity(steps[s.selected]);
+        case 'archive':return this.showArchive();
+        case 'client-view':
+        case 'desk-view':{
+          s.clientView=button.dataset.act==='client-view';
+          this.paint(button.dataset.act);return;
+        }
+        case 'take-over':{
+          const r=s.reception;
+          if(!this.automatic||r.handoff!=='waiting')return;
+          const input=this.querySelector('[name="person-name"]');
+          const person=input.value.trim();
+          if(!person){input.setCustomValidity('Informe o nome que o cliente vai ver.');input.reportValidity();return}
+          r.person=person;
+          r.handoff='assigned';
+          r.speaker='team';
+          r.otherDraft='';
+          r.messages.push({from:'Mesa',text:person+' assumiu o atendimento pela equipe.'});
+          r.messages.push({from:'Você · Equipe',person,text:'Olá! Aqui é '+person+', da equipe. Já recebi seu pedido e o histórico da conversa.'});
+          this.paint('customer-message');return;
+        }
+        case 'switch-speaker':{
+          const r=s.reception,who=button.dataset.speaker;
+          if(r.handoff!=='assigned'||r.speaker===who||!['customer','team'].includes(who))return;
+          [r.draft,r.otherDraft]=[r.otherDraft,r.draft];
+          r.speaker=who;this.paint('customer-message');return;
+        }
+        case 'close-case':{
+          const r=s.reception;
+          if(r.handoff!=='assigned'||r.speaker!=='team')return;
+          r.handoff='closed';s.done=true;
+          r.messages.push({from:'Mesa',text:r.person+' encerrou o atendimento pela equipe.'});
+          archiveCase(s);
+          this.paint('clear-reception');return;
+        }
+        case 'order-feedback':
+        case 'payment-method':
         case 'example-price':
         case 'example-defect':return this.receive(button.textContent);
         case 'clear-reception':resetRun(s);this.paint('customer-message');return;
@@ -144,21 +235,30 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
     }
     receive(value){
       const text=value.trim(),s=this.state;
-      if(!this.automatic||s.reception.pending)return;
+      if(!this.automatic||s.done||s.reception.pending||s.reception.handoff==='waiting')return;
       if(!text){
         const input=this.querySelector('[name="customer-message"]');
-        input.setCustomValidity('Escreva uma mensagem para a recepção.');input.reportValidity();return;
+        input.setCustomValidity('Escreva uma mensagem.');input.reportValidity();return;
       }
-      if(s.reception.destination)s.reception=newConversation();
-      const r=s.reception;
+      const r=s.reception,steps=this.steps;
+      if(r.handoff==='assigned'){
+        r.draft='';
+        r.messages.push({from:r.speaker==='customer'?'Cliente':'Você · Equipe',person:r.speaker==='team'?r.person:undefined,text});
+        this.paint('customer-message');return;
+      }
+      const i=r.destination?steps.findIndex(step=>step.role===r.destination):0;
+      const sender=r.destination?roleOf(r.destination)[0]:'Recepção';
       r.draft='';r.messages.push({from:'Você',text});
-      if(this.steps[0].id&&!assignment(this.steps[0])){
-        r.messages.push({from:'Recepção',text:'O Dot escolhido está indisponível. Escolha um responsável para a recepção antes de testar.'});
+      if(steps[i].id&&!assignment(steps[i])){
+        r.messages.push({from:sender,internal:true,text:'O Dot escolhido está indisponível. Use Escolher responsáveis para ajustar a mesa.'});
         this.paint();return;
       }
+      if(!r.destination&&!r.messages.some(m=>m.from==='Recepção'&&!m.internal)){
+        r.messages.push({from:'Recepção',text:dotIntro(steps[0])});
+      }
       r.pending={text,readyAt:Date.now()+850};
-      s.turn=s.selected=0;
-      this.paint();this.passMessage(-1,0);this.scheduleReception();
+      s.turn=s.selected=i;
+      this.paint();this.passMessage(-1,i);this.scheduleReception();
     }
     scheduleReception(){
       clearTimeout(this.receptionTimer);
@@ -166,8 +266,51 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
       if(!this.automatic||!pending)return;
       this.receptionTimer=setTimeout(()=>{
         if(!this.isConnected||s.reception!==r||r.pending!==pending)return;
-        const intent=pending.destination||receptionIntent(pending.text);
         r.pending=null;
+        let intent=pending.destination;
+        if(!intent&&r.destination==='pos-venda'){
+          const feedback=r.route.at(-2)==='suporte'?exchangeFeedback(pending.text):afterSaleTurn(pending.text,r.quoteItem,r.paymentMethod);
+          if(!feedback.transfer){
+            r.messages.push({from:'Pós-venda',text:feedback.reply});
+            s.done=!!feedback.closed;
+            if(s.done)archiveCase(s);
+            this.paint();return;
+          }
+          intent='suporte';
+        }
+        if(!intent&&r.destination==='suporte'){
+          if(requestsExchange(pending.text))intent='pos-venda';
+          else{
+            const direct=!r.route.includes('pos-venda');
+            const reference=direct&&/^(?:(?:meu )?pedido\s*(?:n[º°.]?\s*)?)?#?([\w-]*\d[\w-]*)[.!]?$/i.exec(pending.text);
+            if(reference)r.supportReference=reference[1];
+            r.messages.push({from:'Suporte',text:reference?'Localizei o pedido '+r.supportReference+' na simulação. Você prefere uma troca ou ajuda com o problema?':'Anotei sua resposta no mesmo pedido. Posso simular uma troca quando você quiser.'});
+            this.paint();return;
+          }
+        }
+        if(!intent&&r.destination==='financeiro'){
+          if(!r.paymentMethod){
+            const method=simulatedPaymentMethod(pending.text);
+            if(!method){
+              r.messages.push({from:'Financeiro',text:'Para simular a confirmação, escolha Pix ou cartão.'});
+              this.paint();return;
+            }
+            r.paymentMethod=method;
+            r.messages.push({from:'Financeiro',text:'Pagamento por '+method+' confirmado na simulação.'});
+          }
+          intent='pos-venda';
+        }
+        if(!intent&&r.destination==='orcamento'){
+          const askedToClose=r.messages.at(-2)?.text.endsWith('Quer fechar a compra?');
+          const turn=quoteTurn(pending.text,r.quoteItem,askedToClose);
+          r.quoteItem=turn.item;
+          if(!turn.transfer){
+            r.messages.push({from:'Orçamento',text:turn.reply});
+            this.paint();return;
+          }
+          intent='financeiro';
+        }
+        intent=intent||receptionIntent(pending.text);
         if(intent==='both'||intent==='unclear'){
           const text=intent==='both'
             ? 'Vi duas coisas no seu pedido. Você quer começar pelo orçamento ou pelo suporte?'
@@ -178,35 +321,67 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
         const steps=this.steps,i=steps.findIndex(step=>step.role===intent);
         const step=steps[i],destination=roleOf(intent)[0];
         if(!step||(step.id&&!assignment(step))){
-          r.messages.push({from:'Recepção',text:'Identifiquei um pedido para '+destination+', mas o Dot dessa estação está indisponível. Use Escolher responsáveis para ajustar a mesa.'});
-          s.turn=s.selected=0;this.paint();return;
+          r.messages.push({from:r.destination?roleOf(r.destination)[0]:'Recepção',internal:true,text:'Identifiquei um pedido para '+destination+', mas o Dot dessa estação está indisponível. Use Escolher responsáveis para ajustar a mesa.'});
+          this.paint();return;
         }
         if(!pending.destination){
-          const text=intent==='orcamento'?'Você quer consultar um preço. Vou passar sua conversa para Orçamento.':
+          const text=r.destination==='suporte'
+            ? 'Troca simulada'+(r.quoteItem?' para “'+r.quoteItem+'”':' neste pedido')+'. Vou passar a conversa ao Pós-venda.'
+            :intent==='pos-venda'?'Vou passar seu pedido para o Pós-venda acompanhar a entrega.':intent==='financeiro'?'Você confirmou a compra. Vou passar o pedido para o Financeiro.':intent==='orcamento'?'Você quer consultar um preço. Vou passar sua conversa para Orçamento.':
             'Você precisa de ajuda com um produto. Vou passar seu relato para Suporte.';
-          r.messages.push({from:'Recepção',text});
+          r.messages.push({from:r.destination?roleOf(r.destination)[0]:'Recepção',text});
           r.pending={destination:intent,readyAt:Date.now()+760};
-          this.paint();this.passMessage(0,i);this.scheduleReception();return;
+          this.paint();this.passMessage(s.turn,i);this.scheduleReception();return;
         }
         const requests=r.messages.filter(m=>m.from==='Você').map(m=>m.text);
-        r.destination=intent;r.messages.push({from:destination,text:specialistGreeting(intent,requests)});
+        let greeting;
+        const order=r.quoteItem?'seu pedido de “'+r.quoteItem+'”':r.supportReference?'seu pedido '+r.supportReference:'seu pedido';
+        if(intent==='suporte'&&r.destination==='pos-venda'&&r.route.at(-2)==='suporte'){
+          r.handoff='waiting';
+          greeting='A troca não resolveu. Chamei a equipe para assumir '+order+' com o histórico desta conversa.';
+        }else if(intent==='pos-venda'&&r.destination==='suporte'){
+          greeting='Vi a troca simulada em '+order+'. Ela resolveu o problema?';
+        }else if(intent==='pos-venda'){
+          greeting='Recebi '+order+' com o pagamento por '+r.paymentMethod+' confirmado na simulação. Deu tudo certo com o pedido?';
+        }else if(intent==='suporte'&&r.destination==='pos-venda'){
+          greeting='Recebi o histórico de '+order+(r.paymentMethod?', pago por '+r.paymentMethod+' na simulação':'')+'. Você contou: “'+requests.at(-1)+'”. Você prefere uma troca ou ajuda para resolver o problema?';
+        }else if(intent==='financeiro'){
+          greeting='Recebi '+order+'. Nesta simulação, você prefere Pix ou cartão?';
+        }else greeting=specialistGreeting(intent,requests);
+        if(intent==='suporte'&&!r.handoff)r.issue=requests.at(-1);
+        r.destination=intent;r.route.push(intent);
+        r.messages.push({from:destination,text:dotIntro(step)+' '+greeting});
         s.turn=s.selected=i;this.paint();
       },Math.max(0,pending.readyAt-Date.now()));
     }
     receptionPanel(){
       const r=this.state.reception,busy=!!r.pending;
-      const progress=r.pending?.destination?'Encaminhando para '+roleOf(r.pending.destination)[0]+'…':'O Dot da recepção está lendo…';
-      const heading=r.destination?'Com '+roleOf(r.destination)[0]:'Fale com a recepção';
+      const progress=r.pending?.destination?'Encaminhando para '+roleOf(r.pending.destination)[0]+'…':(r.destination?roleOf(r.destination)[0]+' está lendo…':'O Dot da recepção está lendo…');
+      const speakingForTeam=r.handoff==='assigned'&&r.speaker==='team';
+      const heading=r.handoff==='waiting'?'Aguardando a equipe':r.handoff==='assigned'?(speakingForTeam?'Atendimento com você':'Atendimento com a equipe'):this.state.done?'Conversa encerrada':r.destination?'Com '+roleOf(r.destination)[0]:'Fale com a recepção';
+      const afterExchange=r.route.at(-2)==='suporte';
       const last=r.messages.at(-1);
-      const prompt=r.destination?'Novo pedido à recepção':last?.from==='Recepção'?'Sua resposta à recepção':'Sua mensagem';
-      const transcript=r.messages.map(m=>'<p class="of-line '+(m.from==='Você'?'customer':'')+'"><b>'+esc(m.from)+'</b><span>'+esc(m.text)+'</span></p>').join('');
+      const prompt=r.handoff==='assigned'?(speakingForTeam?'Sua resposta ao cliente':'Sua mensagem para a equipe'):r.destination?'Sua resposta para '+roleOf(r.destination)[0]:last?.from==='Recepção'?'Sua resposta à recepção':'Sua mensagem';
+      const transcript=messageLines(r.messages);
       return '<section class="of-sim of-intake" aria-label="Conversa com a recepção"><div class="of-simhead"><span>'+glyph('chat')+' Conversa de teste</span>'+
-        (r.messages.length?'<button data-act="clear-reception" aria-label="Limpar conversa" title="Limpar conversa">'+glyph('reset')+'</button>':'')+'</div>'+
+        (r.messages.length&&!this.state.done?'<button data-act="clear-reception" aria-label="Limpar conversa" title="Limpar conversa">'+glyph('reset')+'</button>':'')+'</div>'+
         '<h3>'+esc(heading)+'</h3>'+
-        '<div class="of-transcript" role="log" aria-label="Histórico da conversa">'+transcript+
-          (busy?'<p class="of-reading" role="status">'+esc(progress)+'</p>':'')+'</div>'+
-        '<form class="of-reception-form"><label>'+prompt+'<textarea name="customer-message" enterkeyhint="send" rows="2" maxlength="800" placeholder="Escreva como cliente…" required '+(busy?'readonly':'')+'>'+esc(r.draft)+'</textarea></label>'+
-          '<button type="submit" class="btn of-main-action" '+(busy?'disabled':'')+'>'+glyph('arrow')+' Enviar mensagem</button></form>'+
+        (r.handoff?'<div class="of-case-summary" aria-label="Resumo do pedido"><b>'+esc(r.quoteItem|| (r.supportReference?'Pedido '+r.supportReference:'Pedido desta conversa'))+'</b>'+
+          (r.paymentMethod?'<span>Pagamento simulado por '+esc(r.paymentMethod)+'</span>':'')+
+          '<span>'+ (r.handoff==='closed'?'Troca simulada · atendimento encerrado pela equipe':'Motivo do encaminhamento · troca sem solução')+'</span>'+(r.issue?'<span>Relato inicial: '+esc(r.issue)+'</span>':'')+'</div>':'')+
+        '<div class="of-view-switch" role="group" aria-label="Visualização da conversa"><button data-act="desk-view" aria-pressed="'+!this.state.clientView+'">Histórico da mesa</button><button data-act="client-view" aria-pressed="'+!!this.state.clientView+'">WhatsApp do cliente</button></div>'+
+        (this.state.clientView?customerPreview(r.messages):'<div class="of-transcript" role="log" aria-label="Histórico da conversa">'+transcript+
+          (busy?'<p class="of-reading" role="status">'+esc(progress)+'</p>':'')+'</div>')+
+        (r.handoff==='assigned'?'<div class="of-speaker" role="group" aria-label="Responder como"><span>Responder como</span>'+
+          '<button type="button" data-act="switch-speaker" data-speaker="team" aria-pressed="'+speakingForTeam+'">Equipe</button>'+
+          '<button type="button" data-act="switch-speaker" data-speaker="customer" aria-pressed="'+!speakingForTeam+'">Cliente</button></div>':'')+
+        (r.handoff==='waiting'?'<label class="of-name">Seu nome para o cliente<input name="person-name" maxlength="60" required value="'+esc(r.nameDraft||'')+'" placeholder="Ex.: Ana"></label><button data-act="take-over" class="btn of-main-action">Assumir atendimento</button>':this.state.done?'<button class="btn of-main-action" data-act="clear-reception">Iniciar nova conversa</button>':
+        '<form class="of-reception-form"><label>'+prompt+'<textarea name="customer-message" enterkeyhint="send" rows="2" maxlength="800" placeholder="'+(speakingForTeam?'Escreva como equipe…':'Escreva como cliente…')+'" required '+(busy?'readonly':'')+'>'+esc(r.draft)+'</textarea></label>'+
+          '<button type="submit" class="btn of-main-action" '+(busy?'disabled':'')+'>'+glyph('arrow')+' Enviar mensagem</button></form>')+
+        (speakingForTeam?'<button class="btn light of-close-case" data-act="close-case">Encerrar atendimento</button>':'')+
+        (!busy&&!r.handoff&&r.destination==='suporte'?'<div class="of-examples"><button data-act="order-feedback">Quero trocar</button><button data-act="clear-reception">Novo pedido à recepção</button></div>':'')+
+        (!busy&&!this.state.done&&r.destination==='pos-venda'?'<div class="of-examples" aria-label="Respostas sobre o pedido"><button data-act="order-feedback">'+(afterExchange?'Resolveu':'Deu tudo certo')+'</button><button data-act="order-feedback">'+(afterExchange?'Não resolveu':'Veio com defeito')+'</button></div>':'')+
+        (!busy&&r.destination==='financeiro'&&!r.paymentMethod?'<div class="of-examples" aria-label="Formas de pagamento da simulação"><button data-act="payment-method">Pix</button><button data-act="payment-method">Cartão</button></div>':'')+
         (!r.messages.length||(!busy&&!r.destination)?'<div class="of-examples" aria-label="Mensagens de exemplo"><button data-act="example-price">Quanto custa o tênis?</button><button data-act="example-defect">Meu tênis veio com defeito</button></div>':'')+'</section>';
     }
     passMessage(from,to){
@@ -226,12 +401,12 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
     station(step,i,steps){
       const s=this.state,dot=assignment(step),[name,,,tone]=roleOf(step.role);
       const hue=dot?avatarHue(dot):tone;
-      const current=!s.done&&s.turn===i,passed=this.automatic?i===0&&!!s.reception.destination:s.done||i<s.turn,selected=i===s.selected;
+      const current=!s.done&&!s.reception.handoff&&s.turn===i,passed=this.automatic?(!current&&s.reception.route.includes(step.role)&&s.turn>=0):s.done||i<s.turn,selected=i===s.selected;
       const stationName=this.automatic&&i===0?'Recepção':name;
       const column=Math.floor(i/2)%2?2-i%2:1+i%2;
       const row=Math.floor(i/2)+1;
       const exit=this.automatic?'branch':i===steps.length-1?'end':(i%2?'below':column===1?'right':'left');
-      const who=dot?dot.name:step.id?'Dot indisponível':'Modelo de exemplo';
+      const who=officeIdentity(dot,step.role).name||(dot?dot.name:step.id?'Dot indisponível':'Modelo de exemplo');
       return '<li class="of-seat '+(current?'is-current ':'')+(passed?'is-passed ':'')+(selected?'is-selected':'')+'" data-role="'+step.role+'" data-exit="'+exit+'" style="--col:'+column+';--row:'+row+';--dot-hue:'+hue+'deg">'+
         '<button data-act="seat" data-index="'+i+'" aria-pressed="'+selected+'" aria-label="'+esc((this.automatic?'Estação ':'Etapa ')+(i+1)+', '+stationName+', '+who+(current?', com a conversa':passed?', concluída':''))+'">'+
           '<span class="of-scene" aria-hidden="true"><i class="of-rug"></i><i class="of-chair"></i>'+
@@ -247,10 +422,11 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
       const i=s.selected,step=steps[i],dot=assignment(step),[name,goal]=roleOf(step.role);
       const next=steps[i+1];
       const stationName=this.automatic&&i===0?'Recepção':name;
-      const neighbor=this.automatic?(i===0?'Orçamento ou Suporte':'Recepção'):(next?roleOf(next.role)[0]:'Encerrar atendimento');
+      const neighbor=this.automatic?(i===0?'Orçamento ou Suporte':step.role==='orcamento'?'Financeiro':step.role==='financeiro'?'Pós-venda':step.role==='pos-venda'?'Suporte ou encerramento':'Recepção ou Pós-venda'):(next?roleOf(next.role)[0]:'Encerrar atendimento');
       return '<div class="of-inspect"><span class="of-overline">Estação '+label(i)+'</span><h3>'+esc(stationName)+'</h3><p>'+esc(dot?.goal||goal)+'</p>'+
         '<dl><div><dt>Responsável</dt><dd>'+esc(dot?dot.name:step.id?'Dot indisponível':'Modelo de exemplo')+'</dd></div>'+
-        '<div><dt>'+(this.automatic?(i===0?'Encaminha para':'Recebe de'):'Depois')+'</dt><dd>'+esc(neighbor)+'</dd></div></dl></div>';
+        '<div><dt>'+(this.automatic?(step.role==='pos-venda'?'Próximo passo':step.role==='suporte'?'Recebe de':'Encaminha para'):'Depois')+'</dt><dd>'+esc(neighbor)+'</dd></div></dl>'+
+        '<button type="button" class="btn light" data-act="identity">Configurar apresentação</button></div>';
     }
     simulate(steps){
       const s=this.state,turn=s.turn,completed=s.done,run=turn>=0;
@@ -272,21 +448,53 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
       if(s.selected>=steps.length)s.selected=0;
       this.classList.toggle('of-automatic',this.automatic);
       this.innerHTML='<header class="of-title"><div><h1>Escritório dos <em>Dots</em></h1><p>'+(this.automatic?'Escreva como cliente e acompanhe a conversa até o Dot responsável.':'Monte o caminho que cada conversa percorre na sua equipe.')+'</p></div>'+
-        '<button class="btn light" data-act="edit">'+glyph('edit')+(this.automatic?' Escolher responsáveis':' Editar fluxo')+'</button></header>'+
+        '<div class="of-title-actions"><button class="btn light" data-act="archive">Atendimentos encerrados</button><button class="btn light" data-act="edit">'+glyph('edit')+(this.automatic?' Escolher responsáveis':' Editar fluxo')+'</button></div></header>'+
         '<div class="of-layout"><section class="of-floor" aria-label="Mesa de organização">'+
         '<div class="of-toolbar"><label><span>Fluxo de atendimento</span><select name="office-flow">'+Object.entries(flows).map(([key,f])=>'<option value="'+key+'" '+(key===s.flow?'selected':'')+'>'+esc(f.name)+'</option>').join('')+'</select></label>'+
         '<span class="of-channel">'+glyph('chat')+' WhatsApp</span></div>'+
         (steps.length?'<ol class="of-map '+(this.automatic?'of-branches':'')+'" aria-label="'+(this.automatic?'Destinos da recepção':'Ordem das estações')+'">'+steps.map((step,i)=>this.station(step,i,steps)).join('')+'</ol>':
           '<div class="of-empty"><img src="/dot-landing.webp" alt="" width="95" height="95"><p>Seu escritório está pronto para receber os Dots.</p><button class="btn light" data-act="edit">Adicionar estação</button></div>')+
         (!this.automatic&&s.turn>=0&&!s.done?'<div class="of-mapquote"><b>'+esc(roleOf(steps[s.turn].role)[0])+'</b> '+esc(this.message(steps[s.turn]))+'</div>':'')+
-        (this.automatic?'<footer class="of-floorfoot of-route-status"><span>'+glyph('route')+esc(s.reception.destination?'Recepção → '+roleOf(s.reception.destination)[0]:s.turn===0?'Conversa na recepção':'Aguardando mensagem')+'</span></footer>':'<footer class="of-floorfoot"><span>'+glyph('route')+steps.length+' '+(steps.length===1?'estação':'estações')+'</span><span>'+(s.done?'Simulação concluída':s.turn>=0?'Em atendimento · etapa '+(s.turn+1):'Selecione uma estação')+'</span><button class="of-mapnext" data-act="next-map" '+(!steps.length?'disabled':'')+'>'+glyph(s.turn<0||s.done?'play':'arrow')+(s.done?'Simular novamente':s.turn<0?'Simular atendimento':s.turn+1===steps.length?'Encerrar':'Próxima estação')+'</button></footer>')+'</section>'+
+        (this.automatic?'<footer class="of-floorfoot of-route-status"><span>'+glyph('route')+esc(s.reception.destination?s.reception.route.map(role=>role==='atendimento'?'Recepção':roleOf(role)[0]).join(' → ')+(s.reception.handoff==='waiting'?' → Equipe (aguardando)':s.reception.handoff==='assigned'?' → Equipe':s.reception.handoff==='closed'?' → Equipe · Encerrada':s.done?' · Encerrada':''):s.turn===0?'Conversa na recepção':'Aguardando mensagem')+'</span></footer>':'<footer class="of-floorfoot"><span>'+glyph('route')+steps.length+' '+(steps.length===1?'estação':'estações')+'</span><span>'+(s.done?'Simulação concluída':s.turn>=0?'Em atendimento · etapa '+(s.turn+1):'Selecione uma estação')+'</span><button class="of-mapnext" data-act="next-map" '+(!steps.length?'disabled':'')+'>'+glyph(s.turn<0||s.done?'play':'arrow')+(s.done?'Simular novamente':s.turn<0?'Simular atendimento':s.turn+1===steps.length?'Encerrar':'Próxima estação')+'</button></footer>')+'</section>'+
         '<div class="of-rail">'+(this.automatic?this.receptionPanel():this.simulate(steps)+'<button class="btn light" data-act="open-reception">Falar com a recepção</button>')+this.inspect(steps)+'</div></div><p class="of-notice" role="status">'+esc(s.note)+'</p>';
-      const transcript=this.querySelector('.of-transcript');
+      const transcript=this.querySelector('.of-transcript,.of-wa-log');
       if(transcript)transcript.scrollTop=transcript.scrollHeight;
       if(focus){
         const selector=focus==='customer-message'?'[name="customer-message"]':focus==='office-flow'?'[name="office-flow"]':focus==='seat'?'[data-act="seat"][data-index="'+index+'"]':'[data-act="'+focus+'"]';
         this.querySelector(selector)?.focus({preventScroll:true});
       }
+    }
+    showArchive(){
+      const records=archivedCases(this.state);
+      const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'medium'});
+      modal('Atendimentos encerrados','<div class="of-archive-list">'+(records.length?records.map((record,i)=>
+        '<button type="button" data-record="'+i+'"><b>'+esc(record.order)+'</b><span>'+esc(format.format(record.closedAt))+' · '+esc(record.agency)+'</span></button>'
+      ).join(''):'<p>Os próximos atendimentos encerrados nesta mesa aparecerão aqui.</p>')+'</div>');
+      const list=dc.querySelector('.of-archive-list');
+      list.onclick=e=>{
+        const button=e.target.closest('button[data-record]');
+        if(!button)return;
+        const record=records[Number(button.dataset.record)];
+        modal('Atendimento encerrado','<button class="btn light" data-back>Voltar aos encerrados</button>'+
+          '<div class="of-case-summary"><b>'+esc(record.order)+'</b><span>'+esc(format.format(record.closedAt))+' · Encerrado por '+esc(record.agency)+'</span>'+
+          (record.payment?'<span>Pagamento simulado por '+esc(record.payment)+'</span>':'')+
+          (record.issue?'<span>Relato inicial: '+esc(record.issue)+'</span>':'')+'</div>'+
+          '<h3>Histórico do pedido</h3><div class="of-transcript of-archive-log" aria-label="Histórico do pedido">'+messageLines(record.messages)+'</div>');
+        const back=dc.querySelector('[data-back]');
+        back.focus();
+        back.onclick=()=>{this.showArchive();dc.querySelector('[data-record="'+button.dataset.record+'"]')?.focus()};
+      };
+    }
+    editIdentity(step){
+      const profile=officeIdentity(assignment(step),step.role);
+      modal('Configurar Dot · '+profile.label,'<form class="dot-editor">'+officeIdentityFields(profile)+
+        '<div class="editor-save"><output role="status"></output><button type="submit" class="btn">Salvar apresentação</button></div></form>');
+      const form=dc.querySelector('form'),saveIdentity=bindOfficeIdentity(form,profile);
+      form.onsubmit=e=>{
+        e.preventDefault();
+        try{saveIdentity()}catch{form.querySelector('output').textContent='O navegador não conseguiu salvar a apresentação.';return}
+        dialog.close();this.state.note='Apresentação salva nesta mesa.';this.paint('identity');
+      };
     }
     editReception(){
       const steps=this.steps;
@@ -374,5 +582,18 @@ import {receptionIntent,specialistGreeting} from './office-reception.mjs';
       };
     }
   }
+  class OfficeGlimpse extends HTMLElement{
+    connectedCallback(){
+      const s=workspace(),steps=s.orders[s.flow]||defaultSteps(s.flow);
+      this.innerHTML=steps.slice(0,3).map(step=>{
+        const dot=assignment(step),profile=officeIdentity(dot,step.role);
+        const name=profile.name||dot?.name||profile.label;
+        const detail=step.id&&!dot?'Indisponível':dot?profile.label:'Modelo de exemplo';
+        return '<div class="mini-station">'+dotAvatar(dot||{model:models.indexOf(modelOf(step.role))})+'<div><b>'+esc(name)+'</b><small>'+esc(detail)+'</small></div></div>';
+      }).join('')||( '<p>Nenhum Dot ativo neste fluxo.</p>');
+      if(steps.length>3)this.insertAdjacentHTML('beforeend','<button class="mini-more" onclick="go(&quot;office&quot;)" aria-label="Ver todas as estações">+'+(steps.length-3)+'</button>');
+    }
+  }
+  customElements.define('office-glimpse',OfficeGlimpse);
   customElements.define('dot-office',DotOffice);
 })();
