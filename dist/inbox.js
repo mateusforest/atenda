@@ -1,5 +1,11 @@
-async function whatsappInboxRequest(query, options={}) {
-  const response = await fetch('/api/inbox'+query, {
+let selectedWhatsApp='';
+function inboxURL(query='',channel=selectedWhatsApp){
+  const url=new URL('/api/inbox'+query,location.origin);
+  if(channel)url.searchParams.set('channel',channel);
+  return url.pathname+url.search;
+}
+async function whatsappInboxRequest(query, options={}, channel=selectedWhatsApp) {
+  const response = await fetch(inboxURL(query,channel), {
     ...options,cache:'no-store',
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+await AtendaAuth.access()}
   });
@@ -31,7 +37,7 @@ function agentRequest(op,fields,signal) {
 }
 function agentProfile(agent){
   const keys=['name','goal','greeting','question','tone','pace','knowledge','handoff'];
-  return {...Object.fromEntries(keys.map(key=>[key,String(agent[key]||'').slice(0,2000)])),guidelines:Empresa.guidelines,companyFacts:Empresa.companyFacts,
+  return {...Object.fromEntries(keys.map(key=>[key,String(agent[key]||'').slice(0,key==='goal'?4000:2000)])),guidelines:Empresa.guidelines,companyFacts:Empresa.companyFacts,
     functions:memberRoles(agent).map(r=>({name:r.label,goal:models[r.model].goal,question:r.question}))};
 }
 function contactAvatar(item) {

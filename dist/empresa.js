@@ -54,13 +54,15 @@ const Empresa = (() => {
     let fields=fld(s==='payments'?'Descrição do pagamento':'Nome ou título','name',r.name,'text','required')+sel('Situação','status',choices(stages[s]||['Aberto','Em andamento','Concluído']),r.status)+fld(s==='payments'?'Vencimento':'Data','date',r.date,'date');
     if(contact)fields+=fld('Telefone','contact',r.contact,'tel')+fld('E-mail','email',r.email,'email');
     else fields+=sel('Contato relacionado','related',{'':'Sem vínculo',...Object.fromEntries(state.records.filter(x=>['clients','leads'].includes(x.section)).map(x=>[x.id,x.name]))},r.related);
+    if(s==='leads')fields+='<label class="capture-consent"><input type="checkbox" name="captureConsent" '+(r.captureConsent?'checked':'')+'> Este contato autorizou receber mensagens comerciais neste WhatsApp. Informe o telefone com + e o código do país, por exemplo +55 11 99999-0000.</label>';
     if(s==='payments')fields+=fld('Valor (R$)','amount',r.amount,'number','required min="0" step=".01"');
     if(s==='documents')fields+=r.file?btn('Baixar '+r.file.name,'download',r.file.id):'<label class="field">Arquivo de até 2 MB<input type="file" name="attachment" required></label>';
     if(r.waSummary)fields+='<details open><summary>Solicitação pelo WhatsApp</summary><p style="white-space:pre-line">'+esc(r.waSummary)+'</p></details>';
     if(r.waNotice?.jid)fields+='<a class="btn light" href="/portal#conversa='+encodeURIComponent(r.waNotice.jid)+'" target="_blank" rel="noopener">Abrir conversa no WhatsApp da Atenda</a>';
     fields+=fld('Observações','notes',r.notes,'area');
     modal((id?'Editar ':'Adicionar ')+(singular[s]||'registro'),'<form class="stack" id="ws-record">'+fields+(s==='leads'&&id?btn('Converter em cliente','convert',id):'')+submit('Salvar')+'</form>');
-    const f=document.getElementById('ws-record');f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{
+    const f=document.getElementById('ws-record');if(s==='leads')f.elements.contact.oninput=()=>{f.elements.captureConsent.checked=false};
+    f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{
       const value=Object.fromEntries(new FormData(f)),file=value.attachment;delete value.attachment;
       if(file?.size){if(file.size>2*1024*1024)throw Error('O limite é de 2 MB por arquivo.');const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)});value.upload={name:file.name,data}}
       await api('record',{...value,id,section:s});dialog.close();render();
@@ -154,5 +156,5 @@ const Empresa = (() => {
   });
   document.addEventListener('input',e=>{if(e.target.matches('[data-wsearch]')){searchText=e.target.value;document.getElementById('ws-rows').innerHTML=recordList()}});
   document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.wform!=='profile')return;e.preventDefault();progress(f,async()=>{await api('profile',Object.fromEntries(new FormData(f)));document.querySelector('.bar strong').textContent=state.profile.company||data.workspace;f.querySelector('output').textContent='Alterações salvas.'})});
-  return {settings,selectSubscription(){settingsTab='Assinatura'},integrations,panel,dotContact,agentTools,bindTrial,fact,runForm,allowed,init:reload,get company(){return state.profile.company},get companyFacts(){const p=state.profile;return email?[p.company,p.sector,p.about,p.phone&&'Telefone comercial: '+p.phone,p.website].filter(Boolean).join('\n').slice(0,2000):''},get guidelines(){return email?state.profile.guidelines:''},get privatePage(){return isPrivatePage()},get logged(){return !!email}};
+  return {openLeads(){section='leads';searchText='';go('panel')},settings,selectSubscription(){settingsTab='Assinatura'},integrations,panel,dotContact,agentTools,bindTrial,fact,runForm,allowed,init:reload,get company(){return state.profile.company},get companyFacts(){const p=state.profile;return email?[p.company,p.sector,p.about,p.phone&&'Telefone comercial: '+p.phone,p.website].filter(Boolean).join('\n').slice(0,2000):''},get guidelines(){return email?state.profile.guidelines:''},get privatePage(){return isPrivatePage()},get logged(){return !!email}};
 })();

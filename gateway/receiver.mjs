@@ -8,7 +8,7 @@ import {trialReply} from '../lib/agent-profile.mjs';
 import {openingForGreeting,requestsTeam} from '../dist/agent-rules.mjs';
 import {incomingTime} from './automatic.mjs';
 
-export function receiver({db,gateway,session,sessionId,ownerEmail,ownerId,official,automatic,crmIssue=()=>'',draft=agentEngine(),voice=voiceService(db,sessionId)}){
+export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerId,official,automatic,crmIssue=()=>'',draft=agentEngine(),voice=voiceService(db,sessionId)}){
   const photo=contactPhotos(gateway,session);
   db.exec(`pragma busy_timeout=3000;
   create table if not exists owner(session text primary key,user_id text not null);
@@ -87,7 +87,16 @@ export function receiver({db,gateway,session,sessionId,ownerEmail,ownerId,offici
       const chats=db.prepare('select jid,name from service_chat where session=? order by jid limit 40 offset ?').all(sessionId,cmd.offset||0);
       return {chats,since,automatic:automatic.status(),profile:automatic.activeProfile()};
     }
-    if(cmd.op==='automatic'&&automatic)return automatic.configure(cmd);
+    if(cmd.op==='captureStatus'&&capture)return capture.status();
+    if(cmd.op==='captureConfigure'&&capture)return capture.configure(cmd);
+    if(cmd.op==='automatic'&&automatic){
+      const state=automatic.configure(cmd);
+      if(cmd.mode!=='status'&&capture){
+        const campaign=capture.status();
+        if(campaign.enabled&&campaign.agent!==state.agent)capture.configure({...campaign,enabled:false,owner:cmd.owner});
+      }
+      return state;
+    }
     if(cmd.op==='official'&&official)return official.command(cmd.action);
     if(cmd.op==='trial') {
       return trialReply(draft,cmd.profile,cmd.history);

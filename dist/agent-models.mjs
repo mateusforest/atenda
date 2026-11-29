@@ -97,10 +97,17 @@ export const models = [
     goal: "Ajudar o cliente a conferir uma cobrança e solicitar segunda via pelo canal oficial. Não presumir pendências nem prometer descontos, baixa ou renegociação sem confirmação.",
     greeting: "Olá! Como posso ajudar com a cobrança que você recebeu?",
     questions: ["A qual pedido ou mensalidade a cobrança se refere?","Você precisa de segunda via, revisão do valor ou opções de regularização?"]
+  },
+  {
+    key: "captacao", name: "Captação e Leads", premium: true,
+    description: "Inicia conversas com leads autorizados e qualifica oportunidades para vendas.",
+    goal: "Entender o interesse do contato, qualificar a oportunidade e combinar um próximo passo com a equipe comercial.",
+    greeting: "Olá! Como posso ajudar com a solução que você procura?",
+    questions: ["O que você gostaria de resolver?", "Podemos combinar um próximo passo com a equipe de vendas?"]
   }
 ];
 
 export const customModel = models.findIndex(model=>model.key==='personalizado');
-export const serviceRoles = models.flatMap((model,index)=>index===customModel ? [] : [{
+export const serviceRoles = models.flatMap((model,index)=>index===customModel || model.premium ? [] : [{
   key:model.key, label:model.roleLabel || model.name, model:index
 }]);

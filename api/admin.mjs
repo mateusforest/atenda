@@ -54,6 +54,11 @@ export default async function admin(req,res){
       if(!r.ok)throw fault(502,'OpenAI respondeu HTTP '+r.status+' na transcrição.');
       return send(200,{text:String((await r.json()).text||'').slice(0,12000)});
     }
+    if(action==='capture-leads'&&req.method==='POST'){
+      if(!isWorker(req.headers.authorization,'atenda-capture-v1'))throw fault(401,'Acesso restrito.');
+      const {captureLeads}=await import('../lib/capture-access.mjs');
+      return send(200,{leads:await captureLeads(body.owner,body.agent)});
+    }
     if(action==='delivery'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization))throw fault(401,'Acesso restrito.');
       if(body.op==='pull')return send(200,{jobs:await jobs()});
@@ -64,6 +69,10 @@ export default async function admin(req,res){
     const allowed=!!process.env.ATENDA_ADMIN_ID&&user.id===process.env.ATENDA_ADMIN_ID;
     if(action==='visit'&&req.method==='POST'){await registerAccount(user);return send(200,{admin:allowed})}
     if(!allowed)throw fault(403,'Esta área é exclusiva do proprietário da Atenda.');
+    if(action==='capture'&&req.method==='POST'&&['grant','revoke'].includes(body.mode)){
+      const {captureAccess}=await import('../lib/capture-access.mjs');
+      return send(200,await captureAccess(body.account,body.agent,body.mode));
+    }
     if(action==='meta'&&['GET','POST'].includes(req.method)){
       const {metaSetup}=await import('../lib/meta-setup.mjs');
       return send(200,await metaSetup(req.method==='GET'?{}:body,user));
