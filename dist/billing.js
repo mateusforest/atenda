@@ -8,7 +8,7 @@ class AtendaPlans extends HTMLElement {
       <article class="plan-card"><h2>Pessoal básico</h2><strong>Grátis</strong><p>Agenda e registro manual de despesas.</p></article>
       <article class="plan-card"><h2>Pessoal com Dot</h2><strong>R$ 89,90/mês</strong><p>Um assistente para agenda, despesas e lembretes. <b>Cada Dot extra custa R$ 39,90/mês.</b></p><p>Com dois Dots: R$ 129,80/mês.</p><small>Franquia prevista: 300 respostas, 60 minutos de áudio e 100 automações/mês. Cada Dot extra ou reforço avulso de R$ 19,90 acrescenta 150 respostas, 30 minutos e 50 automações.</small><p><b>Em preparação · sem cobrança</b></p></article>
       <article class="plan-card"><h2>Empresa</h2><strong>R$ 490/mês</strong><p>Um Dot padrão e planejamento de campanhas de Marketing. <b>Cada Dot padrão extra custa R$ 190/mês.</b></p><p>Com dois Dots padrão: R$ 680/mês.</p><small>Franquia mensal: 3.000 respostas, 300 minutos de áudio e 1.000 automações. Cada Dot extra soma 1.000 respostas, 100 minutos e 300 automações.</small></article>
-      <article class="plan-card"><h2>Captação Ativa</h2><strong>+ R$ 390/mês</strong><p>Adicional do Empresa com um Dot dedicado, uma campanha ativa e até 300 contatos únicos autorizados por mês.</p><p>Empresa + Captação: R$ 880/mês. Solicite a ativação em Captação e Leads.</p></article>
+      <article class="plan-card"><h2>Captação Ativa</h2><strong>+ R$ 390/mês</strong><p>Adicional do Empresa com um Dot dedicado, uma campanha ativa e até 300 contatos únicos autorizados por mês.</p><p>Empresa + Captação: R$ 880/mês. A equipe comercial libera o adicional. Solicite a ativação em Captação e Leads.</p></article>
     </section>`;
   }
 }
@@ -107,6 +107,7 @@ class AtendaSubscription extends HTMLElement {
       const seats=document.createElement('p');seats.textContent=s.seats+(s.seats===1?' agente incluído':' agentes no plano')+' · 1 número de WhatsApp';
       const plan=document.createElement('small');plan.className='plan-label';plan.textContent='Plano mensal';
       summary.append(plan,state,amount,seats);
+      if(s.awaitingFirstPayment)state.textContent='Aguardando o primeiro pagamento';
       if(s.cancelAt){
         state.textContent='Cancelamento agendado';
         amount.textContent='Próxima mensalidade: R$ 0,00';
@@ -181,7 +182,9 @@ class AtendaSubscription extends HTMLElement {
       }
       if(!['rejected','expired','canceled'].includes(s.status)){
         const actions=add('div','');actions.className='billing-actions';
-        if(s.method==='stripe'&&['creating','pending'].includes(s.status)&&config.stripe){
+        if(s.awaitingFirstPayment){
+          const hint=document.createElement('p');hint.textContent='O checkout foi concluído. A situação será atualizada quando a Stripe confirmar a primeira mensalidade.';actions.append(hint);
+        }else if(s.method==='stripe'&&['creating','pending'].includes(s.status)&&config.stripe){
           const hint=document.createElement('p');hint.textContent='Conclua o pagamento para solicitar a autorização da mensalidade.';actions.append(hint);
           const pay=button('Continuar pagamento',()=>this.run({op:'open',id:s.id}));pay.className='btn';actions.append(pay);
         }

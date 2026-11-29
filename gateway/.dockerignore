@@ -2,3 +2,4 @@
 !Dockerfile
 !history-policy.patch
 !inbox-overview.patch
+!dependency-security.patch

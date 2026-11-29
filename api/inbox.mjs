@@ -52,6 +52,11 @@ export async function handleInbox(req,res,relay) {
       const scope=params.get('scope')||'all', page=Number(params.get('page')||1);
       if(!['all','waiting','answered','team'].includes(scope)||!Number.isSafeInteger(page)||page<1||page>100000)throw fault(400,'Filtro de conversas inválido.');
       command={op,jid,owner,scope,page};
+      if(op==='captureStatus'&&params.has('agent')){
+        const agent=params.get('agent');
+        if(!uuid.test(agent))throw fault(400,'Dot inválido.');
+        command.agent=agent;
+      }
     } else if(req.method==='POST'){
       const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
       if(body?.op==='connect'){

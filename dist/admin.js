@@ -2,6 +2,10 @@
   const el=id=>document.getElementById(id);
   const states={missing:'Sem número',offline:'Desconectado',waiting:'Preparando QR',pairing:'Aguardando leitura',connected:'Conectado'};
   const contracts={authorized:'Autorizada',pending:'Aguardando autorização',canceled:'Cancelada',rejected:'Recusada',expired:'Expirada',creating:'Em contratação',review:'Em análise'};
+  function contractLabel(s){
+    if(!s)return 'Sem assinatura';
+    return s.awaitingFirstPayment?'Aguardando o primeiro pagamento':contracts[s.status]||s.status;
+  }
   const events={support:'Resposta de suporte',welcome:'Boas-vindas',billing:'Aviso de mensalidade'};
   let offset=0,channel={},timer,busy=false;
   const navigation=[...document.querySelectorAll('.sidebar nav a')];
@@ -35,6 +39,7 @@
     el('page-title').textContent=current.textContent;
     placeHeading();
     if(current.hash==='#cobranca'&&AtendaAuth.session)loadFinance();
+    if(current.hash==='#marketing')loadEditor();
     menu.setAttribute('aria-expanded','false');
     window.scrollTo(0,0);
   }
@@ -43,12 +48,49 @@
   function instruction(account){
     const status=account.contract?.status,invoice=account.financial?.invoice;
     if(['REFUSED','missed'].includes(invoice?.status))return [0,'Revisar cobrança','Confira a última tentativa no provedor antes de solicitar um novo pagamento.'];
-    if(['pending','creating'].includes(status))return [1,'Aguardando autorização','Confira com o responsável se conseguiu concluir a autorização da mensalidade.'];
+    if(account.contract?.awaitingFirstPayment)return [1,contractLabel(account.contract),'O checkout foi concluído. Acompanhe a confirmação da primeira fatura na Stripe.'];
+    if(status==='pending')return [1,contractLabel(account.contract),'Confira com o responsável se conseguiu concluir a autorização da mensalidade.'];
+    if(status==='creating')return [1,contractLabel(account.contract),'Confira se o checkout ficou disponível para o responsável.'];
     if(status==='authorized')return [3,'Assinatura autorizada','Acompanhe a confirmação da próxima mensalidade.'];
     if(!status)return [2,'Sem assinatura','Confirme o interesse da conta e apresente o plano adequado.'];
     return [2,contracts[status]||status,'Revise a situação do contrato antes de orientar a conta.'];
   }
   function line(parent,tag,text){const node=document.createElement(tag);node.textContent=text;parent.append(node);return node}
+  async function loadEditor(){
+    const refresh=el('editor-refresh'),picker=el('editor-brand'),notice=el('editor-notice'),panel=el('editor-summary');
+    if(!authorized||refresh.disabled)return;
+    refresh.disabled=picker.disabled=true;
+    notice.textContent='Consultando o Editor MF…';
+    const brand=picker.value||'';
+    try{
+      const data=await api('editor-mf'+(brand?'&brand='+encodeURIComponent(brand):''));
+      panel.hidden=!data.configured;
+      if(!data.configured){notice.textContent=data.source==='mirror'?'Aguardando o primeiro resumo da marca pelo Editor MF.':'Configure a conexão de Marketing com o Editor MF no servidor da Atenda.';return}
+      picker.replaceChildren(new Option('Todas as marcas',''));
+      const names=new Map(data.brands.map(b=>[b.id,b.name]));
+      for(const [id,name] of names)picker.add(new Option(name,id));
+      picker.value=brand;
+      for(const status of ['review','due','published'])el('editor-'+status).textContent=data.counts[status];
+      const states={draft:'Rascunho',review:'Em revisão',approved:'Aprovado',due:'Pronto para publicar',published:'Publicado',failed:'Falha',rejected:'Rejeitado'};
+      const posts=el('editor-posts');
+      posts.replaceChildren();
+      for(const post of data.posts){
+        const row=line(posts,'li','');
+        line(row,'strong',post.title);
+        line(row,'span',[names.get(post.brandId),states[post.status]].filter(Boolean).join(' · '));
+      }
+      if(!data.posts.length)line(posts,'li','Nenhuma publicação para esta seleção.');
+      notice.textContent=data.source==='mirror'
+        ?'Última sincronização da marca em '+new Date(data.capturedAt).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
+        :'Conectado · atualizado às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+    }catch(error){
+      panel.hidden=true;
+      picker.replaceChildren();
+      notice.textContent=error.message;
+    }finally{refresh.disabled=picker.disabled=false}
+  }
+  el('editor-refresh').onclick=loadEditor;
+  el('editor-brand').onchange=loadEditor;
   function showModelSales(rows){
     const now=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).format(new Date());
     const months=new Map(),picker=el('sales-month'),selected=picker.value||now;
@@ -464,16 +506,18 @@
     const active=rows.filter(a=>a.contract?.status==='authorized');
     const mrr=active.reduce((sum,a)=>sum+a.contract.amount,0);
     const pending=rows.filter(a=>a.contract?.status==='pending');
+    const firstPayments=pending.filter(a=>a.contract.awaitingFirstPayment).length;
+    const pendingBreakdown=(pending.length-firstPayments)+' aguardando autorização · '+firstPayments+' aguardando o primeiro pagamento';
     el('fin-env').textContent=environment==='sandbox'?'Homologação':'Produção';
     el('fin-mrr').textContent=brl(mrr);el('fin-arr').textContent=brl(12*mrr);
     el('fin-base').textContent=active.length+' de '+rows.length+' contas com assinatura autorizada.';
-    el('fin-potential').textContent=pending.length?pending.length+' aguardando autorização. Se todas autorizarem, a receita mensal pode crescer '+brl(pending.reduce((sum,a)=>sum+a.contract.amount,0))+'.':'Nenhuma assinatura aguarda autorização.';
+    el('fin-potential').textContent=pending.length?pendingBreakdown+'. Com a ativação dessas assinaturas, a receita mensal pode crescer '+brl(pending.reduce((sum,a)=>sum+a.contract.amount,0))+'.':'Nenhuma assinatura aguarda autorização ou primeiro pagamento.';
     const project=()=>{el('fin-projection').textContent=brl(mrr*Number(el('fin-horizon').value))+' em mensalidades, mantendo os contratos e valores atuais.'};
     el('fin-horizon').onchange=project;project();
     const list=el('fin-list');list.replaceChildren();
     const ordered=rows.map(a=>({a,info:instruction(a)})).sort((x,y)=>x.info[0]-y.info[0]);
     const alerts=ordered.filter(row=>row.info[0]===0).length;
-    el('fin-actions').textContent=ordered.length?alerts+' para revisar · '+pending.length+' aguardando autorização':'Nenhuma conta cadastrada.';
+    el('fin-actions').textContent=ordered.length?alerts+' para revisar · '+pendingBreakdown:'Nenhuma conta cadastrada.';
     for(const {a,info} of ordered){
       const card=document.createElement('details'),head=document.createElement('summary');
       card.dataset.priority=info[0];card.append(head);line(head,'strong',a.company||a.email||a.id);line(head,'small',info[1]);
@@ -509,6 +553,20 @@
     finally{button.disabled=false}
   }
   el('fin-refresh').onclick=loadFinance;
+  el('team-mail-check').onclick=async event=>{
+    const button=event.currentTarget,output=el('team-mail-result');
+    button.disabled=true;output.textContent='Verificando a conexão SMTP…';
+    try{
+      const result=await api('verify-team-mail',{});
+      if(!result.enabled){output.textContent='Os avisos de atendimento por e-mail estão desativados.';return}
+      if(!result.configured){output.textContent='Confira a configuração na Vercel: '+result.missing.join(', ')+'.';return}
+      const label={verified:'Conexão autenticada com a Hostinger. Teste concluído sem envio de e-mail.',
+        rejected:'A Hostinger recusou a autenticação. Confira a senha da caixa de e-mail.',
+        unavailable:'Não foi possível estabelecer a conexão SMTP. Tente novamente.'};
+      output.textContent=label[result.authentication];
+    }catch(error){output.textContent=error.message}
+    finally{button.disabled=false}
+  };
   nav.addEventListener('click',e=>{
     if(e.target.closest('a')){
       menu.setAttribute('aria-expanded','false');
@@ -548,7 +606,7 @@
       el('pix-state').textContent='Meios de pagamento conforme habilitação na Stripe';
       el('card-state').textContent='Checkout Stripe · '+(d.billing?.stripe?'Configurado':'Aguardando configuração');
       el('billing-env').textContent=d.environment==='sandbox'?'Assinaturas em homologação.':'Assinaturas em produção.';
-      el('mail-state').textContent=d.mailConfigured?'Remetente configurado':'Aguardando configuração do remetente';
+      el('mail-state').textContent=d.mailConfigured?'Credenciais do remetente preenchidas.':'Configuração SMTP do remetente incompleta.';
       const rows=el('accounts');rows.replaceChildren();
       for(const a of d.accounts){
         const card=document.createElement('li'),s=a.contract;
@@ -567,7 +625,7 @@
           group.append(term,text);fields.append(group);
         }
         detail('Cadastro',a.confirmed==null?'Conta do portal':a.confirmed?'Confirmado':'Aguardando confirmação');
-        detail('Assinatura',s?(contracts[s.status]||s.status):'Sem assinatura',s?.status||'none');
+        detail('Assinatura',contractLabel(s),s?.status||'none');
         detail('Mensalidade',s?(s.amount/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'—');
         if(s)detail('Agentes no plano',String(s.seats));
         card.append(identity,fields);rows.append(card);

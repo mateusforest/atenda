@@ -29,6 +29,8 @@ http.createServer(async(req,res)=>{
  for(const file of ['landing.css','landing.js','dot-landing.webp','select-menu.css','select-menu.js','workspace-ui.css'])pages.set('/'+file,file);
  for(const clip of ['ola','toque','nina','davi','lia'])pages.set('/dot-voz/'+clip+'.mp3','dot-voz/'+clip+'.mp3');
  pages.set('/assets/grupo-mf.png','assets/grupo-mf.png');
+ pages.set('/assets/dot-acesso.webp','assets/dot-acesso.webp');
+ pages.set('/assets/dot-avatar.webp','assets/dot-avatar.webp');
  pages.set('/favicon.ico','favicon.ico');
  pages.set('/dot-favicon-32.png','dot-favicon-32.png');
  pages.set('/whatsapp','whatsapp.html');
@@ -64,7 +66,7 @@ http.createServer(async(req,res)=>{
    if(req.method==='POST'){const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>3000000)return json(413,{error:'Arquivo muito grande.'});chunks.push(chunk)}
      const raw=Buffer.concat(chunks).toString();
      try{req.body=path==='/api/billing'&&req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')?Object.fromEntries(new URLSearchParams(raw)):size?JSON.parse(raw):undefined}catch{return json(400,{error:'JSON inválido.'})}}
-   if(path==='/api/admin'){const {default:admin}=await import('./api/admin.mjs');return await admin(req,res)}
+   if(path==='/api/admin'){const {default:admin}=await import('./api/admin.mjs');return await admin(req,res,{localEditor:true})}
    if(path==='/api/billing'){const {default:billing}=await import('./api/billing.mjs');return await billing(req,res)}
    if(path==='/api/inbox'){const {default:inbox}=await import('./api/inbox.mjs');return await inbox(req,res)}
    if(path==='/api/whatsapp')return await handleWhatsApp(req,res);

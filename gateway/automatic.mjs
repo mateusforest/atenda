@@ -4,7 +4,7 @@ import {workerToken} from '../lib/official-channel.mjs';
 import {promisesHandoff} from '../dist/agent-rules.mjs';
 
 export async function cloudDraft(profile,history,owner,op,turn){
-  const r=await fetch('https://atenda-amber.vercel.app/api/admin?action=auto-reply',{
+  const r=await fetch('https://atendadot.com/api/admin?action=auto-reply',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(55000),
     headers:{Authorization:'Bearer '+workerToken('atenda-luna-autoreply-v1'),'Content-Type':'application/json'},
     body:JSON.stringify({profile,history,owner,op,turn})
