@@ -13,6 +13,7 @@ const operatorCookie='atenda_operator='+operatorToken;
 http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Frame-Options','DENY');res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
+ if(path==='/api/stripe-webhook'){const {default:webhook}=await import('./api/stripe-webhook.mjs');return webhook(req,res)}
  if(!['/api/workspace','/api/inbox','/api/billing','/api/admin'].includes(path)){
    const hasCookie=(req.headers.cookie||'').split(/;\s*/).some(cookie=>timingSafeEqual(hash(cookie),hash(operatorCookie)));
    if(!hasCookie){

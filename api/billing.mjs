@@ -1,19 +1,13 @@
-import {get,put,list} from '@vercel/blob';
+import {read,write} from '../lib/billing-store.mjs';
+import {openStripeCheckout,syncStripeContract,cancelStripeContract,stripeClient} from '../lib/stripe-billing.mjs';
+import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import QRCode from 'qrcode';
-import {basePrice,extraPrice,billingConfig,prepare,enrollPix,reconcilePix,problem,todayBR} from '../lib/subscriptions.mjs';
+import {basePrice,extraPrice,billingConfig,prepare,reconcilePix,problem,todayBR} from '../lib/subscriptions.mjs';
 import {sicredi} from '../lib/sicredi.mjs';
-import {cardCheckout,verifyNotice,cardNotice,cancelCard} from '../lib/lyra.mjs';
+import {verifyNotice,cardNotice,cancelCard} from '../lib/lyra.mjs';
 
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-async function read(path){
-  const result=await get(path,{access:'private',useCache:false});
-  return result?{data:await new Response(result.stream).json(),etag:result.blob.etag}:null;
-}
-async function write(path,data,etag){
-  try{return (await put(path,JSON.stringify(data),{access:'private',addRandomSuffix:false,contentType:'application/json',...(etag?{ifMatch:etag}:{allowOverwrite:false})})).etag}
-  catch(e){if(/already exists|precondition/i.test(e.message)||e.name==='BlobPreconditionFailedError')throw problem(409,'A assinatura mudou. Atualize antes de continuar.');throw e}
-}
 export async function userOf(req){
   const auth=req.headers.authorization||'';
   if(!/^Bearer \S+$/.test(auth))throw problem(401,'Entre na sua conta Atenda.');
@@ -25,17 +19,6 @@ export async function userOf(req){
 }
 function jsonBody(req){try{return typeof req.body==='string'?JSON.parse(req.body):req.body}catch{throw problem(400,'JSON inválido.')}}
 function cardIndex(root,id){return root+'card/'+createHash('sha256').update(id).digest('hex')+'.json'}
-async function reserveCardForm(root,s,email){
-  for(let attempt=0;attempt<5;attempt++){
-    const form=cardCheckout(s,email);
-    const {vads_trans_date,vads_trans_id}=form.fields;
-    try{
-      await write(root+'transactions/'+vads_trans_date.slice(0,8)+'-'+vads_trans_id+'.json',{id:s.id});
-      return form;
-    }catch(error){if(error.status!==409)throw error}
-  }
-  throw problem(503,'Tente abrir o checkout novamente.');
-}
 async function notice(root,req){
   const fields=typeof req.body==='string'?Object.fromEntries(new URLSearchParams(req.body)):req.body;
   verifyNotice(fields);
@@ -105,41 +88,33 @@ export default async function billing(req,res){
     let path=pointer?root+'contracts/'+pointer.data.id+'.json':null, current=path?await read(path):null;
     if(pointer&&(!current||current.data.owner!==user.id))throw problem(409,'Vínculo da assinatura inconsistente.');
     let s=current?.data,etag=current?.etag;
+    let stripeCheckout;
     const save=async()=>{etag=await write(path,s,etag)};
     if(s&&!s.enrolled){s.enrolled=true;await save()}
-    if(s?.status==='creating'&&!s.location&&!s.providerId&&Date.now()-Date.parse(s.acceptedAt)>120000){
+    if(s?.status==='creating'&&s.method!=='stripe'&&!s.location&&!s.providerId&&Date.now()-Date.parse(s.acceptedAt)>120000){
       s.status='rejected';await save();
     }
     if(req.method==='POST'){
       const order=jsonBody(req);
       if(order?.op==='start'){
-        if(!['pix','card'].includes(order.method)||!cfg[order.method])throw problem(503,'Este meio de pagamento aguarda habilitação.');
+        if(order.method!=='stripe'||!cfg.stripe)throw problem(503,'Este meio de pagamento aguarda habilitação.');
         if(s&&!['canceled','expired','rejected'].includes(s.status))throw problem(409,'Já existe uma contratação em andamento nesta conta.');
         const request=prepare(order,user.email);
         s={...request.subscription,owner:user.id,enrolled:false};
         path=root+'contracts/'+s.id+'.json';etag=undefined;
-        if(s.method==='card'){
-          s.cardForm=await reserveCardForm(root,s,user.email);s.status='pending';
-        }
         await save();
         await write(account,{id:s.id},pointer?.etag);
         s.enrolled=true;await save();
-        if(s.method==='pix'){
-          const api=sicredi();
-          try{await enrollPix(api,s,request.customer,save)}
-          catch(error){
-            if(!s.providerId&&(!s.location||[400,401,403,422].includes(error.bankStatus))){s.status='rejected';await save()}
-            throw error;
-          }
-          await reconcilePix(api,s);await save();
-        }
       }else if(!s||order?.id!==s.id)throw problem(409,'Atualize a assinatura antes de continuar.');
-      else if(order.op==='refresh'&&s.method==='pix'){
+      else if(order.op==='open'&&s.method==='stripe'&&['creating','pending'].includes(s.status)){
+        // The owner already accepted this contract. Reuse the same Stripe session below.
+      }else if(order.op==='refresh'&&s.method==='pix'){
         if(!cfg.pix)throw problem(503,'Pix indisponível.');
         await reconcilePix(sicredi(),s);await save();
       }else if(order.op==='cancel'){
         if(order.confirmed!==true)throw problem(400,'Confirme o cancelamento.');
-        if(s.method==='card'){await cancelCard(s)}
+        if(s.method==='stripe'){await cancelStripeContract(stripeClient(),s)}
+        else if(s.method==='card'){await cancelCard(s)}
         else{
           if(!cfg.pix||!s.providerId)throw problem(409,'Aguarde a identificação da autorização no Sicredi.');
           await sicredi()('PATCH','rec/'+encodeURIComponent(s.providerId),{status:'CANCELADA'});
@@ -151,7 +126,16 @@ export default async function billing(req,res){
         }
       }else throw problem(400,'Operação desconhecida.');
     }else if(req.method!=='GET')throw problem(405,'Método inválido.');
-    send(200,{config:cfg,basePrice,extraPrice,subscription:await publicInfo(s)});
+    if(s?.method==='stripe'&&cfg.stripe&&!['canceled','expired'].includes(s.status)){
+      const before=JSON.stringify(s);
+      if(req.method==='POST'&&['start','open'].includes(jsonBody(req)?.op)){
+        const secret=await openStripeCheckout(stripeClient(),s,user.email);
+        if(secret)stripeCheckout={clientSecret:secret,publishableKey:process.env.STRIPE_PUBLISHABLE_KEY};
+      }else if(s.checkoutId)await syncStripeContract(stripeClient(),s);
+      else if(Date.now()>=Date.parse(s.acceptedAt)+7200000)s.status='expired';
+      if(before!==JSON.stringify(s))await save();
+    }
+    send(200,{config:cfg,basePrice,extraPrice,subscription:await publicInfo(s),stripeCheckout});
   }catch(e){
     const safe=Number.isInteger(e.status)&&e.status>=400&&e.status<=599;
     send(safe?e.status:503,{error:safe?e.message:'O serviço de assinaturas está indisponível. Consulte o estado da assinatura antes de repetir.'});

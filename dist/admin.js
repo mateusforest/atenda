@@ -31,11 +31,11 @@
       el('workspace').hidden=false;el('access').textContent='';el('account-message').textContent='';
       el('count').textContent=d.total+' '+(d.total===1?'conta':'contas');
       el('m-accounts').textContent=d.total;
-      el('overview-billing').textContent=d.environment==='sandbox'?'Homologação':d.billing?.pix||d.billing?.card?'Em produção':'Aguardando credenciais';
+      el('overview-billing').textContent=d.environment==='sandbox'?'Homologação':d.billing?.stripe?'Em produção':'Aguardando credenciais';
       for(const metric of ['leads','team','tasks'])el('m-'+metric).textContent=d.metrics?.[metric]??'—';
       el('billing-mode').textContent=d.environment==='sandbox'?'Homologação. Os meios de pagamento abaixo usam a configuração de testes.':'Produção. Os meios abaixo dependem do credenciamento da loja.';
-      el('pix-state').textContent='Pix Automático Sicredi · '+(d.billing?.pix?'Credenciais configuradas':'Aguardando credenciais');
-      el('card-state').textContent='Cartão Lyra · '+(d.billing?.card?'Credenciais configuradas':'Aguardando credenciais');
+      el('pix-state').textContent='Meios de pagamento conforme habilitação na Stripe';
+      el('card-state').textContent='Checkout Stripe · '+(d.billing?.stripe?'Configurado':'Aguardando configuração');
       el('billing-env').textContent=d.environment==='sandbox'?'Assinaturas em homologação.':'Assinaturas em produção.';
       el('mail-state').textContent=d.mailConfigured?'Remetente configurado':'Aguardando configuração do remetente';
       const rows=el('accounts');rows.replaceChildren();

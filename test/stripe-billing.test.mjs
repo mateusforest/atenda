@@ -1,0 +1,56 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Readable} from 'node:stream';
+import Stripe from 'stripe';
+import webhook from '../api/stripe-webhook.mjs';
+import {billingConfig,prepare} from '../lib/subscriptions.mjs';
+import {checkoutParams,openStripeCheckout,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
+
+const email='qa@example.invalid';
+function contract(){
+  return {...prepare({method:'stripe',seats:3,amount:87000,accepted:true},email).subscription,enrolled:true};
+}
+test('checkout embutido calcula os itens em BRL e preserva a sessão ao retomar',async()=>{
+  const s=contract(),params=checkoutParams(s,email);
+  assert.equal(params.ui_mode,'embedded_page');assert.equal(params.mode,'subscription');
+  assert.equal(params.line_items.reduce((sum,l)=>sum+l.price_data.unit_amount*l.quantity,0),87000);
+  assert.ok(params.line_items.every(l=>l.price_data.currency==='brl'&&l.price_data.recurring.interval==='month'));
+  let created=0;
+  const session={id:'cs_test_stub',status:'open',mode:'subscription',client_reference_id:s.id,client_secret:'test'};
+  const api={checkout:{sessions:{create:async(body,opts)=>{created++;assert.equal(opts.idempotencyKey,'atenda-checkout-'+s.id);return session},retrieve:async()=>session}}};
+  assert.equal(await openStripeCheckout(api,s,email),'test');
+  assert.equal(await openStripeCheckout(api,s,email),'test');assert.equal(created,1);
+  assert.throws(()=>checkoutParams({...s,amount:1},email),{status:409});
+  await assert.rejects(openStripeCheckout(api,{...s,id:'another'},email),{status:409});
+});
+test('a fatura paga confirma o período e o reenvio não duplica o registro',async()=>{
+  const s=contract();s.checkoutId='cs_test_stub';
+  const metadata={app:'atenda',contract:s.id},subId='sub_test';
+  const session={id:s.checkoutId,status:'complete',metadata,client_reference_id:s.id,subscription:subId};
+  const invoice={id:'in_test',status:'paid',amount_paid:s.amount,currency:'brl',parent:{subscription_details:{subscription:subId,metadata}},
+    lines:{data:[{parent:{type:'subscription_item_details'},period:{start:1800000000,end:1802600000}}]}};
+  const sub={id:subId,status:'active',metadata,latest_invoice:invoice};
+  const api={checkout:{sessions:{retrieve:async()=>session}},subscriptions:{retrieve:async()=>sub}};
+  let writes=0;
+  const storage={load:async()=>({data:s,etag:'etag'}),save:async()=>{writes++}};
+  const event={livemode:false,type:'invoice.paid',data:{object:invoice}};
+  await stripeEvent(event,api,storage);await stripeEvent(event,api,storage);
+  assert.equal(s.status,'authorized');assert.equal(writes,1);assert.equal(s.invoices.length,1);
+  assert.equal(s.invoices[0].periodEnd,1802600000);assert.equal(s.invoices[0].status,'CAPTURED');
+  sub.status='canceled';await syncStripeContract(api,s,session);assert.equal(s.status,'canceled');
+});
+test('ambientes separados e webhook exige assinatura do corpo original',async()=>{
+  const env={BILLING_ENV:'sandbox',STRIPE_SECRET_KEY:'sk_test_fixture',STRIPE_PUBLISHABLE_KEY:'pk_test_fixture',STRIPE_WEBHOOK_SECRET:'whsec_fixture'};
+  assert.equal(billingConfig(env).stripe,true);
+  assert.equal(billingConfig({...env,BILLING_ENV:'production'}).stripe,false);
+  const prior=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));Object.assign(process.env,env);
+  try{
+    const payload=JSON.stringify({type:'product.created',data:{object:{}},livemode:false});
+    const header=new Stripe(env.STRIPE_SECRET_KEY).webhooks.generateTestHeaderString({payload,secret:env.STRIPE_WEBHOOK_SECRET});
+    async function send(signature){
+      const req=Readable.from([Buffer.from(payload)]);req.method='POST';req.headers={'stripe-signature':signature};
+      const res={setHeader(){},end(){}};await webhook(req,res);return res.statusCode;
+    }
+    assert.equal(await send(header),200);assert.equal(await send('invalid'),400);
+  }finally{for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v}}
+});
