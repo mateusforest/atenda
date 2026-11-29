@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {fault,privateJid,uuid} from '../lib/wa-transport.mjs';
 import {contactPhotos,whatsappPhoto} from './contact-photos.mjs';
-import {acceptedHandoff,confirmedName} from './service-records.mjs';
+import {acceptedHandoff,needsContactName} from './service-records.mjs';
 import {voiceService} from './voice.mjs';
 import {agentEngine} from './agents.mjs';
 import {trialReply} from '../lib/agent-profile.mjs';
@@ -162,11 +162,12 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
         if(team?.active)return {handoff:true};
         if(latest.type==='AUDIO'&&!voice.state(cmd.jid,latest).transcript)throw fault(409,'Aguarde a transcrição ou confira o áudio.');
         if(latest.type!=='AUDIO'&&!latest.content?.trim())throw fault(409,'A última mensagem não contém texto para o agente.');
-        const context=rows.slice(-12).map(row=>({fromMe:row.fromMe,text:excerpt((row.type==='AUDIO'?voice.state(cmd.jid,row).transcript:row.content)||'[Mídia]',1600)}));
+        const history=rows.map(row=>({fromMe:row.fromMe,text:(row.type==='AUDIO'?voice.state(cmd.jid,row).transcript:row.content)||'[Mídia]'}));
+        const context=history.slice(-12).map(row=>({...row,text:excerpt(row.text,1600)}));
         const greeting=!rows.some(row=>row.fromMe)&&openingForGreeting(cmd.profile,context);
         if(greeting&&!(cmd.op==='suggestContext'&&cmd.profile?.office))return {text:greeting,model:'roteiro'};
-        const needsName=!!cmd.autoSince&&!confirmedName(context)&&!rows.some(r=>r.fromMe&&/(?:seu nome|se chama|prefere ser chamad[oa])/i.test(r.content||''));
-        return cmd.op==='suggestContext'?{context,...(needsName?{needsName:true}:{})}:draft(cmd.profile,context);
+        const needsName=needsContactName(history);
+        return cmd.op==='suggestContext'?{context,...(needsName?{needsName:true}:{})}:draft({...cmd.profile,needsName},context);
       }
       // Mantém a resposta dentro do limite de um broadcast mesmo com textos extensos.
       let size=0;const messages=[];

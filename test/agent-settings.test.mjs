@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
+import {lunaReply} from '../lib/luna.mjs';
+import {localMemberReply} from '../lib/local-dot-engine.mjs';
+import {agentEngine} from '../gateway/agents.mjs';
 import {receiver} from '../gateway/receiver.mjs';
-import {formatAgentProfile,trialReply} from '../lib/agent-profile.mjs';
+import {customerReply,formatAgentProfile,trialReply} from '../lib/agent-profile.mjs';
 import {requestsTeam,openingForGreeting,relevantFact} from '../dist/agent-rules.mjs';
 import {models,customModel,serviceRoles} from '../dist/agent-models.mjs';
 
@@ -29,7 +32,7 @@ test('abertura, nome, fatos públicos e perguntas já feitas',async()=>{
   assert.equal(openingForGreeting(p,[{fromMe:true,text:'Oi'},msg('Oi')]),'');
   assert.equal(relevantFact(p.knowledge,'Quanto custa?'),'Preço: R$ 40.');
   const settings=formatAgentProfile(p,[{fromMe:true,text:'Qual produto?'}]);
-  assert.match(settings,/Qual prazo/);assert.doesNotMatch(settings,/Qual produto|Eva/);
+  assert.match(settings,/Qual prazo/);assert.doesNotMatch(settings,/Qual produto/);assert.equal(JSON.parse(settings.slice(settings.indexOf('{'))).nome,'Eva');
   assert.match(settings,/uma etapa por vez/);assert.match(settings,/orientação clara/);
   assert.equal(requestsTeam('Quero um atendimento humanizado',''),false);
   assert.equal(requestsTeam('Solicito DEVOLUÇÃO.','devolucao'),true);
@@ -56,4 +59,51 @@ test('os dois motores respeitam a marcação de equipe, a transcrição e a reto
   rows.push({keyId:'m5',fromMe:false,content:'Obrigado'});
   assert.equal((await run({...cmd,op:'review'})).withTeam,false);
   db.close();
+});
+
+
+test('prévia, Boost local e Luna recebem a mesma identidade, instruções e histórico',async t=>{
+  const profile={id:randomUUID(),name:'Lia',goal:'Preparar cotações',knowledge:'Modelo disponível: Azul',needsName:true,
+    companyFacts:'Oficina Norte',guidelines:'Consultar catálogo',boost:{level:'boost',limit:128}};
+  const history=[{fromMe:false,text:'Qual o preço do tênis azul?'}],sent=[];
+  const request=async(url,options)=>{
+    const body=JSON.parse(options.body);
+    if(body.instructions){
+      sent.push([body.instructions,body.input]);
+      return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Vou conferir.'}]}]});
+    }
+    sent.push([body.messages[0].content,body.messages.slice(1)]);
+    return Response.json({message:{content:'Vou conferir.'},eval_count:12});
+  };
+  const budget={reserve:()=>({grant:128,finish(){}})};
+  t.mock.method(globalThis,'fetch',request);
+  await lunaReply(profile,history,{key:'teste',request});
+  await agentEngine()(profile,history);
+  await localMemberReply(profile,history,budget,profile,request);
+  assert.deepEqual(sent[0],sent[1]);assert.deepEqual(sent[0],sent[2]);
+  assert.deepEqual(sent[0][1],[{role:'user',content:history[0].text}]);
+  const settings=JSON.parse(sent[0][0].slice(sent[0][0].indexOf('{')));
+  for(const key of ['goal','knowledge','companyFacts','guidelines'])assert.equal(settings[key],profile[key]);
+  assert.equal(settings.nome,profile.name);assert.ok(settings.proximaPergunta);
+});
+
+test('sugestão reconhece o nome informado antes das últimas doze mensagens',async()=>{
+  const db=new DatabaseSync(':memory:'),owner={email:'nina@example.test',id:randomUUID()};
+  const rows=Array.from({length:15},(_,i)=>({type:'TEXT',fromMe:false,keyId:String(i),content:i?'Qual é o preço?':'Me chamo Nina.'}));
+  const run=receiver({db,session:'teste',sessionId:'teste',ownerEmail:owner.email,gateway:async()=>rows,
+    draft:async profile=>({needsName:profile.needsName})});
+  try{
+    const args={owner,jid:'123@lid',messageId:'14',profile:{}};
+    assert.equal((await run({...args,op:'suggest'})).needsName,false);
+    assert.equal((await run({...args,op:'suggestContext'})).context.length,12);
+    rows[0].content='Oi';assert.equal((await run({...args,op:'suggestContext'})).needsName,true);
+  }finally{db.close()}
+});
+
+test('preço sem fonte confirmada não vira alegação de estoque ou preço no WhatsApp',()=>{
+  const history=[{fromMe:false,text:'Quanto custa o tênis Azul 40?'}];
+  const invented='Disponível no sistema por R$ 199,00.';
+  assert.equal(customerReply({companyFacts:'Oficina Norte'},history,invented),'Preciso confirmar esse preço com a equipe.');
+  assert.equal(customerReply({knowledge:'Preço: R$ 249,00.'},history,'Custa R$ 249,00.'),'Custa R$ 249,00.');
+  assert.equal(customerReply({},[{fromMe:false,text:'O tênis veio com defeito.'}],'Pode descrever o defeito?'),'Pode descrever o defeito?');
 });

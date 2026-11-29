@@ -7,7 +7,7 @@ import {localConnectorDraft} from '../../gateway/office-engine.mjs';
 import {officeResource,resolveOfficeTurn} from '../../lib/office-publication.mjs';
 import {fault} from '../../lib/wa-transport.mjs';
 
-export async function localCompanyConnector({dir,user,team,contacts,config,notify=()=>{},request,budgetFor}){
+export async function localCompanyConnector({dir,user,team,contacts,config,notify=()=>{},request,budgetFor,cloudReply}){
   const db=new DatabaseSync(join(dir,'connector.sqlite'));
   const session='empresa-'+user.id.toLowerCase(),owner={id:user.id,email:user.email};
   const names=new Map(contacts.map(c=>[c.jid,c.name]));
@@ -47,7 +47,8 @@ export async function localCompanyConnector({dir,user,team,contacts,config,notif
     const next=randomUUID();db.prepare('INSERT OR REPLACE INTO office_docs VALUES(?,?,?)').run(path,JSON.stringify(state),next);return next;
   };
   const terms=async id=>id===owner.id?{state:{team:team()}}:null;
-  const officeDraft=localConnectorDraft({stateDir:dir,request,budgetFor,resolve:(id,p,h)=>resolveOfficeTurn(id,p,h,{read,terms})});
+  const resolve=(id,p,h)=>resolveOfficeTurn(id,p,h,{read,terms});
+  const officeDraft=cloudReply?async(p,h,id,op,event)=>cloudReply(await resolve(id,p,h),h,id,event):localConnectorDraft({stateDir:dir,request,budgetFor,resolve});
   const channels=companyChannels({db,gateway,officeDraft,legacySession:'isolated',legacyEmail:'legacy@atenda.invalid'});
   const execute=cmd=>channels.execute(cmd);
   await execute({op:'connect',owner});

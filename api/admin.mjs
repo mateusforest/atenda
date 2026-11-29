@@ -69,9 +69,15 @@ export default async function admin(req,res){
         return send(200,await resolveOfficeTurn(body.owner,body.profile,body.history));
       }
       const key=await lunaKey();
+      const {automaticMeteredReply,budgetMember,budgetHandoff}=await import('../lib/luna-budget.mjs');
       if(body.profile?.office){
         const {officeReply}=await import('../lib/office-publication.mjs');
-        return send(200,await officeReply(body.owner,body.profile,body.history,(p,h)=>lunaReply(p,h,{key})));
+        return send(200,await officeReply(body.owner,body.profile,body.history,(p,h,t)=>automaticMeteredReply({owner:body.owner,member:{id:t.station.id,boost:t.boost},profile:p,history:h,key,event:body.turn?.event})));
+      }
+      if(body.owner){
+        if(!body.turn?.agent)return send(200,budgetHandoff());
+        const member=await budgetMember(body.owner,body.turn.agent,{active:true});
+        return send(200,await automaticMeteredReply({owner:body.owner,member,profile:body.profile,history:body.history,key,event:body.turn.event}));
       }
       return send(200,await lunaReply(body.profile,body.history,{key}));
     }

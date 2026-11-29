@@ -3,11 +3,11 @@ import {privateJid,uuid,fault} from '../lib/wa-transport.mjs';
 import {workerToken} from '../lib/official-channel.mjs';
 import {promisesHandoff} from '../dist/agent-rules.mjs';
 
-export async function cloudDraft(profile,history,owner,op){
+export async function cloudDraft(profile,history,owner,op,turn){
   const r=await fetch('https://atenda-amber.vercel.app/api/admin?action=auto-reply',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(55000),
     headers:{Authorization:'Bearer '+workerToken('atenda-luna-autoreply-v1'),'Content-Type':'application/json'},
-    body:JSON.stringify({profile,history,owner,op})
+    body:JSON.stringify({profile,history,owner,op,turn})
   });
   const data=await r.json();
   if(!r.ok)throw fault(r.status,data.error||'Luna indisponível.');
@@ -80,7 +80,7 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,b
           const engine=profile.office&&officeDraft?officeDraft:draft;
           const turnProfile={...profile,needsName:!!context.needsName};
           if(prior){turnProfile.previousRole=prior.role;turnProfile.previousIndex=prior.station_index}
-          const answer=booking||(context.text?context:await engine(turnProfile,context.context,owner.id));
+          const answer=booking||(context.text?context:await engine(turnProfile,context.context,owner.id,undefined,{agent:row.agent,event:requestId}));
           if(answer.station?.id)working={revision:row.revision,station:{id:answer.station.id,role:answer.station.role}};
           const text=!answer.handoff&&promisesHandoff(answer.text)?'Você quer que eu encaminhe seu atendimento para a equipe?':answer.text;
           await execute({...args,op:'send',requestId,text,expectedMessageId:last.keyId,autoRevision:row.revision,station:answer.station,toTeam:answer.handoff===true});

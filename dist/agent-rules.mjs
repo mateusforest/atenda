@@ -10,6 +10,11 @@ export const paceGuide={
 export function opening(profile){
   return String(profile?.greeting||'').trim().replaceAll('{nome}',()=>String(profile?.name||'').trim());
 }
+export function officeIntro(profile){
+  const name=profile.name||profile.defaultName;
+  if(profile.intro)return profile.intro.replaceAll('{nome}',()=>name);
+  return name!==profile.label?'Aqui é '+name+', Dot de '+profile.label+'.':'Aqui é o Dot de '+profile.label+'.';
+}
 export function questions(value){
   return [...new Set(String(value||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean))];
 }
