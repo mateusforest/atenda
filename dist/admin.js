@@ -65,7 +65,7 @@
     try{
       const data=await api('editor-mf'+(brand?'&brand='+encodeURIComponent(brand):''));
       panel.hidden=!data.configured;
-      if(!data.configured){notice.textContent='Configure a conexão de Marketing com o Editor MF no servidor da Atenda.';return}
+      if(!data.configured){notice.textContent=data.source==='mirror'?'Aguardando o primeiro resumo da marca pelo Editor MF.':'Configure a conexão de Marketing com o Editor MF no servidor da Atenda.';return}
       picker.replaceChildren(new Option('Todas as marcas',''));
       const names=new Map(data.brands.map(b=>[b.id,b.name]));
       for(const [id,name] of names)picker.add(new Option(name,id));
@@ -80,7 +80,9 @@
         line(row,'span',[names.get(post.brandId),states[post.status]].filter(Boolean).join(' · '));
       }
       if(!data.posts.length)line(posts,'li','Nenhuma publicação para esta seleção.');
-      notice.textContent='Conectado · atualizado às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+      notice.textContent=data.source==='mirror'
+        ?'Última sincronização da marca em '+new Date(data.capturedAt).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
+        :'Conectado · atualizado às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
     }catch(error){
       panel.hidden=true;
       picker.replaceChildren();
@@ -551,6 +553,20 @@
     finally{button.disabled=false}
   }
   el('fin-refresh').onclick=loadFinance;
+  el('team-mail-check').onclick=async event=>{
+    const button=event.currentTarget,output=el('team-mail-result');
+    button.disabled=true;output.textContent='Verificando a conexão SMTP…';
+    try{
+      const result=await api('verify-team-mail',{});
+      if(!result.enabled){output.textContent='Os avisos de atendimento por e-mail estão desativados.';return}
+      if(!result.configured){output.textContent='Confira a configuração na Vercel: '+result.missing.join(', ')+'.';return}
+      const label={verified:'Conexão autenticada com a Hostinger. Teste concluído sem envio de e-mail.',
+        rejected:'A Hostinger recusou a autenticação. Confira a senha da caixa de e-mail.',
+        unavailable:'Não foi possível estabelecer a conexão SMTP. Tente novamente.'};
+      output.textContent=label[result.authentication];
+    }catch(error){output.textContent=error.message}
+    finally{button.disabled=false}
+  };
   nav.addEventListener('click',e=>{
     if(e.target.closest('a')){
       menu.setAttribute('aria-expanded','false');
@@ -590,7 +606,7 @@
       el('pix-state').textContent='Meios de pagamento conforme habilitação na Stripe';
       el('card-state').textContent='Checkout Stripe · '+(d.billing?.stripe?'Configurado':'Aguardando configuração');
       el('billing-env').textContent=d.environment==='sandbox'?'Assinaturas em homologação.':'Assinaturas em produção.';
-      el('mail-state').textContent=d.mailConfigured?'Remetente configurado':'Aguardando configuração do remetente';
+      el('mail-state').textContent=d.mailConfigured?'Credenciais do remetente preenchidas.':'Configuração SMTP do remetente incompleta.';
       const rows=el('accounts');rows.replaceChildren();
       for(const a of d.accounts){
         const card=document.createElement('li'),s=a.contract;

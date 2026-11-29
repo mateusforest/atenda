@@ -133,6 +133,12 @@ test('missing SMTP retries the same handoff, recovers after configuration and ne
   f.advance(1);
   assert.deepEqual(queue.due(),[{id}]);
   env.ATENDA_SMTP_USER='equipe@atendadot.com';env.ATENDA_SMTP_PASSWORD='fixture';
+  const workingTransport=deps.createTransport;
+  deps.createTransport=()=>({sendMail:async()=>{throw Object.assign(Error('Credencial recusada'),{code:'EAUTH'})}});
+  await assert.rejects(queue.deliver(id,send),e=>e.status===503&&e.retryable===true);
+  assert.equal(panel.records.find(r=>r.waNotice).waNotice.mail,'pending');
+  deps.createTransport=workingTransport;
+  f.advance(1);
   assert.equal(await queue.deliver(id,send),'accepted');
   assert.equal(panel.records.find(r=>r.waNotice).waNotice.mail,'sent');
   // Replayed delivery after a new day must not resend a notice from the previous record.
@@ -141,6 +147,30 @@ test('missing SMTP retries the same handoff, recovers after configuration and ne
   assert.equal(sent.length,1);
   await assert.rejects(send({...event,id,session:'other',opened:0,reminder:false}),e=>e.status===400);
   await assert.rejects(handoffEmail({...event,id,ownerId,opened:0,reminder:false},{...deps,lookup:async()=>({state:{email:'different@example.test'}})}),e=>e.status===403);
+});
+
+test('diagnóstico privado verifica o mesmo SMTP da entrega sem enviar correio nem expor os valores',async()=>{
+  const {teamMailStatus,verifyTeamMail}=await import('../lib/notification-email.mjs');
+  const env={ATENDA_HANDOFF_EMAIL_ENABLED:'true',WA_OWNER_EMAIL:'owner@example.test',ATENDA_SMTP_USER:'team@atendadot.com'};
+  let checks=0,closed=0,failure;
+  const transport=options=>{
+    assert.equal(options.host,'smtp.hostinger.com');assert.equal(options.port,465);assert.equal(options.secure,true);
+    return {verify:async()=>{checks++;if(failure)throw failure},close:()=>{closed++},sendMail:()=>assert.fail('Enviou e-mail durante o diagnóstico.')};
+  };
+  assert.deepEqual(await verifyTeamMail(env,transport),{enabled:true,configured:false,missing:['ATENDA_SMTP_PASSWORD'],authentication:'not-tested'});
+  env.ATENDA_SMTP_PASSWORD='dummy-test-only';
+  assert.equal((await verifyTeamMail(env,transport)).authentication,'verified');
+  env.ATENDA_TEAM_EMAIL='inválido, outro@example.test';
+  assert.deepEqual(teamMailStatus(env).missing,['ATENDA_TEAM_EMAIL']);assert.equal((await verifyTeamMail(env,transport)).authentication,'not-tested');
+  delete env.ATENDA_TEAM_EMAIL;
+  failure=Object.assign(Error('dummy-test-only'),{code:'EAUTH'});
+  assert.equal((await verifyTeamMail(env,transport)).authentication,'rejected');
+  failure.code='ECONNECTION';
+  const result=await verifyTeamMail(env,transport);
+  assert.equal(result.authentication,'unavailable');assert.doesNotMatch(JSON.stringify(result),/dummy-test-only|@/);
+  env.ATENDA_HANDOFF_EMAIL_ENABLED='false';
+  assert.equal((await verifyTeamMail(env,transport)).authentication,'not-tested');
+  assert.equal(checks,3);assert.equal(closed,3);
 });
 
 test('an unconfirmed SMTP submission is held across retries and disabled email acknowledges the panel only',async()=>{

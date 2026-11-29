@@ -6,14 +6,16 @@ import {saveLunaKey,lunaKey} from '../lib/luna-key.mjs';
 import {lunaReply} from '../lib/luna.mjs';
 import {persistService} from '../lib/whatsapp-crm.mjs';
 import {createSignupLimit,signupAddress} from '../lib/signup-limit.mjs';
+import {checkNewPassword,passwordError} from '../lib/password-safety.mjs';
 
 const signupRetryAfter=createSignupLimit();
 
 async function signup(body){
   const email=typeof body.email==='string'?body.email.trim():'',password=body.password;
   const phone=body.consent===true?phoneNumber(body.phone):'';
-  if(!email||email.length>254||typeof password!=='string'||password.length<8||password.length>1024||body.consent===true&&!phone)
-    throw fault(400,'Confira o e-mail, a senha e o número com DDD.');
+  if(!email||email.length>254||body.consent===true&&!phone)
+    throw fault(400,'Confira o e-mail e o número com DDD.');
+  await checkNewPassword(password);
   const {preferences}=await import('../lib/portal-spaces.mjs');
   const spaces=preferences(body.spaces);
   const target=new URL('/auth/v1/signup',process.env.SUPABASE_URL);
@@ -21,7 +23,7 @@ async function signup(body){
   const r=await fetch(target,{method:'POST',redirect:'error',signal:AbortSignal.timeout(14000),headers:{apikey:process.env.SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
     body:JSON.stringify({email,password,data:{atenda_contact:!!phone,atenda_phone:phone,atenda_spaces:spaces}})});
   const result=await r.json();
-  if(!r.ok)throw fault(r.status===429?429:400,r.status===429?'Aguarde antes de tentar outro cadastro.':'O serviço de contas recusou o cadastro. Confira o e-mail e a senha.');
+  if(!r.ok)throw passwordError(result,fault(r.status===429?429:400,r.status===429?'Aguarde antes de tentar outro cadastro.':'O serviço de contas recusou o cadastro. Confira o e-mail e a senha.'));
   const user=result.user||result;
   if(uuid.test(user.id)&&(result.access_token||user.identities?.length)){
     const {setSignupType}=await import('../lib/account-type.mjs');
@@ -48,8 +50,26 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
         return send(429,{error:'Muitas tentativas de cadastro. Aguarde um minuto e tente de novo.'});
       }
     }
+    if(action==='editor-mf-sync'&&req.method==='POST'){
+      const {acceptEditorSnapshot}=await import('../lib/editor-mf-sync.mjs');
+      return send(200,await acceptEditorSnapshot(req.headers.authorization,req.body));
+    }
     const body=typeof req.body==='string'?JSON.parse(req.body):req.body||{};
     if(action==='signup'&&req.method==='POST')return send(200,await signup(body));
+    if(action==='change-password'&&req.method==='POST'){
+      await userOf(req);
+      await checkNewPassword(body.password);
+      const update=await fetch(new URL('/auth/v1/user',process.env.SUPABASE_URL),{
+        method:'PUT',redirect:'error',signal:AbortSignal.timeout(8000),
+        headers:{Authorization:req.headers.authorization,apikey:process.env.SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify({password:body.password})
+      });
+      if(!update.ok){
+        const result=await update.json().catch(()=>({}));
+        throw passwordError(result,fault(update.status>=500?503:update.status,'Não foi possível alterar a senha. Entre novamente ou solicite outro link.'));
+      }
+      return send(200,{updated:true});
+    }
     if(action==='personal-message'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization,'atenda-personal-v1'))throw fault(401,'Acesso restrito.');
       const {personalMessage}=await import('../lib/personal-dot.mjs');
@@ -71,8 +91,10 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
     }
     if(action==='handoff-mail'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization,'atenda-handoff-mail-v1'))throw fault(401,'Acesso restrito.');
-      const {mailConfigured}=await import('../lib/notification-email.mjs');
-      if(body.op==='status')return send(200,{configured:mailConfigured()&&!!process.env.WA_OWNER_EMAIL});
+      if(body.op==='status'){
+        const {teamMailStatus}=await import('../lib/notification-email.mjs');
+        return send(200,teamMailStatus());
+      }
       const {handoffEmail}=await import('../lib/handoff-email.mjs');
       try{return send(200,await handoffEmail(body))}
       catch(e){return send(e.status||503,{error:e.status?e.message:'Falha ao consultar o atendimento.',retryable:e.retryable===true||!e.status})}
@@ -121,6 +143,10 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
     if(action==='visit'&&req.method==='POST'){await registerAccount(user);return send(200,{admin:allowed})}
     if(!allowed)throw fault(403,'Esta área é exclusiva do proprietário da Atenda.');
     if(action==='access'&&req.method==='GET')return send(200,{admin:true});
+    if(action==='verify-team-mail'&&req.method==='POST'){
+      const {verifyTeamMail}=await import('../lib/notification-email.mjs');
+      return send(200,await verifyTeamMail());
+    }
     if(action==='editor-mf'&&req.method==='GET'){
       const {editorMarketing}=await import('../lib/editor-mf.mjs');
       return send(200,await editorMarketing(params.get('brand'),{localEditor}));

@@ -100,7 +100,7 @@ test('sessão isolada, boas-vindas únicas, suporte, adesão, saída e pausa',as
 test('a verificação de acesso administrativo distingue titular, colega e visitante antes de buscar dados', async t => {
   const owner = '00000000-0000-4000-8000-000000000001';
   const colleague = '00000000-0000-4000-8000-000000000002';
-  const config = {ATENDA_ADMIN_ID:owner, SUPABASE_URL:'https://auth.example.test'};
+  const config = {ATENDA_ADMIN_ID:owner, SUPABASE_URL:'https://auth.example.test',ATENDA_HANDOFF_EMAIL_ENABLED:'false'};
   for (const [key,value] of Object.entries(config)) {
     const prior = process.env[key];
     process.env[key] = value;
@@ -118,6 +118,10 @@ test('a verificação de acesso administrativo distingue titular, colega e visit
     await admin({url:'/api/admin?action=access',method:'GET',headers},res);
     assert.equal(res.statusCode,status);
     if (id === owner) assert.deepEqual(res.data,{admin:true});
+    else assert.deepEqual(Object.keys(res.data),['error']);
+    await admin({url:'/api/admin?action=verify-team-mail',method:'POST',headers,body:{}},res);
+    assert.equal(res.statusCode,status);
+    if(id===owner)assert.equal(res.data.authentication,'not-tested');
     else assert.deepEqual(Object.keys(res.data),['error']);
   }
 });

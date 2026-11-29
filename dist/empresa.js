@@ -50,7 +50,7 @@ const Empresa = (() => {
   function accountForm(signup){location.assign(signup?'/cadastro':'/login')}
   function passwordForm(){modal('Alterar senha','<form class="stack" id="ws-password">'+fld('Senha atual','old','','password','required autocomplete="current-password"')+fld('Nova senha','next','','password','required minlength="8" autocomplete="new-password"')+fld('Confirmar nova senha','confirm','','password','required minlength="8" autocomplete="new-password"')+submit('Alterar senha')+'</form>');
     const f=document.getElementById('ws-password');f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{const v=Object.fromEntries(new FormData(f));if(v.next!==v.confirm)throw Error('As novas senhas precisam coincidir.');
-      const result=await auth('token?grant_type=password','POST',{email,password:v.old});takeSession(result);await auth('user','PUT',{password:v.next},AtendaAuth.session.access_token);f.reset();f.querySelector('output').textContent='Senha atualizada.';
+      const result=await auth('token?grant_type=password','POST',{email,password:v.old});takeSession(result);await AtendaAuth.changePassword(v.next,result.access_token);f.reset();f.querySelector('output').textContent='Senha atualizada.';
     })}}
   function settings(){
     const names=['Empresa','Perfil e acesso','Financeiro','Assinatura'],p=state.profile;

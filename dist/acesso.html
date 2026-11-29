@@ -52,7 +52,7 @@
       send.disabled=true;
       try{
         if(recoveryToken){
-          await AtendaAuth.request('user','PUT',{password:pass.value},recoveryToken);
+          await AtendaAuth.changePassword(pass.value,recoveryToken);
           pass.value='';confirm.value='';await AtendaAuth.forgetDevice();AtendaAuth.clear();
           await AtendaAuth.request('logout?scope=local','POST',undefined,recoveryToken).catch(()=>{});
           notice.textContent='Senha atualizada. Entre com a nova senha.';

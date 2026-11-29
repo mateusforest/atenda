@@ -18,6 +18,7 @@ function page(url,signupResponse){
   location.replace=value=>{destination=value};
   const result={access_token:'test-session',refresh_token:'test-refresh'};
   const auth={forgetDevice:async()=>{},restore:async()=>false,finishLogin:async value=>{auth.session=value},request:async(...args)=>{calls.push(args);return result},save:value=>{auth.session=value},clear:()=>{auth.session=null}};
+  auth.changePassword=async(password,token)=>{calls.push(['change-password',password,token])};
   vm.runInNewContext(code,{location,URLSearchParams,history:{replaceState(){}},sessionStorage:{setItem(){}},
     document:{getElementById:field,createElement:()=>({})},AtendaAuth:auth,AtendaEmail:{init:()=>false},fetch:async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return signupResponse||{ok:true,json:async()=>({accepted:true})}}});
   return {field,calls,auth,submit:()=>form.onsubmit({preventDefault(){}}),destination:()=>destination};
@@ -54,6 +55,6 @@ test('recuperação envia link e usa somente a sessão recebida no link para tro
   assert.equal(p.calls[0][2].email,'user@example.test');assert.match(p.field('notice').textContent,/Se houver uma conta/);
   const r=page('https://atendadot.com/login#type=recovery&access_token=test-link');
   r.field('password').value=r.field('confirmation').value='nova senha fictícia';await r.submit();
-  assert.equal(r.calls[0][0],'user');assert.equal(r.calls[0][1],'PUT');assert.equal(r.calls[0][3],'test-link');
+  assert.deepEqual(r.calls[0],['change-password','nova senha fictícia','test-link']);
   assert.equal(r.field('password').value,'');assert.match(r.field('notice').textContent,/Senha atualizada/);
 });
