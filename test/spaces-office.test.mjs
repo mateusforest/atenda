@@ -56,6 +56,29 @@ test('campanha antiga preserva id e conclusão, campos e permissões são valida
   await assert.rejects(req(colleague,'members'),{status:403});
   const prefs=await req(owner,'preferences');await assert.rejects(req(owner,'preferences',{value:{space:'personal'},rev:prefs.rev}),{status:409});
 });
+
+test('rascunho conserva a ordem personalizada separada do modelo',async()=>{
+  const db=storage(),owner=user('mesa');
+  const preset=['atendimento','orcamento','financeiro'].map(role=>({role,id:''}));
+  const custom=[preset[2],preset[0],preset[1]];
+  const value={flow:'personalizado',orders:{venda:preset,personalizado:custom}};
+  await officeResource(owner,'POST',{op:'save',value,rev:''},db);
+  const {draft}=await officeResource(owner,'GET',{},db);
+  assert.equal(draft.flow,'personalizado');
+  assert.deepEqual(draft.orders,value.orders);
+});
+test('dois fluxos com nome mantêm ordens independentes e protegem a revisão da empresa',async()=>{
+  const db=storage(),owner=user('fluxos'),other=user('outra'),a=randomUUID(),b=randomUUID();
+  const seq=roles=>roles.map(role=>({role,id:''}));
+  const value={flow:a,namedFlows:{[a]:'Vendas',[b]:'Suporte'},orders:{[a]:seq(['atendimento','financeiro']),[b]:seq(['suporte','pos-venda'])}};
+  const first=await officeResource(owner,'POST',{op:'save',rev:'',value},db);
+  const changed={...value,flow:b,orders:{...value.orders,[b]:seq(['atendimento','suporte'])}};
+  await officeResource(owner,'POST',{op:'save',rev:first.rev,value:changed},db);
+  await assert.rejects(officeResource(owner,'POST',{op:'save',rev:first.rev,value},db),{status:409});
+  const {draft}=await officeResource(owner,'GET',{},db);
+  assert.deepEqual(draft.orders,changed.orders);assert.deepEqual(draft.namedFlows,value.namedFlows);
+  assert.equal((await officeResource(other,'GET',{},db)).draft,null);
+});
 test('mesa publicada roteia no mesmo número, conserva o assunto e pausa para a equipe',async()=>{
   const company=user('empresa'),other=user('outra'),db=new DatabaseSync(':memory:'),store=storage();
   const steps=['atendimento','orcamento','financeiro'];

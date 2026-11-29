@@ -43,13 +43,13 @@ function adminPage(fetch, signal=AbortSignal) {
   const fields = new Map();
   for (const tag of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
     fields.set(tag[1],{
-      hidden:/\bhidden\b/.test(tag[0]),addEventListener(){},setAttribute(){},replaceChildren(){},append(){}
+      hidden:/\bhidden\b/.test(tag[0]),addEventListener(){},setAttribute(){},replaceChildren(){},prepend(){},append(){}
     });
   }
   const nav = [...html.matchAll(/<a href="(#[a-z]+)">([^<]+)<\/a>/g)]
     .map(([,hash,textContent])=>({hash,textContent,setAttribute(){},removeAttribute(){}}));
   const done = vm.runInNewContext(admin,{
-    document:{getElementById:id=>fields.get(id),querySelectorAll:()=>nav,createElement:()=>({})},
+    document:{getElementById:id=>fields.get(id),querySelector:()=>({addEventListener(){}}),querySelectorAll:()=>nav,createElement:()=>({})},
     addEventListener(){}, location:{hash:'#contas'}, window:{scrollTo(){}},
     clearTimeout(){},setTimeout(){},AtendaAuth:{restore:async()=>true,access:async()=>'test'},
     AbortSignal:signal,fetch
@@ -107,9 +107,9 @@ test('a tela do titular abre Contas após a confirmação e mantém as demais se
 test('selecionar a área ativa preserva a página e trocar de área continua funcionando', async () => {
   const navigations=[], stored=new Map();
   const values={preferences:{state:{space:'company',customer:true,internal:true}},directory:{companies:[]}};
-  const element=()=>({replaceChildren(){},append(){},setAttribute(){}});
+  const element=()=>({replaceChildren(){},prepend(){},append(){},setAttribute(){}});
   const context={
-    URLSearchParams,AbortSignal,document:{getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
+    URLSearchParams,AbortSignal,document:{addEventListener(){},querySelector:()=>({addEventListener(){}}),getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
     location:{search:'',hash:'',reload:()=>navigations.push('reload')},
     history:{replaceState:(_state,_title,url)=>navigations.push(url)},
     sessionStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
@@ -128,10 +128,10 @@ test('selecionar a área ativa preserva a página e trocar de área continua fun
 test('abrir a empresa depende apenas da própria conta; a lista de equipes pode falhar e tentar de novo', async () => {
   const calls=[],links=[];
   const section={isConnected:true,replaceChildren(...items){links.splice(0,links.length,...items)},append(...items){links.push(...items)}};
-  const element=()=>({replaceChildren(){},append(){},setAttribute(){}});
+  const element=()=>({replaceChildren(){},prepend(){},append(){},setAttribute(){}});
   const accountBox={querySelector:sel=>sel==='[data-directory]'?section:null,querySelectorAll:()=>[]};
   const context={
-    URLSearchParams,AbortSignal,document:{getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
+    URLSearchParams,AbortSignal,document:{addEventListener(){},querySelector:()=>({addEventListener(){}}),getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
     location:{search:'',hash:''},sessionStorage:{getItem:()=>null},
     AtendaAuth:{user:{id:'owner'},access:async()=>'test',remember(){},accounts:()=>[],trusted:true},
     dc:{querySelector:()=>accountBox},modal(){},esc:v=>v,

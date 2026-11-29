@@ -66,7 +66,10 @@ function conversationRow(item, open) {
   const copy = document.createElement('span'), heading = document.createElement('strong'), preview = document.createElement('span');
   copy.className = 'wa-copy';
   heading.textContent = name;
-  if(item.withTeam)heading.append(' · Com equipe');else if(item.responsible)heading.append(' · '+item.responsible);
+  if(item.handoffStatus==='waiting')heading.append(' · Aguardando equipe');
+  else if(item.handoffStatus==='closed')heading.append(' · Encerrado');
+  else if(item.handoffStatus==='assigned')heading.append(' · Com '+item.responsible);
+  else if(item.withTeam)heading.append(' · Com equipe');else if(item.responsible)heading.append(' · '+item.responsible);
   preview.textContent = item.preview === '[Mensagem de mídia]' ? 'Mensagem de mídia' : item.preview;
   copy.append(heading, preview);
   button.append(contactAvatar(item), copy);
@@ -78,6 +81,18 @@ function conversationRow(item, open) {
 
 class WhatsAppOverview extends HTMLElement {
   connectedCallback() {
+    this.scope='all';
+    this.onclick=e=>{
+      if(e.target.closest('[data-open-recent]'))return openWhatsAppInbox(this.scope);
+      const filter=e.target.closest('[data-scope]');
+      if(!filter||filter.dataset.scope===this.scope)return;
+      this.scope=filter.dataset.scope;
+      for(const button of this.querySelectorAll('[data-scope]'))button.setAttribute('aria-pressed',String(button===filter));
+      this.request.abort();clearTimeout(this.timer);
+      this.request=new AbortController();this.previous=null;
+      this.querySelector('.wa-recent').replaceChildren();
+      this.querySelector('.wa-feedback').textContent='Consultando WhatsApp…';this.refresh();
+    };
     this.request=new AbortController();
     this.previous=null;
     this.refresh();
@@ -88,11 +103,12 @@ class WhatsAppOverview extends HTMLElement {
   }
   async refresh() {
     const signal=this.request.signal;
-    const output=this.querySelector('[role=status]');
+    const output=this.querySelector('.wa-feedback');
     const list=this.querySelector('.wa-recent');
     try {
-      const {counts,chats}=await whatsappInboxRequest('?view=chats',{signal});
+      const {counts,chats,activity}=await whatsappInboxRequest('?view=chats&scope='+this.scope,{signal});
       if(signal.aborted)return;
+      this.querySelector('office-glimpse')?.setActivity?.(activity);
       for(const number of this.querySelectorAll('[data-count]')) {
         number.textContent=String(counts[number.dataset.count]).padStart(2,'0');
       }
@@ -101,9 +117,10 @@ class WhatsAppOverview extends HTMLElement {
         list.replaceChildren(...recent.map(chat=>conversationRow(chat,()=>openWhatsAppInbox('all',chat))));
         this.previous=fingerprint;
       }
-      output.textContent=recent.length?'':'Nenhuma conversa no WhatsApp ainda.';
+      output.textContent=recent.length?'':({waiting:'Nenhuma conversa aguardando resposta.',answered:'Nenhuma conversa respondida ainda.',all:'Nenhuma conversa no WhatsApp ainda.'})[this.scope];
     }catch(error){
       if(signal.aborted)return;
+      this.querySelector('office-glimpse')?.setActivity?.(null);
       this.previous=null;
       list.replaceChildren();
       for(const number of this.querySelectorAll('[data-count]'))number.textContent='—';
@@ -129,11 +146,13 @@ class WhatsAppInbox extends HTMLElement {
       <section class="wa-history" hidden><button type="button" class="link">‹ Voltar às conversas</button>
         <h3 tabindex="-1"></h3><div class="bubbles" aria-label="Histórico" tabindex="0"></div>
         <div class="wa-toolbar wa-agent"><label class="field">Agente da sugestão<select></select></label><button type="button" class="btn light">Sugerir resposta</button></div>
+        <div data-assignment hidden><strong></strong><p></p><button type="button" class="btn">Assumir atendimento</button><button type="button" data-finish class="btn light" hidden>Encerrar atendimento</button></div>
         <div data-team hidden><strong>Com equipe</strong> · Responda abaixo ou <button class="link" type="button">retome com o agente</button>.</div>
         <form class="compose"><input aria-label="Sua resposta no WhatsApp" placeholder="Escreva uma resposta…" maxlength="4000" required autocomplete="off"><button class="btn">Enviar</button></form>
         <output role="status"></output></section>`;
     this.search = this.querySelector('[type=search]');
     this.scope = this.querySelector('.wa-toolbar select');
+    if(document.documentElement.hasAttribute('data-local-nina-archive'))this.scope.add(new Option('Encerrados','closed'));
     this.page = 1;
     this.scope.onchange = ()=>this.changePage(1);
     this.paging=this.querySelector('.wa-paging');
@@ -153,6 +172,25 @@ class WhatsAppInbox extends HTMLElement {
     this.agents.onchange=()=>{
       if(this.selected)sessionStorage.setItem(this.agentChoiceKey(this.selected),this.agents.value);
       this.suggest.disabled=true;this.refresh();
+    };
+    this.assignment=this.querySelector('[data-assignment]');
+    this.assignment.querySelector('button').onclick=async e=>{
+      const signal=this.actions.signal,button=e.currentTarget;button.disabled=true;
+      try{await agentRequest('claim',{jid:this.selected.jid},signal)}
+      catch(error){if(!signal.aborted)this.pane.querySelector('output').textContent=error.message}
+      finally{if(!signal.aborted)await this.refresh();button.disabled=false}
+    };
+    this.finish=this.assignment.querySelector('[data-finish]');
+    this.finish.onclick=async()=>{
+      const signal=this.actions.signal;
+      if(this.finish.disabled||!this.selected)return;
+      this.finish.disabled=true;
+      const output=this.pane.querySelector('output');
+      try{
+        await agentRequest('finish',{jid:this.selected.jid,expectedCount:this.messageCount},signal);
+        if(!signal.aborted)output.textContent='';
+      }catch(error){if(!signal.aborted)output.textContent=error.message}
+      finally{if(!signal.aborted){await this.refresh();this.finish.disabled=false}}
     };
     this.team=this.querySelector('[data-team]');
     this.team.querySelector('button').onclick=async()=>{
@@ -196,6 +234,7 @@ class WhatsAppInbox extends HTMLElement {
     this.previous=null;
     this.status.textContent='Carregando…';
     if(chat){
+      this.assignment.hidden=true;this.form.hidden=true;this.suggest.closest('.wa-agent').hidden=true;
       this.team.hidden=true;
       const saved=sessionStorage.getItem(this.agentChoiceKey(chat));
       const options=Array.from(this.agents.options);
@@ -221,7 +260,7 @@ class WhatsAppInbox extends HTMLElement {
       (button || this.search).focus({preventScroll:true});
       this.restoreJid = null;
     }
-    this.status.textContent = matches.length ? '' : query ? 'Nenhuma conversa encontrada.' : 'Aguardando a primeira conversa no WhatsApp.';
+    this.status.textContent = matches.length ? '' : query ? 'Nenhuma conversa encontrada.' : this.scope.value==='closed'?'Nenhum atendimento encerrado.':'Aguardando a primeira conversa no WhatsApp.';
   }
   async refresh(){
     clearTimeout(this.timer);
@@ -230,22 +269,44 @@ class WhatsAppInbox extends HTMLElement {
     try{
       const query=chat?'?view=history&jid='+encodeURIComponent(chat.jid):'?view=chats&scope='+this.scope.value+'&page='+this.page;
       const agent=chat&&findMember(this.agents.value);
-      const result=agent?await agentRequest('review',{jid:chat.jid,profile:{handoff:agent.handoff}},request.signal):await whatsappInboxRequest(query,{signal:request.signal});
+      let result=agent?await agentRequest('review',{jid:chat.jid,profile:{handoff:agent.handoff}},request.signal):await whatsappInboxRequest(query,{signal:request.signal});
       if(request!==this.request||!this.isConnected)return;
-      const rows=chat?result.messages:result.chats;
+      // The history remains available when the connector cannot supply an agent review.
+      const missingReview=agent&&!Array.isArray(result?.messages);
+      if(missingReview){
+        this.suggest.disabled=true;
+        result=await whatsappInboxRequest(query,{signal:request.signal});
+        if(request!==this.request||!this.isConnected)return;
+      }
+      const rows=chat?result?.messages:result?.chats;
+      if(!Array.isArray(rows))throw Error(chat?'Não foi possível carregar o histórico desta conversa.':'Não foi possível carregar as conversas.');
       if(!chat){
         this.paging.hidden=this.page===1&&!result.more;
         this.paging.children[0].disabled=this.page<=1;
         this.paging.children[1].disabled=!result.more;
-      }else if(result.photo!==undefined && chat.photo!==result.photo){
-        chat.photo=result.photo;
+      }else if(result.name&&result.name!==chat.name||result.photo!==undefined&&chat.photo!==result.photo){
+        if(result.name)chat.name=result.name;
+        if(result.photo!==undefined)chat.photo=result.photo;
         this.pane.querySelector('h3').replaceChildren(contactAvatar(chat),document.createTextNode(chat.name));
       }
       if(chat) this.status.textContent=rows.length?'':'Nenhuma mensagem neste histórico.';
       if(chat){
-        this.latest=rows.at(-1);
-        this.team.hidden=!result.withTeam;
-        this.suggest.disabled=result.withTeam||this.generating||!this.agents.value||!this.latest||this.latest.fromMe||!!(this.latest.voice&&!this.latest.voice.transcript);
+        this.latest=rows.at(-1);this.messageCount=rows.length;
+        const assignment=result.assignment;
+        this.assignment.hidden=!assignment;
+        this.form.hidden=!!assignment&&!assignment.canReply;
+        this.suggest.closest('.wa-agent').hidden=!!assignment;
+        this.team.hidden=!result.withTeam||!!assignment;
+        if(assignment){
+          const closed=assignment.status==='closed';
+          this.finish.hidden=!assignment.canFinish;
+          const automatic=assignment.status==='auto',newChat=assignment.status==='new';
+          this.assignment.querySelector('strong').textContent=newChat?'Aguardando o primeiro contato':automatic?'Em atendimento com '+(assignment.station||'o Dot'):closed?'Encerrado por '+assignment.agent:assignment.status==='waiting'?'Aguardando alguém da equipe':'Em atendimento com '+assignment.agent;
+          const path=[assignment.entry||'Recepção',assignment.station,'Equipe'].filter((name,i,a)=>name&&name!==a[i-1]).join(' → ');
+          this.assignment.querySelector('p').textContent=newChat?'Envie uma mensagem pela mesa local para iniciar.':closed?'O histórico fica disponível em Conversas › Encerrados.':automatic?'As mensagens aparecem aqui conforme a conversa acontece.':path+' · '+assignment.reason;
+          const claim=this.assignment.querySelector('button');claim.hidden=assignment.status!=='waiting';claim.textContent='Assumir como '+assignment.operator;
+        }
+        this.suggest.disabled=missingReview||result.withTeam||this.generating||!this.agents.value||!this.latest||this.latest.fromMe||!!(this.latest.voice&&!this.latest.voice.transcript);
       }
       const fingerprint=JSON.stringify(rows);
       if(fingerprint!==this.previous){
@@ -255,7 +316,8 @@ class WhatsAppInbox extends HTMLElement {
           const atEnd=!bubbles.children.length||bubbles.scrollHeight-bubbles.clientHeight-bubbles.scrollTop<40;
           bubbles.replaceChildren(...rows.map(message=>{
             const line=document.createElement('div');line.className='bubble '+(message.fromMe?'out':'');
-            line.textContent=message.text;
+            if(message.speaker){const who=document.createElement('strong');who.className='wa-speaker';who.textContent=message.speaker;line.append(who)}
+            line.append(document.createTextNode(message.text));
             if(message.voice)this.decorateVoice(line,message,chat);
             const date = messageDate(message.time);
             if (date) line.append(timestamp(date, true));
@@ -316,11 +378,11 @@ class WhatsAppInbox extends HTMLElement {
     if(this.input.value.trim()){output.textContent='Guarde ou limpe seu rascunho antes de pedir uma sugestão.';return}
     this.generating=true;this.suggest.disabled=true;this.agents.disabled=true;output.textContent='Preparando sugestão…';
     try{
-      const result=await agentRequest('suggest',{jid:this.selected.jid,messageId:latest.id,profile:agentProfile(a)},signal);
+      const result=await agentRequest('suggest',{agent:a.id,jid:this.selected.jid,messageId:latest.id,profile:agentProfile(a)},signal);
       if(signal.aborted)return;
       if(result.handoff){this.team.hidden=false;output.textContent='Esta conversa aguarda a equipe.';return}
       if(this.input.value||latest.id!==this.latest?.id){output.textContent='A conversa ou o rascunho mudou. Confira antes de pedir outra sugestão.';return}
-      this.input.value=result.text;output.textContent=(result.model==='roteiro'?'Abertura configurada':result.model==='gpt-6-luna'?'Luna':'Motor local')+' · Sugestão pronta para revisar e enviar.';this.input.focus();
+      this.input.value=result.text;output.textContent=(result.model==='roteiro'?'Abertura configurada':result.model==='gpt-6-luna'?'Luna':result.level==='boost'?'Motor local · Boost':result.level==='standard'?'Motor local · Padrão':'Motor local')+' · Sugestão pronta para revisar e enviar.';this.input.focus();
     }catch(e){if(!signal.aborted)output.textContent=e.message}
     finally{if(!signal.aborted){this.generating=false;this.agents.disabled=false;this.refresh()}}
   }
@@ -333,11 +395,11 @@ class WhatsAppInbox extends HTMLElement {
     const output=this.pane.querySelector('output');
     output.textContent='Enviando…';
     try{
-      await whatsappInboxRequest('',{method:'POST',body:JSON.stringify({jid:chat.jid,...attempt})});
+      const result=await whatsappInboxRequest('',{method:'POST',body:JSON.stringify({jid:chat.jid,...attempt})});
       this.pending.delete(chat.jid);this.drafts.delete(chat.jid);
       if(this.selected!==chat||!this.isConnected)return;
       if(this.input.value.trim()===text)this.input.value='';
-      output.textContent='Resposta enviada pelo WhatsApp.';
+      output.textContent=result.simulated?'Resposta enviada na simulação local.':'Resposta enviada pelo WhatsApp.';
       this.refresh();
     }catch(error){
       if(this.selected===chat&&this.isConnected)output.textContent=error.message;

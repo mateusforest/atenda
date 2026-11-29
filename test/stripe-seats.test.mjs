@@ -35,6 +35,7 @@ test('vaga paga é reutilizada sem fatura, inclusive em confirmação repetida',
   const s=scenario({prepaid:true}),{offer}=await s.run('seat-preview');
   assert.equal(offer.due,0);assert.equal(offer.monthly,68000);
   await s.run('seat-confirm',offer.id);await s.run('seat-confirm',offer.id);
+  assert.equal(s.state().modelSales,undefined);
   assert.equal(s.charges(),0);assert.equal(s.state().team[1].seatContract,'contract');
 });
 test('prévia vinculada ao agente e à conta, com proporcional confirmado uma vez',async()=>{
@@ -43,6 +44,7 @@ test('prévia vinculada ao agente e à conta, com proporcional confirmado uma ve
   await assert.rejects(s.run('seat-confirm',offer.id,'third'),{status:409});
   await assert.rejects(s.run('seat-confirm',offer.id,'extra',{id:'other'}),{status:409});
   await s.run('seat-confirm',offer.id);await s.run('seat-confirm',offer.id);
+  assert.deepEqual(Object.values(s.state().modelSales.sandbox).flatMap(Object.values),[1]);
   assert.equal(s.charges(),1);
 });
 test('recusa conserva o agente em rascunho e libera nova prévia',async()=>{

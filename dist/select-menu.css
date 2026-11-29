@@ -1,0 +1,24 @@
+html body select:not([multiple]):not([size]),html body select[size="1"] {
+  appearance:none;box-sizing:border-box;min-height:44px;max-width:100%;
+  border:1px solid #beadbf;border-radius:12px;padding:8px 36px 8px 12px;
+  background:#fffdfb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23564160' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") right 12px center/14px no-repeat;
+  font-family:inherit;color:#38263e;cursor:pointer;
+}
+html body select:is(:focus-visible,[aria-expanded=true]) {outline:2px solid #875d95;outline-offset:2px}
+html body select:disabled {opacity:.58;cursor:default}
+.atenda-choice-panel {
+  position:fixed;inset:auto;z-index:10000;margin:0;box-sizing:border-box;max-width:calc(100vw - 16px);
+  padding:5px;border:1px solid #cfbed1;border-radius:14px;background:#fffdfb;color:#38263e;
+  font:400 15px/1.35 system-ui,sans-serif;box-shadow:0 8px 28px #3420382b;text-align:start;
+}
+.atenda-choice-panel .choice-options {overflow-y:auto;overscroll-behavior:contain}
+.atenda-choice-panel [role=option],.choice-group {padding:10px 12px;overflow-wrap:anywhere}
+.atenda-choice-panel [role=option] {border-radius:9px;min-height:44px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer}
+.atenda-choice-panel [role=option]:is([data-current],:hover) {background:#efe3f1}
+.atenda-choice-panel [aria-selected=true] {font-weight:650;color:#54295e}
+.atenda-choice-panel [aria-selected=true]::after {content:'✓';font-size:16px}
+.atenda-choice-panel [role=option][aria-disabled=true] {color:#817783;cursor:default}
+.choice-group {font-size:13px;font-weight:650;color:#68576a}
+.atenda-choice-panel input[type=search] {font:inherit;font-size:16px;color:#39283e;background:#faf5fb;border:1px solid #cbb9cf;border-radius:9px;width:100%;min-height:44px;padding:7px 12px;margin:0 0 4px;box-sizing:border-box}
+.atenda-choice-panel input[hidden] {display:none}
+@media(forced-colors:active){.atenda-choice-panel [data-current]{outline:2px solid Highlight;outline-offset:-2px}}

@@ -15,3 +15,36 @@ atenda-subscription.card{display:block;background:transparent;border:0;padding:0
 .payment button{width:100%;font:inherit;font-weight:600}
 @media(max-width:700px){.order{grid-template-columns:1fr}.summary,.payment{padding:22px}}
 .subscription-summary{display:grid;justify-items:start;gap:8px}.subscription-summary h2{font:400 30px/1.2 Georgia,serif}.subscription-summary>strong{font-size:1.4rem}.manage-agents{margin-top:12px;background:#fff8ff;color:#39243f;padding:10px 20px;border-radius:22px;text-decoration:none;font-weight:600}.invoice-row{padding:12px 0;border-bottom:1px solid #ded2dd}.seat-control{display:flex;align-items:center;gap:4px}.seat-control button{width:44px;height:44px;border:1px solid #89738d;border-radius:9px;background:#503956;color:white;cursor:pointer;font-size:20px}.seat-control button:disabled{opacity:.55}.summary .seat-control input{max-width:48px;padding:9px 2px;appearance:textfield}.seat-control input::-webkit-inner-spin-button{appearance:none}.order .seat-count{margin:8px 0 0}.subscription-summary~.btn.light{background:transparent;color:#39243f;text-decoration:underline}
+
+main {margin-top:clamp(26px,4vw,52px)}
+.subscription-summary {grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 20px;padding:18px 22px;background:#f2eaf3;color:#3a253e;border:1px solid #dfcfdf;border-left:4px solid #896291}
+.subscription-summary .plan-label {color:#684971;font-weight:650;font-size:.8rem}
+.subscription-summary h2 {grid-column:1;font-size:clamp(22px,3vw,30px)}
+.subscription-summary>strong {grid-column:2;grid-row:1 / span 2;font-size:clamp(17px,2vw,22px);text-align:right}
+.subscription-summary p {color:#58475c;grid-column:1/-1;font-size:.94rem}
+.subscription-summary .manage-agents {border:1px solid #cfbed2;margin-top:6px}
+.billing-actions,.secure-payment {background:#fffdfa;border:1px solid #dfd3dd;border-radius:16px;padding:clamp(16px,2vw,24px)}
+.billing-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.billing-actions p {width:100%;margin:0 0 6px;color:#5d4a60}
+.billing-actions .btn {min-height:44px;font-weight:600}
+.billing-actions .light {background:transparent;color:#503758;border:1px solid #d1c1d3}
+.secure-payment>p {margin:4px 0 16px;color:#624f65}
+.secure-payment>div {min-width:0}
+@media(max-width:560px){
+  .subscription-summary {grid-template-columns:1fr;gap:6px;padding:16px}
+  .subscription-summary>strong {grid-column:1;grid-row:auto;text-align:left}
+  .billing-actions .btn:not(.light) {width:100%}
+  .secure-payment {padding:15px 8px}.secure-payment>h2,.secure-payment>p {margin-inline:6px}
+}
+
+.order {grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:16px}
+.order .summary,.order .payment {padding:clamp(18px,2.4vw,26px)}
+.order .summary {background:#f2eaf3;border-color:#dacbde;color:#402846}
+.order .summary p,.order .summary small {color:#5b465f}
+.order .summary .total {margin-top:16px;border-color:#d1c1d6}
+.order .summary .seat-control input {color:#402846;background:#fffbfe;border-color:#c0adc6}
+.order .seat-control button {background:#fff9ff;border-color:#bda6c3;color:#482d50}
+.order h2 {font-size:26px}.order p {margin-bottom:16px}
+.payment [data-consent] {line-height:1.5}.payment [data-consent] input {width:18px;height:18px;vertical-align:middle}
+.payment [type=submit] {min-height:46px}
+@media(max-width:700px){.order {grid-template-columns:1fr}}
