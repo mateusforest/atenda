@@ -49,3 +49,28 @@ test('sessão isolada, boas-vindas únicas, suporte, adesão, saída e pausa',as
   assert.equal(usedProfile.name,'Suporte da Atenda');
   assert.throws(()=>officialSupport({...services,clientSession:officialSession}));db.close();
 });
+
+test('a verificação de acesso administrativo distingue titular, colega e visitante antes de buscar dados', async t => {
+  const owner = '00000000-0000-4000-8000-000000000001';
+  const colleague = '00000000-0000-4000-8000-000000000002';
+  const config = {ATENDA_ADMIN_ID:owner, SUPABASE_URL:'https://auth.example.test'};
+  for (const [key,value] of Object.entries(config)) {
+    const prior = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (prior === undefined) delete process.env[key]; else process.env[key] = prior });
+  }
+  let identity;
+  t.mock.method(globalThis,'fetch', async url => {
+    assert.equal(String(url),'https://auth.example.test/auth/v1/user');
+    return Response.json({id:identity,email_confirmed_at:'confirmed'});
+  });
+  for (const [id,status] of [[null,401],[colleague,403],[owner,200]]) {
+    identity = id;
+    const res = {setHeader(){}, end(value){this.data=JSON.parse(value)}};
+    const headers = id ? {authorization:'Bearer test-fixture'} : {};
+    await admin({url:'/api/admin?action=access',method:'GET',headers},res);
+    assert.equal(res.statusCode,status);
+    if (id === owner) assert.deepEqual(res.data,{admin:true});
+    else assert.deepEqual(Object.keys(res.data),['error']);
+  }
+});

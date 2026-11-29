@@ -245,3 +245,4 @@ dot-home .stat:first-child {padding-left:0}
 }
 
 .office-publish{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;padding:1rem 1.25rem;margin:1rem 0;border:1px solid #d8cdda;border-radius:16px}.office-publish>div{margin-right:auto}.office-publish small{display:block}
+.dh-agenda li div small {display:block}

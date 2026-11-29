@@ -5,7 +5,20 @@
   const events={support:'Resposta de suporte',welcome:'Boas-vindas',billing:'Aviso de mensalidade'};
   let offset=0,channel={},timer,busy=false;
   const navigation=[...document.querySelectorAll('.sidebar nav a')];
+  const menu=el('admin-menu'),nav=el('admin-nav');
+  let authorized=false;
+  function showWorkspace(allowed){
+    authorized=allowed;
+    nav.hidden=menu.hidden=el('workspace').hidden=!allowed;
+    if(!allowed){
+      clearTimeout(timer);
+      menu.setAttribute('aria-expanded','false');
+      el('page-title').textContent='Administração';
+    }
+  }
+  menu.onclick=()=>menu.setAttribute('aria-expanded',String(menu.getAttribute('aria-expanded')!=='true'));
   function selectPage(){
+    if(!authorized)return;
     const current=navigation.find(link=>link.hash===location.hash)||navigation[0];
     for(const link of navigation){
       const selected=link===current;
@@ -15,20 +28,36 @@
     el('page-title').textContent=current.textContent;
     window.scrollTo(0,0);
   }
-  selectPage();addEventListener('hashchange',selectPage);
+  nav.addEventListener('click',e=>{
+    if(e.target.closest('a')){
+      menu.setAttribute('aria-expanded','false');
+      el('page-title').focus({preventScroll:true});
+    }
+  });
+  addEventListener('hashchange',selectPage);
+  addEventListener('pagehide',()=>showWorkspace(false));
+  addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
   async function api(action,body){
-    const res=await fetch('/api/admin?action='+action,{method:body?'POST':'GET',cache:'no-store',
-      headers:{Authorization:'Bearer '+await AtendaAuth.access(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
-    const data=await res.json();if(!res.ok)throw Object.assign(Error(data.error||'Falha ao consultar a administração.'),{status:res.status});return data;
+    try{
+      const token=await AtendaAuth.access();
+      const res=await fetch('/api/admin?action='+action,{method:body?'POST':'GET',cache:'no-store',
+        headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+      const data=await res.json();
+      if(!res.ok)throw Object.assign(Error(data.error||'Falha ao consultar a administração.'),{status:res.status});
+      return data;
+    }catch(error){
+      if(action!=='access')denial(error);
+      throw error;
+    }
   }
   function denial(e){
-    if(e.status===401){location.replace('/login?next=admin');return true}
-    if(e.status===403){clearTimeout(timer);el('workspace').hidden=true;el('access').textContent=e.message;return true}return false;
+    if(e.status===401){showWorkspace(false);location.replace('/login?next=admin');return true}
+    if(e.status===403){showWorkspace(false);el('access').textContent=e.message;return true}return false;
   }
   async function accounts(position){
     try{
       const d=await api('overview&offset='+position);offset=d.offset;
-      el('workspace').hidden=false;el('access').textContent='';el('account-message').textContent='';
+      el('account-message').textContent='';
       el('count').textContent=d.total+' '+(d.total===1?'conta':'contas');
       el('m-accounts').textContent=d.total;
       el('overview-billing').textContent=d.environment==='sandbox'?'Homologação':d.billing?.stripe?'Em produção':'Aguardando credenciais';
@@ -60,7 +89,16 @@
         r.insertCell().textContent=s?(s.amount/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'—';
       }
       el('previous').hidden=!offset;el('next').hidden=!d.more;return true;
-    }catch(e){if(!denial(e))(el('workspace').hidden?el('access'):el('account-message')).textContent=e.message;return false}
+    }catch(e){
+      if(authorized){
+        el('account-message').textContent=e.message;
+        if(!el('count').textContent){
+          el('overview-billing').textContent='Consulta indisponível';
+          el('billing-mode').textContent=e.message;
+        }
+      }
+      return false;
+    }
   }
   async function sync(op){
     if(busy)return;busy=true;clearTimeout(timer);
@@ -82,7 +120,7 @@
       }));
       if(!channel.activity?.length){const li=document.createElement('li');li.textContent='Nenhum envio registrado.';el('activity').append(li)}
       el('channel-message').textContent=channel.issue||'';
-    }catch(e){if(denial(e))return;el('overview-wa').textContent=el('state').textContent='Conector indisponível';el('pair').hidden=true;el('channel-message').textContent=e.message}
+    }catch(e){if(!authorized)return;el('overview-wa').textContent=el('state').textContent='Conector indisponível';el('pair').hidden=true;el('channel-message').textContent=e.message}
     finally{busy=false;for(const id of ['connect','toggle','refresh','finance-toggle'])el(id).disabled=false;
       if(!el('workspace').hidden)timer=setTimeout(()=>sync(),['pairing','waiting'].includes(channel.state)?4000:45000)}
   }
@@ -96,13 +134,21 @@
     if(button.disabled)return;
     button.disabled=true;el('key-message').textContent='Testando o Luna…';
     try{const request=api('luna',{key:field.value.trim()});field.value='';keyState(await request);el('key-message').textContent='O Luna respondeu. Chave salva.'}
-    catch(e){if(!denial(e))el('key-message').textContent=e.message}
+    catch(e){if(authorized)el('key-message').textContent=e.message}
     finally{button.disabled=false}
   };
-  try{if(!await AtendaAuth.restore()){location.replace('/login?next=admin');return}}
-  catch(e){el('access').textContent=e.message;return}
-  api('luna').then(d=>{keyState(d);el('workspace').hidden=false;el('access').textContent='';if(location.hash==='#luna')el('luna-key').focus()})
-    .catch(e=>{if(!denial(e)){el('key-state').textContent='Indisponível';el('key-message').textContent=e.message}});
+  el('retry-access').onclick=()=>location.reload();
+  try{
+    if(!await AtendaAuth.restore()){location.replace('/login?next=admin');return}
+    const access=await api('access');
+    if(access.admin!==true)throw Error('A administração não confirmou o acesso.');
+  }catch(e){
+    if(!denial(e)){el('access').textContent=e.message;el('retry-access').hidden=false}
+    return;
+  }
+  showWorkspace(true);selectPage();el('access').textContent='';
+  api('luna').then(d=>{keyState(d);if(authorized&&location.hash==='#luna')el('luna-key').focus()})
+    .catch(e=>{if(authorized){el('key-state').textContent='Indisponível';el('key-message').textContent=e.message}});
   const metaForm=el('meta-form'),metaNotice=el('meta-notice');
   function paintMeta(s){
     el('meta-state').textContent=s.number+' · '+(s.active?'Atendimento na Vercel':s.configured?'Credenciais verificadas. Falta ativar o canal.':'Aguardando cadastro na Meta.')+(s.received?' Última mensagem recebida pela Meta em '+new Date(s.received).toLocaleString('pt-BR')+'.':'');
@@ -112,5 +158,7 @@
   metaForm.onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;
     try{paintMeta(await api('meta',{op:'save',...Object.fromEntries(new FormData(metaForm))}));metaNotice.textContent='Número conferido com o WhatsApp atual.'}catch(err){metaNotice.textContent=err.message}finally{metaForm.elements.token.value='';metaForm.elements.secret.value='';b.disabled=false}};
   el('meta-activate').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{paintMeta(await api('meta',{op:'activate'}));metaNotice.textContent='Envie uma mensagem de outro celular para testar.'}catch(err){metaNotice.textContent=err.message}finally{b.disabled=false}};
-  accounts(0).then(ok=>{if(ok){api('meta').then(paintMeta).catch(e=>{el('meta-state').textContent=e.message});sync()}});
+  accounts(0);
+  api('meta').then(paintMeta).catch(e=>{el('meta-state').textContent=e.message});
+  sync();
 })();

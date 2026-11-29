@@ -95,6 +95,7 @@ export default async function admin(req,res){
     const allowed=!!process.env.ATENDA_ADMIN_ID&&user.id===process.env.ATENDA_ADMIN_ID;
     if(action==='visit'&&req.method==='POST'){await registerAccount(user);return send(200,{admin:allowed})}
     if(!allowed)throw fault(403,'Esta área é exclusiva do proprietário da Atenda.');
+    if(action==='access'&&req.method==='GET')return send(200,{admin:true});
     if(action==='capture'&&req.method==='POST'&&['grant','revoke'].includes(body.mode)){
       const {captureAccess}=await import('../lib/capture-access.mjs');
       return send(200,await captureAccess(body.account,body.agent,body.mode));
