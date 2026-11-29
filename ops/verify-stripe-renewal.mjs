@@ -6,6 +6,7 @@ import {reduceSeat} from '../lib/stripe-seats.mjs';
 import {settleTerms} from '../lib/seat-term.mjs';
 
 async function verify(){
+  const keepSeat=process.argv.includes('--undo');
   const key=process.env.STRIPE_SECRET_KEY;
   if(!/^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(key||'')||process.env.BILLING_ENV==='production')throw Error('Requer chave de teste.');
   const api=new Stripe(key,{timeout:20000,maxNetworkRetries:1});
@@ -31,6 +32,15 @@ async function verify(){
     const run=(op,offer)=>reduceSeat(api,user,contract,{op,id:contract.id,agent,offer},'sandbox',store);
     const {reduction}=await run('reduce-preview');assert.equal(reduction.monthly,49000);
     await run('reduce-confirm',reduction.id);
+    if(keepSeat){
+      const term=state.endingSeats[0].id;
+      const undo=(op,offer)=>reduceSeat(api,user,contract,{op,id:contract.id,term,offer},'sandbox',store);
+      const result=await undo('undo-preview');
+      assert.equal(result.reduction.due,0);assert.equal(result.reduction.monthly,68000);
+      assert.equal((await undo('undo-confirm',result.reduction.id)).nextAmount,68000);
+      await undo('undo-confirm',result.reduction.id);
+      assert.equal(state.endingSeats.length,0);assert.equal(state.team[1].licensed,true);
+    }
     const invoices=()=>api.invoices.list({subscription:subscription.id,limit:10});
     assert.equal((await invoices()).data.length,1);
     const pause=async(owner,id)=>{assert.equal(owner.id,user.id);assert.equal(id,agent)};
@@ -48,13 +58,13 @@ async function verify(){
     const renewedAt=await advance(reduction.renewal+60);
     const renewed=await api.subscriptions.retrieve(subscription.id);
     await settleTerms(user.id,{...store,pause,contract:contract.id,now:renewedAt,periodStart:renewed.items.data[0].current_period_start});
-    assert.equal(state.team[1].licensed,false);assert.equal(state.team[0].licensed,true);
+    assert.equal(state.team[1].licensed,keepSeat);assert.equal(state.team[0].licensed,true);
     await advance(reduction.renewal+86400);
     const bills=(await invoices()).data;
     assert.equal(bills.length,2);
     const bill=bills.find(row=>row.id!==subscription.latest_invoice.id);
-    assert.equal(bill.status,'paid');assert.equal(bill.amount_paid,49000);
-    console.log('ATENDA_RENEWAL_OK initial_paid=68000 reduction_due=0 active_before=true active_after=false renewal_paid=49000 invoices=2');
+    assert.equal(bill.status,'paid');assert.equal(bill.amount_paid,keepSeat?68000:49000);
+    console.log('ATENDA_RENEWAL_OK', {undo:keepSeat,immediateInvoices:0,activeAfter:state.team[1].licensed,renewalPaid:bill.amount_paid,invoices:bills.length});
   }finally{
     await api.testHelpers.testClocks.del(clock.id);
     if(product)await api.products.update(product.id,{active:false});

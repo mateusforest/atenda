@@ -50,6 +50,34 @@ test('recusa conserva o agente em rascunho e libera nova prévia',async()=>{
   await assert.rejects(s.run('seat-confirm',offer.id),{status:402});
   assert.equal(s.state().team[1].licensed,undefined);assert.equal(s.state().activation,undefined);
 });
+
+test('desfazer a redução é isolado por vaga e conta e sobrevive à resposta perdida na virada',async()=>{
+  const user={id:'empresa'},contract={id:'contrato',owner:user.id,providerId:'sub',method:'stripe'};
+  const until=Math.floor(Date.now()/1000)+900;
+  const item=(unit_amount,quantity)=>({id:'item'+unit_amount,quantity,current_period_end:until,
+    price:{unit_amount,currency:'brl',recurring:{interval:'month',interval_count:1}}});
+  const sub={id:'sub',status:'active',livemode:false,latest_invoice:{status:'paid'},metadata:{app:'atenda',contract:contract.id},
+    items:{data:[item(49000,1),item(19000,1)]}};
+  let changes=0,rev=1,state={team:[{id:'base'},{id:'a',licensed:true,seatContract:contract.id},{id:'b',licensed:true,seatContract:contract.id}],
+    endingSeats:['a','b'].map(id=>({id,agent:id,contract:contract.id,until}))};
+  const api={subscriptions:{retrieve:async()=>structuredClone(sub),update:async(id,params)=>{
+    assert.equal(params.proration_behavior,'none');assert.deepEqual(params.items,[{id:'item19000',quantity:2}]);
+    changes++;Object.assign(sub.metadata,params.metadata);sub.items.data[1].quantity=2;throw Error('resposta perdida');
+  }},invoices:{createPreview:async()=>({currency:'brl',amount_due:87000})}};
+  const storage={read:async()=>({state:structuredClone(state),rev}),write:async(path,next,expected)=>{
+    assert.equal(rev,expected);state=structuredClone(next);return ++rev;
+  }};
+  const run=(op,term,offer,who=user)=>reduceSeat(api,who,contract,{id:contract.id,op,term,offer},'sandbox',storage);
+  await assert.rejects(run('undo-preview','a',null,{id:'outra'}),{status:409});
+  await assert.rejects(run('undo-preview','inexistente'),{status:409});
+  const {reduction}=await run('undo-preview','a');
+  await assert.rejects(run('undo-confirm','b',reduction.id),{status:409});
+  await assert.rejects(run('undo-confirm','a',reduction.id),/resposta perdida/);
+  const paused=[];await settleTerms(user.id,{...storage,contract:contract.id,periodStart:until,undone:sub.metadata.atenda_undo,pause:async(_,id)=>paused.push(id)});
+  assert.deepEqual(paused,['b']);assert.equal(state.team[1].licensed,true);assert.equal(state.team[2].licensed,false);
+  assert.equal((await run('undo-confirm','a',reduction.id)).undo,true);assert.equal(changes,1);
+  await assert.rejects(run('undo-preview','b'),{status:409});
+});
 test('retoma uma resposta perdida após a Stripe atualizar sem repetir a cobrança',async()=>{
   const s=scenario(),{offer}=await s.run('seat-preview');s.timeout();
   await assert.rejects(s.run('seat-confirm',offer.id),/timeout/);

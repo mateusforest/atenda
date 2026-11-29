@@ -97,7 +97,7 @@ export default async function billing(req,res){
     }
     if(req.method==='POST'){
       const order=jsonBody(req);
-      if(['reduce-preview','reduce-confirm'].includes(order?.op))
+      if(['reduce-preview','reduce-confirm','undo-preview','undo-confirm'].includes(order?.op))
         return send(200,await reduceSeat(stripeClient(),user,s,order,cfg.environment));
       if(['seat-preview','seat-confirm'].includes(order?.op)){
         const {activateSeat}=await import('../lib/stripe-seats.mjs');

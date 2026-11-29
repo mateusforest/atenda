@@ -35,8 +35,8 @@ class AtendaSubscription extends HTMLElement {
       if(result.reduction){this.showReduction(payload.id,result.reduction);return}
       if(result.reduced){
         this.busy=false;await this.run();
-        if(!this.output.textContent)this.output.textContent=Number.isInteger(result.nextAmount)?
-          'Redução confirmada. Próxima fatura prevista pela Stripe: '+billingMoney(result.nextAmount)+'.':'Redução confirmada.';
+        const message=result.undo?'Redução desfeita.':'Redução confirmada.';
+        if(!this.output.textContent)this.output.textContent=message+(Number.isInteger(result.nextAmount)?' Próxima fatura prevista pela Stripe: '+billingMoney(result.nextAmount)+'.':'');
         return;
       }
       await this.show(result);
@@ -48,12 +48,18 @@ class AtendaSubscription extends HTMLElement {
     }finally{this.busy=false;this.content.inert=false}
   }
   showReduction(contract,q){
+    const undo=q.kind==='undo';
     this.content.innerHTML='<section class="payment stack"><h2>Reduzir na renovação</h2><p data-term></p><strong data-total></strong><span data-renewal></span><span data-mode></span><button type="button" class="btn" data-confirm>Confirmar redução na renovação</button><button type="button" class="btn light" data-back>Voltar à assinatura</button></section>';
     this.content.querySelector('[data-term]').textContent=q.name?q.name+' continua disponível até a renovação. Nessa data, volta para rascunho.':'A vaga continua disponível para uso até a renovação.';
+    if(undo){
+      this.content.querySelector('h2').textContent='Desfazer redução';
+      this.content.querySelector('[data-term]').textContent=q.name?q.name+' continuará no plano após a renovação.':'A vaga continuará no plano após a renovação.';
+      this.content.querySelector('[data-confirm]').textContent='Confirmar e manter a vaga';
+    }
     this.content.querySelector('[data-total]').textContent=q.target+(q.target===1?' agente':' agentes')+' · '+billingMoney(q.monthly)+' por mês';
     this.content.querySelector('[data-renewal]').textContent='Hoje: '+billingMoney(q.due)+' · Próxima cobrança em '+new Date(q.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
     this.content.querySelector('[data-mode]').textContent=q.environment==='sandbox'?'Ambiente de homologação':'';
-    this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:'reduce-confirm',id:contract,offer:q.id});
+    this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:undo?'undo-confirm':'reduce-confirm',id:contract,offer:q.id,term:q.term});
     this.content.querySelector('[data-back]').onclick=()=>this.run();
   }
   async show({subscription:s,config,basePrice,extraPrice,stripeCheckout,capacity}){
@@ -74,6 +80,8 @@ class AtendaSubscription extends HTMLElement {
         seats.textContent=count+' vagas no ciclo atual · '+s.seats+' na renovação';
         for(const term of capacity.ending){
           const note=document.createElement('p');note.textContent=term.name+' disponível até '+new Date(term.until*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})+'.';summary.append(note);
+          const undo=button('Desfazer redução',()=>this.run({op:'undo-preview',id:s.id,term:term.id}));
+          undo.setAttribute('aria-label','Desfazer redução · '+term.name);summary.append(undo);
         }
       }
       if(s.renewal&&s.status==='authorized'){
