@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import Stripe from 'stripe';
-import {cancelStripeContract,resumeStripeContract,openRenewalInvoice,syncStripeContract} from '../lib/stripe-billing.mjs';
+import {checkoutParams,cancelStripeContract,resumeStripeContract,openRenewalInvoice,syncStripeContract} from '../lib/stripe-billing.mjs';
 import {reduceSeat} from '../lib/stripe-seats.mjs';
 import {settleTerms} from '../lib/seat-term.mjs';
 
 async function verify(){
-  const recover=process.argv.includes('--recover-card');
+  const exhaust=process.argv.includes('--exhaust');
+  const recover=exhaust||process.argv.includes('--recover-card');
   const resume=process.argv.includes('--resume');
   const cancelAll=resume||process.argv.includes('--cancel');
   const keepSeat=process.argv.includes('--undo');
@@ -19,6 +20,20 @@ async function verify(){
   assert.equal(clock.livemode,false);
   let product;
   try{
+    if(exhaust){
+      try{
+        const configs=await api.paymentMethodConfigurations.list({limit:100});
+        const cfg=configs.data.find(c=>c.is_default&&c.active);
+        console.log('ATENDA_PIX_CONFIG',JSON.stringify({livemode:cfg?.livemode,available:cfg?.pix?.available,preference:cfg?.pix?.display_preference?.value}));
+      }catch(e){console.log('ATENDA_PIX_CONFIG_ERROR',e.code||e.type)}
+      const p=checkoutParams({id:'qa-'+randomUUID(),seats:2,amount:68000,acceptedAt:new Date().toISOString()},'qa@example.invalid');
+      let probe;
+      try{
+        probe=await api.checkout.sessions.create({...p,allowed_payment_method_types:['pix']});
+        console.log('ATENDA_PIX_CHECKOUT',JSON.stringify({livemode:probe.livemode,methods:probe.payment_method_types,mode:probe.mode}));
+      }catch(e){console.log('ATENDA_PIX_CHECKOUT_ERROR',e.code||e.type,String(e.message).slice(0,300))}
+      finally{if(probe)await api.checkout.sessions.expire(probe.id)}
+    }
     const user={id:randomUUID(),email:'qa@example.invalid'};
     const contract={id:'qa-'+randomUUID(),owner:user.id,method:'stripe'};
     const customer=await api.customers.create({test_clock:clock.id,name:'Teste de renovação Atenda'});
@@ -55,6 +70,18 @@ async function verify(){
         assert.equal(debt?.amount,68000);assert.equal(contract.invoices.find(i=>i.id===debt.invoice)?.status,'REFUSED');
         const active=()=>state.team.filter(a=>a.licensed&&!a.paused).length;
         assert.equal(active(),2);assert.equal(pauses,0);
+        if(exhaust){
+          let bill=await api.invoices.retrieve(debt.invoice);
+          for(let i=0;i<15;i++){
+            const sub=await api.subscriptions.retrieve(subscription.id);
+            console.log('ATENDA_RETRY',JSON.stringify({hours:(now-end)/3600,attempts:bill.attempt_count,nextHours:bill.next_payment_attempt?(bill.next_payment_attempt-end)/3600:null,status:sub.status,endedHours:sub.ended_at?(sub.ended_at-end)/3600:null,active:active(),pauses}));
+            if(!bill.next_payment_attempt||sub.status!=='past_due'||now>end+45*86400)break;
+            now=await advance(Math.max(now+60,bill.next_payment_attempt+60));
+            await syncStripeContract(clockApi,contract,session,undefined,sync);
+            bill=await api.invoices.retrieve(debt.invoice);
+          }
+          return;
+        }
         const link=await openRenewalInvoice(api,contract,debt.invoice);
         assert.equal(new URL(link.invoiceUrl).hostname,'invoice.stripe.com');
         const replacement=await api.paymentMethods.attach('pm_card_mastercard',{customer:customer.id});
