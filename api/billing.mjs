@@ -86,8 +86,11 @@ export default async function billing(req,res){
       await subscriptionNotifications();return send(200,{ok:true});
     }
     const user=await userOf(req);
-    const {requireCompany}=await import('../lib/account-type.mjs');
-    await requireCompany(user);
+    const {accountType}=await import('../lib/account-type.mjs');
+    if(await accountType(user)!=='company'){
+      if(req.method==='GET')return send(200,{accountType:'personal'});
+      throw problem(403,'A contratação empresarial requer uma conta Empresa.');
+    }
     const account=root+'accounts/'+user.id+'.json',pointer=await read(account);
     let path=pointer?root+'contracts/'+pointer.data.id+'.json':null, current=path?await read(path):null;
     if(pointer&&(!current||current.data.owner!==user.id))throw problem(409,'Vínculo da assinatura inconsistente.');

@@ -45,7 +45,7 @@
     draw(){
       this.innerHTML=this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
         '<header class="dh-title"><h1>'+(this.mode==='personal'?'Pessoal':'Rotinas da equipe')+'</h1>'+
-        (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+'</header>'+this.organizer();
+        (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+'</header>'+this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
     }
     organizer(){
       const personal=this.mode==='personal',rows=this.entries();

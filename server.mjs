@@ -39,6 +39,7 @@ http.createServer(async(req,res)=>{
  pages.set('/billing.js','billing.js');
  pages.set('/checkout','checkout.html');
  pages.set('/checkout.css','checkout.css');
+ pages.set('/plans.css','plans.css');
  pages.set('/team-ui.js','team-ui.js');
  pages.set('/acesso-email.js','acesso-email.js');
  pages.set('/acesso.css','acesso.css');
