@@ -3,3 +3,7 @@ project_id = "atenda"
 [auth.email.template.magic_link]
 subject = "Seu acesso à Atenda"
 content_path = "./supabase/templates/magic-link.html"
+
+[auth.email.template.confirmation]
+subject = "Confirme sua conta na Atenda"
+content_path = "./supabase/templates/confirmation.html"
