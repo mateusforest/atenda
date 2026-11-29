@@ -41,6 +41,7 @@ class AtendaSubscription extends HTMLElement {
         return;
       }
       await this.show(result);
+      if(payload?.op==='resume'&&result.subscription?.status==='authorized'&&!result.subscription.cancelAt)this.output.textContent='Cancelamento desfeito. Sua assinatura continua ativa.';
     }catch(e){
       this.output.textContent=e.message;
       if(!this.querySelector('[data-reload]')){
@@ -70,6 +71,13 @@ class AtendaSubscription extends HTMLElement {
     this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:'cancel',id:s.id,confirmed:true});
     this.content.querySelector('[data-back]').onclick=()=>this.run();
   }
+  confirmResume(s){
+    this.content.innerHTML='<section class="payment stack"><h2>Manter sua assinatura?</h2><p data-renewal></p><strong>Sem cobrança hoje</strong><button type="button" class="btn" data-confirm>Confirmar e manter assinatura</button><button type="button" class="btn light" data-back>Voltar sem alterar</button></section>';
+    const heading=this.content.querySelector('h2');heading.tabIndex=-1;heading.focus();
+    this.content.querySelector('[data-renewal]').textContent='Seus agentes continuam disponíveis. A mensalidade de '+billingMoney(s.amount)+' volta na renovação em '+billingDate(s.renewal)+' (horário de Brasília).';
+    this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:'resume',id:s.id,offer:s.resumeOffer,confirmed:true});
+    this.content.querySelector('[data-back]').onclick=()=>this.run();
+  }
   async show({subscription:s,config,basePrice,extraPrice,stripeCheckout,capacity}){
     this.checkout?.destroy();this.checkout=null;
     this.content.replaceChildren();
@@ -86,6 +94,7 @@ class AtendaSubscription extends HTMLElement {
         state.textContent='Cancelamento agendado';
         amount.textContent='Próxima mensalidade: R$ 0,00';
         seats.textContent='Seus agentes continuam disponíveis até '+billingDate(s.cancelAt)+' (horário de Brasília).';
+        if(s.resumeOffer&&s.cancelAt>Date.now()/1000)summary.append(button('Desfazer cancelamento',()=>this.confirmResume(s)));
       }else if(s.status==='canceled'&&s.endedAt){
         state.textContent='Assinatura encerrada';amount.textContent='Sem próxima mensalidade';
         seats.textContent='Acesso dos agentes encerrado em '+billingDate(s.endedAt)+' (horário de Brasília).';

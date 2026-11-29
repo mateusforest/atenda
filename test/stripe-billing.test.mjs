@@ -5,7 +5,7 @@ import Stripe from 'stripe';
 import webhook from '../api/stripe-webhook.mjs';
 import {billingConfig,prepare,stripePublishableKey} from '../lib/subscriptions.mjs';
 import {settleTerms} from '../lib/seat-term.mjs';
-import {cancelStripeContract,checkoutParams,openStripeCheckout,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
+import {cancelStripeContract,resumeStripeContract,checkoutParams,openStripeCheckout,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
 
 const email='qa@example.invalid';
 function contract(){
@@ -72,6 +72,33 @@ test('o fim do ciclo pausa a equipe vinculada e uma falha no canal pode ser repe
   await syncStripeContract(api,s,session,undefined,options);
   await syncStripeContract(api,s,session,undefined,options);
   assert.equal(attempts,2);assert.equal(s.status,'canceled');assert(state.team.every(a=>!a.licensed&&a.paused));
+});
+test('desfazer respeita a confirmação, o contrato e o prazo mesmo após novo cancelamento no mesmo ciclo',async()=>{
+  const s=contract(),end=Math.floor(Date.now()/1000)+86400;
+  s.checkoutId='cs';s.providerId='sub';
+  const session={client_reference_id:s.id,metadata:{app:'atenda'},status:'complete',subscription:'sub'};
+  const item={current_period_end:end,quantity:1,price:{currency:'brl',unit_amount:49000,recurring:{interval:'month',interval_count:1}}};
+  const sub={id:'sub',livemode:false,metadata:{app:'atenda',contract:s.id},status:'active',items:{data:[item]},latest_invoice:{status:'paid'}};
+  const writes=[];
+  const api={checkout:{sessions:{retrieve:async()=>session}},subscriptions:{retrieve:async()=>sub,update:async(id,params,opts)=>{
+    assert.equal(params.proration_behavior,'none');writes.push(opts.idempotencyKey);
+    sub.cancel_at_period_end=params.cancel_at_period_end;Object.assign(sub.metadata,params.metadata);return sub;
+  }}};
+  await cancelStripeContract(api,s);
+  const first=s.resumeOffer;
+  await assert.rejects(resumeStripeContract(api,{...s,id:'another'},first),{status:409});
+  await resumeStripeContract(api,s,first);await resumeStripeContract(api,s,first);
+  assert.equal(writes.length,2);assert.equal(s.cancelAt,null);
+  await cancelStripeContract(api,s);
+  const second=s.resumeOffer;assert.notEqual(second,first);
+  await assert.rejects(resumeStripeContract(api,s,first),{status:409});
+  await resumeStripeContract(api,s,second);assert.equal(new Set(writes).size,4);
+  item.current_period_end-=172800;
+  await cancelStripeContract(api,s);
+  await assert.rejects(resumeStripeContract(api,s,s.resumeOffer),{status:409});
+  sub.status='canceled';
+  await assert.rejects(resumeStripeContract(api,s,s.resumeOffer),{status:409});
+  assert.equal(writes.length,5);
 });
 test('apenas o identificador público do ambiente pode chegar ao checkout',()=>{
   for(const separator of [' ','\n','\r\n']){

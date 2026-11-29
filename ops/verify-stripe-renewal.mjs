@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import Stripe from 'stripe';
-import {cancelStripeContract,syncStripeContract} from '../lib/stripe-billing.mjs';
+import {cancelStripeContract,resumeStripeContract,syncStripeContract} from '../lib/stripe-billing.mjs';
 import {reduceSeat} from '../lib/stripe-seats.mjs';
 import {settleTerms} from '../lib/seat-term.mjs';
 
 async function verify(){
-  const cancelAll=process.argv.includes('--cancel');
+  const resume=process.argv.includes('--resume');
+  const cancelAll=resume||process.argv.includes('--cancel');
   const keepSeat=process.argv.includes('--undo');
   const key=process.env.STRIPE_SECRET_KEY;
   if(!/^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(key||'')||process.env.BILLING_ENV==='production')throw Error('Requer chave de teste.');
@@ -45,6 +46,35 @@ async function verify(){
       await cancelStripeContract(clockApi,contract,sync);
       assert.equal(contract.cancelAt,end);assert.equal(contract.status,'authorized');
       assert.equal((await invoices()).data.length,1);
+      if(resume){
+        now=await advance(start+86400);
+        const offer=contract.resumeOffer;
+        await resumeStripeContract(clockApi,contract,offer,sync);
+        await resumeStripeContract(clockApi,contract,offer,sync);
+        const renewedSub=await api.subscriptions.retrieve(subscription.id);
+        assert.equal(renewedSub.cancel_at_period_end,false);
+        assert.equal(renewedSub.items.data[0].current_period_end,end);
+        assert.equal(contract.cancelAt,null);assert.equal(state.subscriptionEnd,undefined);
+        assert.equal((await invoices()).data.length,1);
+        const preview=await api.invoices.createPreview({subscription:subscription.id});
+        assert.equal(preview.amount_due,68000);assert.equal(preview.currency,'brl');
+        now=await advance(end-1);
+        assert.equal((await invoices()).data.length,1);
+        await syncStripeContract(clockApi,contract,session,undefined,sync);
+        assert(state.team.every(a=>a.licensed&&!a.paused));
+        now=await advance(end+86400);
+        await syncStripeContract(clockApi,contract,session,undefined,sync);
+        const bills=(await invoices()).data;
+        assert.equal(bills.length,2);
+        const renewal=bills.find(i=>i.id!==subscription.latest_invoice.id);
+        assert.equal(renewal.billing_reason,'subscription_cycle');assert(renewal.created>=end);
+        assert.equal(renewal.status,'paid');assert.equal(renewal.currency,'brl');assert.equal(renewal.amount_paid,68000);
+        assert.equal(contract.status,'authorized');assert.equal(contract.seats,2);
+        assert.equal(contract.invoices.find(i=>i.id===renewal.id)?.status,'CAPTURED');
+        assert.equal(pauses,0);assert.equal(state.team.length,2);assert(state.team.every(a=>a.licensed&&!a.paused));
+        console.log('ATENDA_RESUME_OK',JSON.stringify({livemode:renewedSub.livemode,immediateInvoices:0,activeAgents:state.team.length,pauses,nextInvoice:renewal.amount_paid,status:renewal.status,reason:renewal.billing_reason}));
+        return;
+      }
       now=await advance(end-1);
       await syncStripeContract(clockApi,contract,session,undefined,sync);
       assert.equal(contract.status,'authorized');assert(state.team.every(a=>a.licensed));assert.equal(pauses,0);

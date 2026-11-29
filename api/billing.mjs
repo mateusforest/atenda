@@ -1,5 +1,5 @@
 import {read,write} from '../lib/billing-store.mjs';
-import {openStripeCheckout,syncStripeContract,cancelStripeContract,stripeClient} from '../lib/stripe-billing.mjs';
+import {openStripeCheckout,syncStripeContract,cancelStripeContract,resumeStripeContract,stripeClient} from '../lib/stripe-billing.mjs';
 import {reduceSeat,seatAvailability} from '../lib/stripe-seats.mjs';
 import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -41,7 +41,7 @@ async function notice(root,req){
 async function publicInfo(s){
   if(!s)return null;
   const {id,amount,seats,method,status,first,invoices,code}=s;
-  return {id,amount,seats,method,status,first,renewal:s.renewal,cancelAt:s.cancelAt,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
+  return {id,amount,seats,method,status,first,renewal:s.renewal,cancelAt:s.cancelAt,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
     qr:code?await QRCode.toDataURL(code,{margin:3,width:280}):undefined,cardForm:method==='card'&&status==='pending'?s.cardForm:undefined};
 }
 function cronAuthorized(req){
@@ -118,9 +118,10 @@ export default async function billing(req,res){
       }else if(order.op==='refresh'&&s.method==='pix'){
         if(!cfg.pix)throw problem(503,'Pix indisponível.');
         await reconcilePix(sicredi(),s);await save();
-      }else if(order.op==='cancel'){
-        if(order.confirmed!==true)throw problem(400,'Confirme o cancelamento.');
-        if(s.method==='stripe'){s.ownerEmail=user.email;await cancelStripeContract(stripeClient(),s)}
+      }else if(order.op==='cancel'||order.op==='resume'){
+        if(order.confirmed!==true)throw problem(400,'Confirme a alteração da assinatura.');
+        if(order.op==='resume'){await resumeStripeContract(stripeClient(),s,order.offer)}
+        else if(s.method==='stripe'){s.ownerEmail=user.email;await cancelStripeContract(stripeClient(),s)}
         else if(s.method==='card'){await cancelCard(s)}
         else{
           if(!cfg.pix||!s.providerId)throw problem(409,'Aguarde a identificação da autorização no Sicredi.');
