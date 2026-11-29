@@ -1,5 +1,6 @@
 import {fault,uuid} from '../lib/wa-transport.mjs';
 import {captureAgent} from './capture.mjs';
+import {appointments} from './appointments.mjs';
 import {financialNotices} from './finance-notices.mjs';
 import {receiver} from './receiver.mjs';
 import {automaticAgent} from './automatic.mjs';
@@ -10,10 +11,10 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official})
   db.exec('CREATE TABLE IF NOT EXISTS company_channels (owner_id TEXT PRIMARY KEY, session TEXT UNIQUE NOT NULL, email TEXT NOT NULL)');
   db.exec('CREATE TABLE IF NOT EXISTS agent_channels (owner_id TEXT NOT NULL, agent TEXT NOT NULL, session TEXT UNIQUE NOT NULL, email TEXT NOT NULL, PRIMARY KEY(owner_id,agent))');
   const channels=new Map();
-  function open(sessionId,email,ownerId){
+  function open(sessionId,email,ownerId,agent=''){
     const session=encodeURIComponent(sessionId);
     const voice=voiceService(db,sessionId);
-    const automatic=automaticAgent({db,gateway,sessionId,ownerId,execute:cmd=>execute(cmd)});
+    const automatic=automaticAgent({db,gateway,sessionId,ownerId,bookingProcessed:(owner,id)=>agenda.processed(owner,id),reception:args=>agenda.reception({...args,session:sessionId,channel:agent}),execute:cmd=>execute(cmd)});
     const capture=captureAgent({db,sessionId,gateway,automatic});
     const execute=receiver({capture,db,gateway,session,sessionId,ownerEmail:email,ownerId,automatic,voice,
       official:sessionId===legacySession?official:undefined,crmIssue:()=>crm.issue()});
@@ -26,18 +27,23 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official})
   for(const row of db.prepare('SELECT * FROM company_channels').all())
     open(row.session,row.email,row.owner_id);
   for(const row of db.prepare('SELECT * FROM agent_channels').all())
-    open(row.session,row.email,row.owner_id);
-  const finance=financialNotices({db,gateway,async resolve(owner,channel){
+    open(row.session,row.email,row.owner_id,row.agent);
+  async function resolve(owner,channel){
     const status=await execute({op:'status',owner,channel});
     if(status.state!=='connected')return null;
     if(channel)return db.prepare('SELECT session FROM agent_channels WHERE owner_id=? AND agent=?').get(owner.id,channel)?.session;
     if(owner.email.toLowerCase()===legacyEmail.toLowerCase())return legacySession;
     return db.prepare('SELECT session FROM company_channels WHERE owner_id=?').get(owner.id)?.session;
-  }});
+  }
+  const finance=financialNotices({db,gateway,resolve});
+  const agenda=appointments({db,gateway,resolve});
   async function execute(cmd){
     if(cmd.op==='health')return legacy.execute(cmd);
     const owner=cmd.owner;
     if(!uuid.test(owner?.id)||typeof owner.email!=='string'||!owner.email)throw fault(403,'Empresa inválida.');
+    if(cmd.op==='agenda-list')return agenda.list(owner);
+    if(cmd.op==='agenda-configure')return agenda.configure(owner,cmd.settings);
+    if(cmd.op==='agenda-change')return agenda.mutate(owner,cmd.change,cmd.jid);
     if(cmd.op==='finance-settings')return finance.settings(owner);
     if(cmd.op==='finance-configure')return finance.configure(owner,cmd.settings);
     if(cmd.op==='finance-event')return finance.receive(owner,cmd.event,cmd.source);
@@ -55,7 +61,7 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official})
         if(cmd.op==='automatic'&&cmd.mode==='status')return {enabled:false,agent:null,revision:'',host:'Servidor'};
         if(cmd.op!=='connect')throw fault(409,'Conecte o número deste Dot.');
         db.prepare('INSERT INTO agent_channels VALUES(?,?,?,?)').run(owner.id,cmd.channel,session,owner.email);
-        channel=open(session,owner.email,owner.id);
+        channel=open(session,owner.email,owner.id,cmd.channel);
       }
       return channel.execute(cmd);
     }
@@ -75,6 +81,6 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official})
     }
     return channel.execute(cmd);
   }
-  return {execute,financeTick:finance.tick,tick(){for(const c of channels.values()){void c.automatic.tick();void c.capture.tick()}},
+  return {execute,agendaTick:agenda.tick,financeTick:finance.tick,tick(){for(const c of channels.values()){void c.automatic.tick();void c.capture.tick()}},
     sync(){for(const c of channels.values())void c.crm.sync()}};
 }
