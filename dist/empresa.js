@@ -3,7 +3,7 @@ const Empresa = (() => {
   const singular={leads:'lead',clients:'cliente',services:'atendimento',documents:'documento',tasks:'tarefa',payments:'pagamento'};
   const stages={leads:['Novo','Em contato','Qualificado','Perdido'],clients:['Ativo','Inativo'],services:['Com agente','Com equipe','Concluído'],documents:['Vigente','Em revisão','Arquivado'],tasks:['A fazer','Em andamento','Concluída'],payments:['Pendente','Pago','Cancelado']};
   const empty=()=>({profile:{},sections:[],records:[],connections:[]});
-  let state=empty(),rev='',email='',section='leads',settingsTab='Empresa',searchText='',loading=false,fault='';
+  let state=empty(),rev='',email='',section='leads',settingsTab='Empresa',searchText='',pendingRead=null,fault='';
   const allSections=()=>({...baseSections,...Object.fromEntries(state.sections.map(s=>[s.id,s.name]))});
   const isPrivatePage=()=>['panel','settings','integrations'].includes(page);
   const btn=(label,op,id='',primary=false)=>'<button type="button" class="btn '+(primary?'':'light')+'" data-wop="'+esc(op)+'" data-wid="'+esc(id)+'">'+esc(label)+'</button>';
@@ -18,13 +18,35 @@ const Empresa = (() => {
     return Promise.resolve().then(work).catch(e=>{if(status)status.textContent=e.message||'Não foi possível concluir.'}).finally(()=>{delete form.dataset.busy})}
   const auth=AtendaAuth.request,access=AtendaAuth.access,takeSession=AtendaAuth.save;
   async function api(action,value){
+    const before=rev;
     const token=await access();
-    const r=await fetch('/api/workspace',{method:action?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:action?JSON.stringify({action,value,rev}):undefined,cache:'no-store'});
-    const v=await r.json().catch(()=>({}));if(!AtendaAuth.session||AtendaAuth.session.access_token!==token)throw Error('A sessão mudou. Abra novamente a área da empresa.');if(!r.ok){if(r.status===401){AtendaAuth.clear();location.replace('/login')}throw Error(v.error||'Não foi possível acessar o painel.')}
-    if(v.state){state=v.state;rev=v.rev;email=v.email;fault=''}return v;
+    const r=await fetch('/api/workspace',{method:action?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:action?JSON.stringify({action,value,rev}):undefined,cache:'no-store',signal:action?undefined:AbortSignal.timeout(20000)});
+    const v=await r.json().catch(error=>{
+      if(!r.ok)return {};
+      if(error.name==='TimeoutError')throw error;
+      throw Error('O servidor não confirmou a operação. Atualize o painel.');
+    });
+    if(!AtendaAuth.session||AtendaAuth.session.access_token!==token)throw Error('A sessão mudou. Abra novamente a área da empresa.');if(!r.ok){if(r.status===401){AtendaAuth.clear();location.replace('/login')}throw Error(v.error||'Não foi possível acessar o painel.')}
+    if(v.state&&(action||rev===before)){state=v.state;rev=v.rev;email=v.email;fault=''}return v;
   }
-  async function reload(){if(!AtendaAuth.session){location.replace('/login');return}loading=true;fault='';try{await api()}catch(e){fault=e.message}finally{loading=false;render()}}
-  function guest(){return '<section class="card ws-gate"><h2>'+ (loading?'Abrindo sua empresa…':fault?'Acesso ao painel':'Sua área privada')+'</h2><p>'+esc(loading?'Carregando os dados da conta.':fault||'Entre com o e-mail da empresa para acessar seus cadastros, arquivos e integrações.')+'</p>'+(loading?'':AtendaAuth.session?btn('Tentar novamente','reload')+' '+btn('Sair','logout'):btn('Entrar','login','',true)+' '+btn('Criar conta','signup'))+'</section>'}
+  function reload(){
+    if(!AtendaAuth.session){location.replace('/login');return Promise.resolve()}
+    if(pendingRead)return pendingRead;
+    const wasLogged=!!email,previousRev=rev;
+    fault='';
+    pendingRead=api().catch(error=>{
+      fault=error.name==='TimeoutError'?'A consulta ao painel demorou. Tente novamente.':error.message;
+    }).finally(()=>{
+      pendingRead=null;
+      if(isPrivatePage()&&(!wasLogged||(page==='panel'&&previousRev!==rev))){
+        render();
+      }else if(email){
+        document.querySelector('.bar > strong').textContent=state.profile.company||data.workspace;
+      }
+    });
+    return pendingRead;
+  }
+  function guest(){return '<section class="card ws-gate"><h2>'+ (pendingRead?'Abrindo sua empresa…':fault?'Acesso ao painel':'Sua área privada')+'</h2><p>'+esc(pendingRead?'Carregando os dados da conta.':fault||'Entre com o e-mail da empresa para acessar seus cadastros, arquivos e integrações.')+'</p>'+(pendingRead?'':AtendaAuth.session?btn('Tentar novamente','reload')+' '+btn('Sair','logout'):btn('Entrar','login','',true)+' '+btn('Criar conta','signup'))+'</section>'}
   function accountForm(signup){location.assign(signup?'/cadastro':'/login')}
   function passwordForm(){modal('Alterar senha','<form class="stack" id="ws-password">'+fld('Senha atual','old','','password','required autocomplete="current-password"')+fld('Nova senha','next','','password','required minlength="8" autocomplete="new-password"')+fld('Confirmar nova senha','confirm','','password','required minlength="8" autocomplete="new-password"')+submit('Alterar senha')+'</form>');
     const f=document.getElementById('ws-password');f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{const v=Object.fromEntries(new FormData(f));if(v.next!==v.confirm)throw Error('As novas senhas precisam coincidir.');
