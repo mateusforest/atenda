@@ -30,3 +30,15 @@ fieldset#space-choice{margin:0 0 1rem;padding:1rem;border:1px solid #d9cedc;bord
 @media(max-width:760px){.portrait{min-height:88px}.photo{width:66px}.entry{padding:32px 7vw}.content h1{font-size:clamp(35px,9vw,42px)}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important}}
 .method-link{display:flex;margin:5px auto 0}
+.portrait-signature {
+  align-self: flex-start;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #fff;
+}
+.portrait-signature img, .entry-signature img { display: block; }
+.access-footer .entry-signature { display: none; }
+@media (max-width: 760px) {
+  .portrait-signature { display: none; }
+  .access-footer .entry-signature { display: block; flex-basis: 100%; margin-top: 6px; }
+}

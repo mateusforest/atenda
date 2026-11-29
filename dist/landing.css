@@ -1667,6 +1667,17 @@ body:has(#home:not([hidden])) .dock {
   border-radius: 30px;
   padding: 7px 16px;
 }
+.landing-signature {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.landing-signature img {
+  box-sizing: content-box;
+  padding-left: 12px;
+  border-left: 1px solid #bcadbd;
+}
 .landingFoot nav {
   display: flex;
   gap: 20px;

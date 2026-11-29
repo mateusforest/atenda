@@ -6,7 +6,13 @@
   <link rel="stylesheet" href="/checkout.css">
 <link rel="icon" type="image/png" sizes="32x32" href="/dot-favicon-32.png"><link rel="stylesheet" href="/plans.css"><link rel="stylesheet" href="/select-menu.css"><script defer src="/select-menu.js"></script><link rel="stylesheet" href="/workspace-ui.css"></head>
 <body class="billing-space">
-  <header><a class="brand" href="/" aria-label="Atenda, página inicial"><b>a</b>atenda</a><a href="/portal">Meu portal</a></header>
+  <header>
+    <div class="checkout-brands">
+      <a class="brand" href="/" aria-label="Atenda, página inicial"><b>a</b>atenda</a>
+      <img src="/assets/grupo-mf.png" width="960" height="192" alt="Grupo MF">
+    </div>
+    <a href="/portal">Meu portal</a>
+  </header>
   <main><h1>Assinatura da Atenda</h1><atenda-plans></atenda-plans><atenda-subscription></atenda-subscription>
   <noscript>Ative o JavaScript para consultar as formas de pagamento.</noscript></main>
   <script src="/conta.js"></script><script src="/billing.js"></script>
