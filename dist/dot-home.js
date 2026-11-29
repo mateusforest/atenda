@@ -1,5 +1,4 @@
 (() => {
-  const modes={customer:'Atendimento',personal:'Uso pessoal',internal:'Uso interno'};
   const work={
     expense:{name:'Financeiro pessoal',action:'Anotar despesa',field:'Descrição',example:'Mercado',model:'financeiro'},
     event:{name:'Agenda pessoal',action:'Marcar compromisso',field:'Compromisso',example:'Consulta',model:'agendamento',scheduled:true},
@@ -13,38 +12,39 @@
   class DotHome extends HTMLElement{
     connectedCallback(){
       this.base='atenda.home.'+encodeURIComponent(AtendaAuth.user.id)+'/';
-      this.mode='customer';
-      try{const saved=sessionStorage.getItem(this.base+'mode');if(Object.hasOwn(modes,saved))this.mode=saved}catch{}
+      this.mode=PortalSpaces.mode;
       this.onclick=e=>{
-        const button=e.target.closest('button');
-        if(!button)return;
-        if(button.dataset.mode){
-          if(this.mode===button.dataset.mode)return;
-          this.mode=button.dataset.mode;
-          try{sessionStorage.setItem(this.base+'mode',this.mode)}catch{}
-          this.draw();this.querySelector('[aria-pressed="true"]').focus();
-        }else if(button.dataset.kind)this.addEntry(button.dataset.kind);
+        const button=e.target.closest('button');if(!button)return;
+        if(button.dataset.kind)this.addEntry(button.dataset.kind);
         else if(button.dataset.complete)this.complete(button.dataset.complete);
+        else if(button.hasAttribute('data-members'))PortalSpaces.members();
+        else if(button.hasAttribute('data-reload'))this.load();
       };
-      this.draw();
+      if(this.mode==='customer')this.draw();else this.load();
     }
-    get prefix(){return this.base+this.mode+'/'}
-    entries(){
-      const entries=[];
-      for(const key of Object.keys(localStorage)){
-        if(!key.startsWith(this.prefix))continue;
-        try{
-          const row=JSON.parse(localStorage.getItem(key));
-          if(row.id===key.slice(this.prefix.length)&&categories[this.mode].includes(row.kind)&&typeof row.title==='string')entries.push(row);
-        }catch{}
-      }
-      return entries.sort((a,b)=>Number(a.done)-Number(b.done)||b.created-a.created);
+    async load(){
+      this.innerHTML='<p role="status">Carregando registros…</p>';
+      try{
+        this.doc=await this.request();
+        if(!PortalSpaces.shared){
+          const prefix=this.base+this.mode+'/';
+          const local=Object.keys(localStorage).filter(k=>k.startsWith(prefix));
+          for(let i=0;i<local.length;i+=100){
+            const batch=local.slice(i,i+100).map(k=>({k,row:JSON.parse(localStorage.getItem(k))}));
+            if(batch.some(({k,row})=>row?.id!==k.slice(prefix.length)))throw Error('Confira os registros antigos deste navegador antes da importação.');
+            this.doc=await this.request({op:'append',rows:batch.map(x=>x.row),rev:this.doc.rev});
+            for(const {k,row} of batch)if(this.doc.state.records.some(r=>r.id===row.id))localStorage.removeItem(k);
+          }
+        }
+        if(this.isConnected)this.draw();
+      }catch(e){this.innerHTML='<p role="alert">'+esc(e.message)+'</p><button class="btn light" data-reload>Tentar novamente</button>'}
     }
+    request(body){return PortalSpaces.request('spaces',this.mode,body,PortalSpaces.owner)}
+    entries(){return this.doc.state.records.slice().sort((a,b)=>Number(a.done)-Number(b.done)||b.created-a.created)}
     draw(){
-      this.innerHTML='<header class="dh-title"><h1>Visão geral</h1><button type="button" class="btn light" data-open-dot aria-controls="dot-body">Conversar com o Dot</button></header>'+
-        '<div class="dh-tabs" role="group" aria-label="Uso dos Dots">'+Object.entries(modes).map(([key,label])=>
-          '<button type="button" data-mode="'+key+'" aria-pressed="'+(this.mode===key)+'">'+label+'</button>').join('')+'</div>'+
-        (this.mode==='customer'?customerHome():this.organizer());
+      this.innerHTML=this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
+        '<header class="dh-title"><h1>'+(this.mode==='personal'?'Meu espaço pessoal':'Rotinas internas')+'</h1>'+
+        (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+'</header>'+this.organizer();
     }
     organizer(){
       const personal=this.mode==='personal',rows=this.entries();
@@ -57,10 +57,10 @@
         return '<li><div><small>'+job.name+'</small><strong>'+esc(row.title)+'</strong></div>'+
           (detail?'<span>'+esc(detail)+'</span>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
       }).join('');
-      return '<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Meu escritório pessoal':'Escritório interno')+'</h2><p>'+
+      return '<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
         (personal?'Registre seus gastos e organize seus compromissos.':'Organize campanhas, pendências contábeis e reuniões da equipe.')+'</p></div></div>'+
         '<div class="dh-jobs">'+cards+'</div></section><section class="dh-agenda"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
-        '<p>Os registros ficam nesta conta, neste navegador.</p>'+(rows.length?'<ul>'+list+'</ul>':'<p class="dh-empty">'+
+        '<p>'+(personal?'Visível apenas para você.':'Visível para quem tem acesso às rotinas desta empresa.')+'</p>'+(rows.length?'<ul>'+list+'</ul>':'<p class="dh-empty">'+
         (personal?'Sua lista começa com uma despesa ou um compromisso.':'Escolha um Dot acima para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>';
     }
     addEntry(kind){
@@ -72,7 +72,7 @@
         '<div><button class="btn">Salvar</button></div><output role="status"></output></form>');
       const form=dc.querySelector('form');
       form.oninput=e=>e.target.setCustomValidity('');
-      form.onsubmit=e=>{
+      form.onsubmit=async e=>{
         e.preventDefault();
         const fields=form.elements,title=fields.title.value.trim();
         if(!title){fields.title.setCustomValidity('Informe uma descrição.');fields.title.reportValidity();return}
@@ -85,18 +85,16 @@
           }
           row.amount=value;
         }
-        if(fields.date)row.date=fields.date.value;
-        try{localStorage.setItem(this.prefix+row.id,JSON.stringify(row))}catch{form.querySelector('output').textContent='Não foi possível salvar neste navegador.';return}
+        if(fields.date)row.date=new Date(fields.date.value).toISOString();
+        const button=form.querySelector('button');button.disabled=true;
+        try{this.doc=await this.request({op:'append',rows:[row],rev:this.doc.rev})}
+        catch(error){form.querySelector('output').textContent=error.message;button.disabled=false;if(error.status===409)this.load();return}
         dialog.close();this.draw();this.querySelector('[data-kind="'+kind+'"]').focus();
       };
     }
-    complete(id){
-      const key=this.prefix+id;
-      try{
-        const row=JSON.parse(localStorage.getItem(key));
-        if(row){row.done=true;localStorage.setItem(key,JSON.stringify(row))}
-        this.draw();
-      }catch{this.querySelector('output').textContent='Não foi possível atualizar a atividade.'}
+    async complete(id){
+      try{this.doc=await this.request({op:'complete',id,rev:this.doc.rev});this.draw()}
+      catch(e){if(e.status===409)return this.load();this.querySelector('output').textContent=e.message}
     }
   }
   customElements.define('dot-home',DotHome);

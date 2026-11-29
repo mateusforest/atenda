@@ -3,11 +3,11 @@ import {privateJid,uuid,fault} from '../lib/wa-transport.mjs';
 import {workerToken} from '../lib/official-channel.mjs';
 import {promisesHandoff} from '../dist/agent-rules.mjs';
 
-export async function cloudDraft(profile,history){
+export async function cloudDraft(profile,history,owner){
   const r=await fetch('https://atenda-amber.vercel.app/api/admin?action=auto-reply',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(55000),
     headers:{Authorization:'Bearer '+workerToken('atenda-luna-autoreply-v1'),'Content-Type':'application/json'},
-    body:JSON.stringify({profile,history})
+    body:JSON.stringify({profile,history,owner})
   });
   const data=await r.json();
   if(!r.ok)throw fault(r.status,data.error||'Luna indisponível.');
@@ -20,11 +20,14 @@ export function incomingTime(time){
 export function automaticAgent({db,sessionId,ownerId,gateway,execute,draft=cloudDraft}){
   const session=encodeURIComponent(sessionId);
   db.exec('create table if not exists automatic_agent(session text primary key,owner text,agent text,profile text,since integer,revision text)');
+  db.exec('CREATE TABLE IF NOT EXISTS office_route(session TEXT,jid TEXT,revision TEXT,role TEXT,name TEXT,PRIMARY KEY(session,jid))');
+  const routeFor=(jid,revision)=>db.prepare('SELECT role,name FROM office_route WHERE session=? AND jid=? AND revision=?').get(sessionId,jid,revision||'');
   const current=()=>db.prepare('select * from automatic_agent where session=?').get(sessionId);
   let busy=false,page=1,issue='',retryAt=0;
   function status(){
     const row=current();
-    return {enabled:!!row?.agent,agent:row?.agent||null,name:row?.agent?JSON.parse(row.profile).name:'',revision:row?.revision||'',issue,host:process.platform==='win32'?'Windows':'Servidor'};
+    const office=row?.agent?JSON.parse(row.profile).office:null;
+    return {officeSupported:true,officeVersion:office?.version||null,officeDraft:office?.draft||null,enabled:!!row?.agent,agent:row?.agent||null,name:row?.agent?JSON.parse(row.profile).name:'',revision:row?.revision||'',issue,host:process.platform==='win32'?'Windows':'Servidor'};
   }
   function activeProfile(){const row=current();return row?.agent?JSON.parse(row.profile):null}
   function configure(cmd){
@@ -64,9 +67,10 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,draft=cloud
           if(previous){if(!previous.key_id)failure='Envio sem confirmação. Confira o histórico da conversa.';continue}
           const context=await execute({...args,op:'suggestContext',messageId:last.keyId});
           if(context.handoff)continue;
-          const answer=context.text?context:await draft({...profile,needsName:!!context.needsName},context.context);
+          const answer=context.text?context:await draft({...profile,...(profile.office?{previousRole:routeFor(chat.jid,row.revision)?.role}:{}),needsName:!!context.needsName},context.context,owner.id);
           const text=promisesHandoff(answer.text)?'Você quer que eu encaminhe seu atendimento para a equipe?':answer.text;
           await execute({...args,op:'send',requestId,text,expectedMessageId:last.keyId,autoRevision:row.revision});
+          if(profile.office&&answer.station)db.prepare('INSERT OR REPLACE INTO office_route VALUES(?,?,?,?,?)').run(sessionId,chat.jid,row.revision,answer.station.role,answer.station.name);
         }catch(e){
           if(e.status===409)continue;
           failure=e.status?e.message:'Não foi possível preparar a resposta automática.';
@@ -77,5 +81,5 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,draft=cloud
     }catch(e){issue=e.status?e.message:'O gateway está indisponível.';retryAt=Date.now()+30000}
     finally{busy=false}
   }
-  return {configure,status,tick,activeProfile};
+  return {configure,status,tick,activeProfile,responsible:jid=>routeFor(jid,current()?.revision)?.name};
 }

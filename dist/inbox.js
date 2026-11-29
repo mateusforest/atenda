@@ -66,7 +66,7 @@ function conversationRow(item, open) {
   const copy = document.createElement('span'), heading = document.createElement('strong'), preview = document.createElement('span');
   copy.className = 'wa-copy';
   heading.textContent = name;
-  if(item.withTeam)heading.append(' · Com equipe');
+  if(item.withTeam)heading.append(' · Com equipe');else if(item.responsible)heading.append(' · '+item.responsible);
   preview.textContent = item.preview === '[Mensagem de mídia]' ? 'Mensagem de mídia' : item.preview;
   copy.append(heading, preview);
   button.append(contactAvatar(item), copy);

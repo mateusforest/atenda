@@ -101,10 +101,18 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
   }
   function newConversation(){return {messages:[],draft:'',pending:null,destination:null,quoteItem:'',paymentMethod:null,handoff:null,issue:'',route:['atendimento']}}
   function resetRun(s){s.turn=-1;s.done=false;s.selected=0;s.note='';s.reception=newConversation()}
-  function save(s){
-    try{localStorage.setItem(s.key,JSON.stringify({receptionVersion:1,flow:s.flow,orders:s.orders}))}
-    catch{s.note='A alteração vale nesta sessão. O navegador não conseguiu salvar a mesa.'}
+  function save(s){s.dirty=true;s.note='Alterações na mesa. Salve o rascunho para acessá-lo em outro dispositivo.'}
+  async function loadDraft(s){
+    if(s.loaded)return;
+    if(!s.loading)s.loading=(window.initialDotOffice?Promise.resolve(window.initialDotOffice):PortalSpaces.request('office')).then(doc=>{
+      delete window.initialDotOffice;
+      OfficeIdentities.load(doc.draft?.identities);
+      if(doc.draft){s.orders=doc.draft.orders;s.flow=doc.draft.flow;resetRun(s)}
+      s.rev=doc.rev;s.loaded=true;
+    }).finally(()=>{s.loading=null});
+    return s.loading;
   }
+  function mainChannel(){return whatsappInboxRequest('',{method:'POST',body:JSON.stringify({op:'automatic',mode:'status'})},'')}
   function messageLines(messages){
     return messages.map(m=>{
       const customer=m.from==='Você'||m.from==='Cliente';
@@ -142,6 +150,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
   class DotOffice extends HTMLElement{
     connectedCallback(){
       this.state=workspace();
+      this.openOffice();
       this.onclick=e=>this.clickAction(e);
       this.oninput=e=>{
         if(e.target.name==='person-name'){e.target.setCustomValidity('');this.state.reception.nameDraft=e.target.value}
@@ -157,11 +166,44 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
         e.preventDefault();this.receive(e.target.elements['customer-message'].value);
       };
       this.onchange=e=>{
-        if(e.target.name!=='office-flow')return;
+        if(e.target.name!=='office-flow'||this.state.saving)return;
         const s=this.state;resetRun(s);s.flow=e.target.value;save(s);this.paint('office-flow');
       };
       this.paint();
       this.scheduleReception();
+    }
+    async openOffice(){
+      const s=this.state;
+      try{
+        await loadDraft(s);
+        if(this.isConnected)this.paint();
+        s.channel=await mainChannel();
+      }catch(e){s.note=e.message}
+      if(this.isConnected)this.paint();
+    }
+    async persistOffice(publish){
+      const s=this.state;
+      if(s.saving||!s.loaded)return;
+      const value={identities:OfficeIdentities.values,flow:s.flow,orders:{...s.orders,[s.flow]:this.steps}};
+      s.saving=true;this.paint();
+      try{
+        if(!publish){
+          const doc=await PortalSpaces.request('office',null,{op:'save',rev:s.rev,value});
+          s.rev=doc.rev;s.dirty=false;OfficeIdentities.edited=false;s.note='Rascunho salvo para a empresa.';
+        }else{
+          if(s.dirty||OfficeIdentities.edited||!s.rev||!s.channel)throw Error('Salve a mesa e confira a conexão antes de publicar.');
+          s.channel=await PortalSpaces.request('office',null,{op:'publish',rev:s.rev,channelRev:s.channel.revision});
+          s.note='Mesa publicada no WhatsApp principal.';
+        }
+      }catch(e){s.note=e.message;if(e.status===409)s.note+=' Recarregue o portal para consultar a versão atual.'}
+      finally{s.saving=false;if(this.isConnected)this.paint()}
+    }
+    confirmPublication(){
+      const steps=this.steps,entry=assignment(steps[0]||{});
+      if(!entry){this.state.note='Escolha um Dot ativo para a primeira estação.';this.paint();return}
+      const routes=steps.map((step,i)=>'<li>'+esc(roleOf(step.role)[0])+' · '+esc(assignment(step)?.name||(step.id?'Indisponível':'Recepção ('+entry.name+')'))+'</li>').join('');
+      modal('Publicar no WhatsApp principal','<p>'+esc(entry.name)+' recebe as mensagens. Os próximos pedidos seguem para o Dot do assunto.</p><ul>'+routes+'</ul><button class="btn" id="office-confirm">Publicar mesa</button>');
+      dc.querySelector('button').onclick=()=>{dialog.close();this.persistOffice(true)};
     }
     disconnectedCallback(){clearTimeout(this.receptionTimer)}
     get automatic(){return this.state.flow==='recepcao'}
@@ -174,9 +216,13 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
       const button=e.target.closest('button[data-act]');
       if(!button||!this.contains(button))return;
       const s=this.state,steps=this.steps;
+      if(s.saving)return;
       switch(button.dataset.act){
+        case 'save-draft':return this.persistOffice(false);
+        case 'publish':return this.confirmPublication();
         case 'edit':return this.edit();
         case 'identity':return this.editIdentity(steps[s.selected]);
+        case 'team':return go('agent');
         case 'archive':return this.showArchive();
         case 'client-view':
         case 'desk-view':{
@@ -446,9 +492,13 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
       const s=this.state,steps=this.steps;
       if(s.turn>=steps.length)resetRun(s);
       if(s.selected>=steps.length)s.selected=0;
+      if(!s.loaded){this.innerHTML='<p role="status">'+esc(s.note||'Carregando a mesa da empresa…')+'</p>';return}
+      const live=s.channel?.officeVersion;
+      const labelState=s.dirty||OfficeIdentities.edited?'Alterações por salvar':live&&s.channel.officeDraft===s.rev?'Publicado no WhatsApp':s.rev?'Rascunho salvo':'Rascunho';
       this.classList.toggle('of-automatic',this.automatic);
       this.innerHTML='<header class="of-title"><div><h1>Escritório dos <em>Dots</em></h1><p>'+(this.automatic?'Escreva como cliente e acompanhe a conversa até o Dot responsável.':'Monte o caminho que cada conversa percorre na sua equipe.')+'</p></div>'+
-        '<div class="of-title-actions"><button class="btn light" data-act="archive">Atendimentos encerrados</button><button class="btn light" data-act="edit">'+glyph('edit')+(this.automatic?' Escolher responsáveis':' Editar fluxo')+'</button></div></header>'+
+        '<div class="of-title-actions"><button class="btn light" data-act="team">Gerenciar Dots</button><button class="btn light" data-act="archive">Simulações encerradas</button><button class="btn light" data-act="edit">'+glyph('edit')+(this.automatic?' Escolher responsáveis':' Editar fluxo')+'</button></div></header>'+
+        '<section class="office-publish"><div><strong>'+esc(labelState)+'</strong><small>'+(live?'Há uma mesa ativa no número principal.':'Número principal da empresa')+'</small></div><button class="btn light" data-act="save-draft" '+(s.saving?'disabled':'')+'>Salvar rascunho</button><button class="btn" data-act="publish" '+(s.saving||!s.channel||s.dirty||OfficeIdentities.edited||!s.rev?'disabled':'')+'>Publicar no WhatsApp</button></section>'+
         '<div class="of-layout"><section class="of-floor" aria-label="Mesa de organização">'+
         '<div class="of-toolbar"><label><span>Fluxo de atendimento</span><select name="office-flow">'+Object.entries(flows).map(([key,f])=>'<option value="'+key+'" '+(key===s.flow?'selected':'')+'>'+esc(f.name)+'</option>').join('')+'</select></label>'+
         '<span class="of-channel">'+glyph('chat')+' WhatsApp</span></div>'+
@@ -467,7 +517,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
     showArchive(){
       const records=archivedCases(this.state);
       const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'medium'});
-      modal('Atendimentos encerrados','<div class="of-archive-list">'+(records.length?records.map((record,i)=>
+      modal('Simulações encerradas','<div class="of-archive-list">'+(records.length?records.map((record,i)=>
         '<button type="button" data-record="'+i+'"><b>'+esc(record.order)+'</b><span>'+esc(format.format(record.closedAt))+' · '+esc(record.agency)+'</span></button>'
       ).join(''):'<p>Os próximos atendimentos encerrados nesta mesa aparecerão aqui.</p>')+'</div>');
       const list=dc.querySelector('.of-archive-list');
@@ -493,7 +543,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
       form.onsubmit=e=>{
         e.preventDefault();
         try{saveIdentity()}catch{form.querySelector('output').textContent='O navegador não conseguiu salvar a apresentação.';return}
-        dialog.close();this.state.note='Apresentação salva nesta mesa.';this.paint('identity');
+        dialog.close();save(this.state);this.paint('identity');
       };
     }
     editReception(){
@@ -510,7 +560,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
       form.onsubmit=e=>{
         e.preventDefault();const s=this.state;
         s.orders.recepcao=steps.map(step=>({role:step.role,id:form.elements[step.role].value}));
-        resetRun(s);s.note='Responsáveis salvos neste navegador.';save(s);
+        resetRun(s);s.note='Responsáveis ajustados.';save(s);
         dialog.close();document.querySelector('dot-office')?.paint('edit');
       };
     }
@@ -578,13 +628,15 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
         e.preventDefault();if(!draft.length)return;
         if(JSON.stringify(draft)===JSON.stringify(defaultSteps(flowKey)))delete s.orders[flowKey];
         else s.orders[flowKey]=draft;
-        resetRun(s);s.note='Fluxo salvo neste navegador.';save(s);dialog.close();document.querySelector('dot-office')?.paint('edit');
+        resetRun(s);s.note='Fluxo ajustado.';save(s);dialog.close();document.querySelector('dot-office')?.paint('edit');
       };
     }
   }
   class OfficeGlimpse extends HTMLElement{
     connectedCallback(){
-      const s=workspace(),steps=s.orders[s.flow]||defaultSteps(s.flow);
+      const s=workspace();
+      if(!s.loaded){loadDraft(s).then(()=>{if(this.isConnected)this.connectedCallback()}).catch(e=>{this.textContent=e.message});return}
+      const steps=s.orders[s.flow]||defaultSteps(s.flow);
       this.innerHTML=steps.slice(0,3).map(step=>{
         const dot=assignment(step),profile=officeIdentity(dot,step.role);
         const name=profile.name||dot?.name||profile.label;

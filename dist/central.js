@@ -248,6 +248,7 @@ function setMenu(open) {
 }
 menuButton.onclick = () => setMenu(menuButton.getAttribute('aria-expanded') !== 'true');
 function go(p) {
+  if(PortalSpaces.mode!=='customer')p='home';
   if (p === 'billing') {
     Empresa.selectSubscription();
     p = 'settings';
@@ -271,11 +272,11 @@ Object.assign(paths, {
 });
 function nav() {
   if (data.threads.some(thread => thread.trip)) labels.quotes = 'Cotações';
-  const current = page === 'setup' ? 'agent' : page;
-  document.querySelector('#nav').innerHTML = Object.entries(labels).map(([key, label]) => {
+  const current = ['setup','agent'].includes(page)?'office':page;
+  document.querySelector('#nav').innerHTML = Object.entries(labels).filter(([key])=>key!=='agent').map(([key, label]) => {
     const indicator = key === 'channel' ? '<wa-session-indicator compact></wa-session-indicator>' : '';
     return `<button type="button" class="sidebtn ${current === key ? 'on' : ''}" ${current === key ? 'aria-current="page"' : ''} onclick="go('${key}')">${icon(key)}<span>${label}</span>${indicator}</button>`;
-  }).join('');
+  }).join('')+(PortalSpaces.areas.internal?'<button class="sidebtn" onclick="PortalSpaces.switchTo(&quot;internal&quot;)">'+icon('panel')+' Rotinas internas</button>':'');
 }
 function title(h,p){return '<h1>'+h+'</h1><p class="sub">'+p+'</p>'}
 function badge(s){return '<span class="tag '+(['wait','bot','',''][s])+'">'+states[s]+'</span>'}
@@ -350,7 +351,15 @@ function channel(){
    '<section class="card stack pane"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack pane"></wa-account-profile><wa-automatic-replies class="card stack pane"></wa-automatic-replies>';
 }
 document.addEventListener('atenda-reply-setup',replySetup);
-function render(){document.querySelector(".bar strong").textContent=Empresa.company||data.workspace;document.querySelector(".bar .badge").textContent=Empresa.privatePage?(Empresa.logged?"Área privada":"Acesso por conta"):(["home","chat","channel","agent"].includes(page)?"Atendimento":"Demonstração");nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
+function render(){
+ PortalSpaces.header();
+ if(PortalSpaces.mode!=='customer'){
+   page='home';document.querySelector('#nav').innerHTML=PortalSpaces.mode==='internal'&&!PortalSpaces.shared&&PortalSpaces.areas.customer?
+     '<button class="sidebtn" onclick="PortalSpaces.switchTo(&quot;customer&quot;)">'+icon('home')+' Atendimento a clientes</button>':'';
+   document.querySelector('.bar > strong').textContent=PortalSpaces.mode==='personal'?'Pessoal':'Rotinas internas';
+   document.querySelector('#app').innerHTML=home();return;
+ }
+ document.querySelector(".bar strong").textContent=Empresa.company||data.workspace;document.querySelector(".bar .badge").textContent=Empresa.privatePage?(Empresa.logged?"Área privada":"Acesso por conta"):(["home","chat","channel","agent"].includes(page)?"Atendimento":"Demonstração");nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
 function modal(title,html){dt.textContent=title;dc.innerHTML=html;if(!dialog.open)dialog.showModal();const b=dc.querySelector('.bubbles');if(b)b.scrollTop=b.scrollHeight}
 function bubbles(t){return '<div class="bubbles">'+t.messages.map(([out,msg])=>'<div class="bubble '+(out?'out':'')+'">'+esc(msg)+'</div>').join('')+'</div>'}
 function openThread(id){current=id;const t=data.threads.find(x=>x.id===id);modal(t.name,badge(t.status)+(t.agentName?' <span class="badge">'+esc(t.agentName)+'</span>':'')+(t.trip?'<button class="link" onclick="editQuote('+id+')">Ficha da viagem</button>':'')+bubbles(t)+(t.status===2?'<form class="compose" id="compose"><input name="text" maxlength="2000" required aria-label="Sua resposta" placeholder="Escreva uma resposta…"><button class="btn">Enviar</button></form><p style="margin-top:12px"><button class="link" onclick="statusTo(3)">Concluir atendimento</button></p>':'<button class="btn" onclick="statusTo(2)">'+(t.status===3?'Reabrir conversa':'Assumir atendimento')+'</button>'));const form=dc.querySelector('form');if(form)form.onsubmit=e=>{e.preventDefault();const v=form.elements.text.value.trim();if(v){t.messages.push([1,v]);save();render();openThread(id)}}}
@@ -367,6 +376,10 @@ window.addEventListener('hashchange',()=>{
 });
 const linkedChat=location.hash.match(/^#conversa=(\d{1,24})(?:%40|@)(lid|s\.whatsapp\.net)$/i);
 window.startCompanyPortal=async ()=>{
+ await PortalSpaces.init();
+ if(PortalSpaces.mode!=='customer'){render();return}
+ const initialOffice=await PortalSpaces.request('office').catch(()=>null);
+ if(initialOffice){OfficeIdentities.load(initialOffice.draft?.identities);window.initialDotOffice=initialOffice}
  const {connectTeam}=await import('/company-team.mjs');
  teamStore=await connectTeam(data.team,importSavedTeam);
  data.team=teamStore.team;data.teamOnServer=true;save();

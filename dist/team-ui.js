@@ -1,11 +1,20 @@
 let showArchivedDots=false;
-// The office simulates public identities locally, independently of the live WhatsApp profile.
+const OfficeIdentities={
+  values:{},edited:false,
+  load(saved){
+    if(this.edited)return;
+    if(saved){this.values=saved;return}
+    const prefix='atenda.office.identity.'+encodeURIComponent(AtendaAuth.user.id)+'/';
+    for(const key of Object.keys(localStorage)){
+      if(!key.startsWith(prefix))continue;
+      try{const v=JSON.parse(localStorage.getItem(key));if(v&&typeof v==='object')this.values[key.slice(prefix.length)]={name:String(v.name||'').slice(0,80),intro:String(v.intro||'').slice(0,500)}}catch{}
+    }
+  }
+};
 function officeIdentity(dot,role){
   const label=role==='atendimento'?'Recepção':models.find(m=>m.key===role)?.name||role;
   const subject=dot?'agent.'+dot.id:'model.'+role;
-  const key='atenda.office.identity.'+encodeURIComponent(AtendaAuth.user.id)+'/'+subject;
-  let saved;
-  try{saved=JSON.parse(localStorage.getItem(key))}catch{}
+  const key=subject,saved=OfficeIdentities.values[key];
   return {key,label,defaultName:dot?.name?.trim()||label,name:typeof saved?.name==='string'?saved.name:'',
     intro:typeof saved?.intro==='string'?saved.intro:''};
 }
@@ -15,9 +24,9 @@ function officeIntro(profile){
   return name!==profile.label?'Aqui é '+name+', Dot de '+profile.label+'.':'Aqui é o Dot de '+profile.label+'.';
 }
 function officeIdentityFields(profile){
-  return '<fieldset><legend>Apresentação na mesa local</legend><label class="field">Nome que o cliente vê<input name="officeName" maxlength="80" value="'+esc(profile.name)+'" placeholder="'+esc(profile.defaultName)+'"></label>'+
+  return '<fieldset><legend>Apresentação na mesa</legend><label class="field">Nome que o cliente vê<input name="officeName" maxlength="80" value="'+esc(profile.name)+'" placeholder="'+esc(profile.defaultName)+'"></label>'+
     '<label class="field">Frase ao assumir a conversa<textarea name="officeIntro" rows="3" maxlength="500" placeholder="Olá! Aqui é {nome}.">'+esc(profile.intro)+'</textarea></label>'+
-    '<small>Use {nome} para incluir o nome do Dot. Deixe a frase em branco para usar a apresentação padrão.</small>'+
+    '<small>Use {nome} para incluir o nome do Dot. Salve o rascunho no escritório e publique para usar a apresentação no WhatsApp.</small>'+
     '<section class="of-wa-preview" aria-label="Prévia da apresentação"><div class="of-wa-head"><span aria-hidden="true">a</span><div><b>Atenda</b><small>WhatsApp · prévia local</small></div></div>'+
     '<div class="of-wa-log"><p class="of-wa-bubble received" data-intro-preview></p></div></section></fieldset>';
 }
@@ -29,8 +38,7 @@ function bindOfficeIdentity(form,profile){
   return ()=>{
     const {name,intro}=read();
     if(profile.name===name&&profile.intro===intro)return;
-    if(name||intro)localStorage.setItem(profile.key,JSON.stringify({name,intro}));
-    else localStorage.removeItem(profile.key);
+    OfficeIdentities.values={...OfficeIdentities.values,[profile.key]:{name,intro}};OfficeIdentities.edited=true;
   };
 }
 function avatarHue(dot){

@@ -363,3 +363,7 @@ dialog:has(.dot-library) .cardhead,dialog:has(.dot-editor) .cardhead {margin-bot
  .team-heading .actions {margin-top:0}
  .number-bar .field {width:100%}
 }
+
+#portal-space{font:inherit;max-width:min(36vw,21rem);padding:.55rem;border:1px solid #cdbdd0;border-radius:.65rem;background:var(--surface,#fff);color:inherit}
+.organizer-space .bar>.badge,.organizer-space .dot-box,.organizer-space .dot-toggle,.organizer-space .bar>a[href="/admin"]{display:none}
+@media(max-width:760px){.bar:has(#portal-space){height:auto;flex-wrap:wrap;gap:8px}.bar #portal-space{max-width:70vw}.bar #space-settings{min-height:40px}}

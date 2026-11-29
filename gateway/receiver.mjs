@@ -112,7 +112,7 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
       const result=await gateway('chat/'+session+'?inbox='+scope+'&page='+page);
       const chats=result.chats.filter(r=>privateJid.test(r.jid)).map(r=>({
         jid:r.jid,name:excerpt(r.name||r.notify||r.jid.split('@')[0],120),photo:photo(r),
-        preview:excerpt(r.preview||'[Mensagem de mídia]',160),time:r.time,fromMe:r.fromMe,withTeam:!!teamState(r.jid)?.active
+        responsible:automatic?.responsible?.(r.jid),preview:excerpt(r.preview||'[Mensagem de mídia]',160),time:r.time,fromMe:r.fromMe,withTeam:!!teamState(r.jid)?.active
       }));
       return {chats,counts:result.counts,more:result.more};
     }
