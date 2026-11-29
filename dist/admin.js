@@ -634,7 +634,8 @@
           premium.textContent=dot.name+' · '+(dot.status==='approved'?'Suspender captação':'Liberar captação');
           premium.onclick=async()=>{
             const grant=dot.status!=='approved';
-            if(!confirm((grant?'Liberar':'Suspender')+' captação para '+(a.email||a.id)+'?'))return;
+            if(!confirm(grant?'Liberar a Captação Ativa para '+(a.email||a.id)+'? O cliente poderá ativá-la pagando R$ 390 por mês na assinatura.':
+              'Suspender a captação de '+(a.email||a.id)+'? O item de R$ 390 sai da assinatura, sem crédito proporcional, e o Dot de Captação é desativado agora.'))return;
             premium.disabled=true;
             try{await api('capture',{account:a.id,agent:dot.agent,mode:grant?'grant':'revoke'});await accounts(position)}
             catch(error){el('account-message').textContent=error.message;premium.disabled=false}

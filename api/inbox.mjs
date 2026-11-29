@@ -99,6 +99,7 @@ export async function handleInbox(req,res,relay) {
           if(models[member.model]?.premium){
             const {captureAccess}=await import('../lib/capture-access.mjs');
             if((await captureAccess(user.id,member.id)).status!=='approved')throw fault(403,'A captação aguarda liberação comercial.');
+            if(!member.captureContract)throw fault(402,'A Captação Ativa deste Dot aguarda a cobrança na assinatura.');
           }
           if(!await lunaKey())throw fault(409,'Cadastre a chave do Luna na administração da Atenda.');
         }

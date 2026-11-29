@@ -115,6 +115,10 @@ export default async function billing(req,res){
         const {activateSeat}=await import('../lib/stripe-seats.mjs');
         return send(200,await activateSeat(stripeClient(),user,s,order,cfg.environment));
       }
+      if(['capture-preview','capture-confirm'].includes(order?.op)){
+        const {activateCapture}=await import('../lib/stripe-seats.mjs');
+        return send(200,await activateCapture(stripeClient(),user,s,order,cfg.environment));
+      }
       if(order?.op==='start'){
         if(order.method!=='stripe'||!cfg.stripe)throw problem(503,'Este meio de pagamento aguarda habilitação.');
         if(s&&!['canceled','expired','rejected'].includes(s.status))throw problem(409,'Já existe uma contratação em andamento nesta conta.');

@@ -75,14 +75,16 @@ test('cada número pertence à combinação de empresa e Dot, inclusive após re
 
 test('captação considera liberação comercial, modelo, telefone autorizado e empresa',async()=>{
   const owner=randomUUID(),agent=randomUUID(),model=models.findIndex(m=>m.premium);
-  let access='approved',archived=false,subscriptionEnd;
+  let access='approved',archived=false,subscriptionEnd,captureContract;
   const lead={section:'leads',name:'Teste',status:'Novo',contact:'+55 11 90000-0000',captureConsent:{phone:'5511900000000'}};
   const read=async path=>{
     assert.ok(path.startsWith('empresas/'+owner+'/'));
     if(path.endsWith('captacao.json'))return {state:{dots:{[agent]:{status:access}}}};
-    if(path.endsWith('agentes.json'))return {state:{team:[{id:agent,model,licensed:true,archived}],subscriptionEnd}};
+    if(path.endsWith('agentes.json'))return {state:{team:[{id:agent,model,licensed:true,archived,captureContract}],subscriptionEnd}};
     return {state:{records:[lead,{...lead,status:'Perdido'},{...lead,contact:'5511900000001'},{...lead,contact:'5511900000000'},{...lead,captureConsent:null}]}};
   };
+  await assert.rejects(captureLeads(owner,agent,read),{status:402},'sem a Captação paga na assinatura');
+  captureContract='contrato';
   assert.deepEqual(await captureLeads(owner,agent,read),[{phone:lead.captureConsent.phone,name:'Teste'}]);
   subscriptionEnd={until:Math.floor(Date.now()/1000)-1};
   await assert.rejects(captureLeads(owner,agent,read),{status:409});
@@ -128,9 +130,10 @@ test('o premium só usa a liberação do próprio Dot e não gera uma vaga Strip
   const store=async(path,next)=>{team=next.team;return 'updated'};
   const run=(mode,extra)=>companyTeam(user,'POST',{rev:'rev',mode,...extra},{read,store});
   await assert.rejects(run('save',{team:team.map(a=>a.id===agent?{...a,licensed:true}:a)}),{status:409});
-  await assert.rejects(run('activate-capture',{agent:copy}),{status:403});
-  const activated=await run('activate-capture',{agent});
-  assert.equal(activated.team[1].licensed,true);assert.equal(activated.team[1].seatContract,undefined);
+  // A ativação gratuita deixou de existir: a Captação Ativa passa pela cobrança na assinatura.
+  await assert.rejects(run('activate-capture',{agent:copy}),{status:409});
+  await assert.rejects(run('activate-capture',{agent}),{status:409});
+  assert.equal(team[1].licensed,undefined);
   const contract={owner:id,id:'contrato',method:'stripe',providerId:'sub'};
   for(const op of ['seat-preview','seat-confirm']){
     await assert.rejects(activateSeat({},user,contract,{agent,op},'sandbox',{read}),{status:409});

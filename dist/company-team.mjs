@@ -18,12 +18,7 @@ export async function connectTeam(localTeam,importLocal){
     }catch(e){if(e.status!==409||attempt===2)throw e}
   }
   let saving=false;
-  return {team:current.team,async refresh(){current=await request();return current.team},async activateCapture(agent){
-    if(saving)throw Error('Aguarde a alteração da equipe em andamento.');
-    saving=true;
-    try{current=await request({mode:'activate-capture',rev:current.rev,agent});return current.team}
-    finally{saving=false}
-  },async save(team){
+  return {team:current.team,async refresh(){current=await request();return current.team},async save(team){
     if(saving)throw Error('Aguarde a alteração da equipe em andamento.');
     saving=true;
     try{

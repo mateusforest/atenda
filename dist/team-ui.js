@@ -164,10 +164,25 @@ async function activateIncludedDot(id){
   try{await updateMember({...findMember(id),licensed:true,paused:false});dialog.close();go('agent')}
   catch(e){modal('Ativar Dot incluído',esc(e.message))}
 }
+// A Captação Ativa entra na assinatura Stripe: prévia com a cobrança proporcional e a nova mensalidade.
 async function activatePremiumDot(id){
-  const button=dc.querySelector('.capture-body button');if(button)button.disabled=true;
-  try{data.team=await teamStore.activateCapture(id);save();render();await openCapture(id)}
-  catch(e){modal('Ativar Dot premium',esc(e.message))}
+  const title='Ativar Captação Ativa';
+  modal(title,'<p role="status">Consultando a assinatura…</p>');
+  try{
+    const result=await requestSeat('capture-preview',id);
+    if(result.activated){data.team=await teamStore.refresh();save();render();return openCapture(id)}
+    const q=result.offer,date=new Date(q.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+    modal(title,'<div class="stack">'+(q.environment==='sandbox'?'<small>Ambiente de teste · sem cobrança real</small>':'')+
+      '<p>'+(q.upgrade?'A Captação Ativa entra na sua assinatura hoje, com cobrança proporcional até a renovação.':'Sua assinatura já inclui a Captação Ativa.')+'</p>'+
+      '<div class="listrow">Cobrança hoje<b>'+seatMoney(q.due)+'</b></div>'+
+      '<div class="listrow">Mensalidade a partir de '+esc(date)+'<b>'+seatMoney(q.monthly)+'</b></div>'+
+      '<button class="btn" type="button" id="confirm-capture">'+(q.processing?'Concluir ativação':q.upgrade?'Confirmar valor e ativar':'Ativar Dot')+'</button></div>');
+    dc.querySelector('#confirm-capture').onclick=async e=>{
+      e.currentTarget.disabled=true;
+      try{await requestSeat('capture-confirm',id,q.id);data.team=await teamStore.refresh();save();render();await openCapture(id)}
+      catch(error){modal('Confira a ativação',esc(error.message)+'<p>'+action('Consultar novamente',cmd('activatePremiumDot',id))+'</p>')}
+    };
+  }catch(e){modal(title,esc(e.message)+'<p><a href="/checkout">Ver assinatura</a></p>')}
 }
 async function openCapture(id){
   const dot=findMember(id);
@@ -184,7 +199,7 @@ async function openCapture(id){
       return;
     }
     if(!dot.licensed){
-      box.innerHTML='<p>A equipe comercial liberou este Dot para ativação.</p>'+action('Ativar Dot',cmd('activatePremiumDot',id),'');return;
+      box.innerHTML='<p>A equipe comercial liberou este Dot. A ativação adiciona R$ 390 por mês à sua assinatura.</p>'+action('Ver valores e ativar',cmd('activatePremiumDot',id),'');return;
     }
     if(dot.paused){box.innerHTML='<p>Retome este Dot para configurar a captação.</p>';return}
     const scope=selectedWhatsApp===id?id:'';
