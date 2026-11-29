@@ -1,7 +1,7 @@
 const paths={home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',chat:'M4 4h16v13H9l-5 4z',agent:'M5 8h14v11H5z M12 4v4 M9 12h.1 M15 12h.1 M9 16h6',channel:'M7 3h10v18H7z M11 17h2',quotes:'M5 3h10l4 4v14H5z M8 11h8 M8 15h6',clock:'M12 3a9 9 0 1 0 .1 0 M12 7v5l3 2'};
 const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels={home:'Visão geral',chat:'Conversas',agent:'Agentes',channel:'WhatsApp',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
+const labels={home:'Visão geral',chat:'Conversas',agent:'Agentes',office:'Escritório dos Dots',channel:'WhatsApp',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
 const initial=[['Marina Costa','Gostaria de uma cotação para Gramado.',0],['Rafael Lima','Vamos em dois adultos e uma criança.',1],['Beatriz Alves','Podemos confirmar as datas?',2],['Lucas Martins','Tem opções para o feriado?',0],['Lívia Rocha','Obrigada pelo atendimento!',3]];
 const localDataKey='atenda.v1.'+AtendaAuth.user.id;
 let data;try{data=JSON.parse(localStorage.getItem(localDataKey))}catch{}
@@ -248,6 +248,8 @@ function go(p) {
     Empresa.selectSubscription();
     p = 'settings';
   }
+  if(p==='office'&&location.hash!=='#escritorio')history.replaceState(null,'','#escritorio');
+  else if(p!=='office'&&location.hash==='#escritorio')history.replaceState(null,'',p==='agent'?'#agentes':location.pathname+location.search);
   page = p;
   setMenu(false);
   render();
@@ -255,6 +257,7 @@ function go(p) {
   window.scrollTo(0, 0);
 }
 Object.assign(paths, {
+  office: 'M3 4h7v6H3z M14 14h7v6h-7z M6.5 10v7H14 M14 6h6 M17 3v6',
   channel: 'M20.5 11.7a8.5 8.5 0 0 1-12.6 7.5L3 20.5l1.3-4.7a8.5 8.5 0 1 1 16.2-4.1z M8 8c0 4 3.5 7 7 7l1-2-2-1-1 1a7 7 0 0 1-3-3l1-1-1-2z',
   diagonal: 'M6 18 18 6 M7 6h11v11',
   panel: 'M3 5h18v14H3z M9 5v14 M9 10h12',
@@ -351,7 +354,7 @@ function channel(){
    '<section class="card stack pane"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack pane"></wa-account-profile><wa-automatic-replies class="card stack pane"></wa-automatic-replies>';
 }
 document.addEventListener('atenda-reply-setup',replySetup);
-function render(){document.querySelector(".bar strong").textContent=Empresa.company||data.workspace;document.querySelector(".bar .badge").textContent=Empresa.privatePage?(Empresa.logged?"Área privada":"Acesso por conta"):(["home","chat","channel","agent"].includes(page)?"Atendimento":"Demonstração");nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
+function render(){document.querySelector(".bar strong").textContent=Empresa.company||data.workspace;document.querySelector(".bar .badge").textContent=Empresa.privatePage?(Empresa.logged?"Área privada":"Acesso por conta"):(["home","chat","channel","agent"].includes(page)?"Atendimento":"Demonstração");nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
 function modal(title,html){dt.textContent=title;dc.innerHTML=html;if(!dialog.open)dialog.showModal();const b=dc.querySelector('.bubbles');if(b)b.scrollTop=b.scrollHeight}
 function bubbles(t){return '<div class="bubbles">'+t.messages.map(([out,msg])=>'<div class="bubble '+(out?'out':'')+'">'+esc(msg)+'</div>').join('')+'</div>'}
 function openThread(id){current=id;const t=data.threads.find(x=>x.id===id);modal(t.name,badge(t.status)+(t.agentName?' <span class="badge">'+esc(t.agentName)+'</span>':'')+(t.trip?'<button class="link" onclick="editQuote('+id+')">Ficha da viagem</button>':'')+bubbles(t)+(t.status===2?'<form class="compose" id="compose"><input name="text" maxlength="2000" required aria-label="Sua resposta" placeholder="Escreva uma resposta…"><button class="btn">Enviar</button></form><p style="margin-top:12px"><button class="link" onclick="statusTo(3)">Concluir atendimento</button></p>':'<button class="btn" onclick="statusTo(2)">'+(t.status===3?'Reabrir conversa':'Assumir atendimento')+'</button>'));const form=dc.querySelector('form');if(form)form.onsubmit=e=>{e.preventDefault();const v=form.elements.text.value.trim();if(v){t.messages.push([1,v]);save();render();openThread(id)}}}
@@ -360,12 +363,17 @@ const questions=['Quais são as datas previstas para a viagem?','De qual cidade 
 let trial,step,specialist;
 function startTest(id){specialist=catalog.find(a=>a.id===id);if(specialist&&!data.extras[id]?.active)return;if(!specialist&&!data.enabled){notice.textContent='Ative o agente e salve para testar.';return}trial={id:Math.max(...data.threads.map(t=>t.id))+1,name:'Viajante de teste',status:1,agentName:specialist?.name||data.name,messages:[[1,specialist?.welcome||data.greeting]]};step=0;testView()}
 function testView(){modal(trial.agentName,bubbles(trial)+'<form class="compose" id="testform"><input required maxlength="500" name="text" placeholder="Responda como viajante" aria-label="Resposta do viajante"><button class="btn">Enviar</button></form>');testform.onsubmit=e=>{e.preventDefault();const v=testform.elements.text.value.trim();if(!v)return;trial.messages.push([0,v]);const script=specialist?.questions||questions;if(step===script.length||/\b(humano|atendente|consultor)\b/i.test(v)){trial.messages.push([1,'Vou encaminhar seu atendimento para um consultor da agência.']);if(!specialist){trial.trip=trial.messages.filter(([out])=>!out).map(([,msg])=>msg);if(/\b(humano|atendente|consultor)\b/i.test(v))trial.trip.pop();trial.stage=0}trial.status=0;data.threads.unshift(trial);save();go('agent');openThread(trial.id);return}trial.messages.push([1,script[step++]]);testView()}}
+window.addEventListener('hashchange',()=>{
+ if(!teamStore)return;
+ if(location.hash==='#escritorio')go('office');
+ if(location.hash==='#agentes')go('agent');
+});
 const linkedChat=location.hash.match(/^#conversa=(\d{1,24})(?:%40|@)(lid|s\.whatsapp\.net)$/i);
 window.startCompanyPortal=async ()=>{
  const {connectTeam}=await import('/company-team.mjs');
  teamStore=await connectTeam(data.team,importSavedTeam);
  data.team=teamStore.team;data.teamOnServer=true;save();
- if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else render();
+ if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else render();
 Empresa.init().then(()=>{
   if(linkedChat && page==='home') openWhatsAppInbox('team',{jid:linkedChat[1]+'@'+linkedChat[2],name:linkedChat[1]});
 });

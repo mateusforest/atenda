@@ -39,7 +39,7 @@ function teamCard(a){
 function teamPage(){
   const dots=data.team.filter(a=>!!a.archived===showArchivedDots);
   return '<div class="team-heading"><div>'+title('Minha equipe','Configure seus Dots e escolha como cada um atende.')+'</div>'+
-    '<div class="actions">'+action('Conectar número','chooseDotNumber()')+action('Adicionar agente','chooseModel()','')+'</div></div>'+
+    '<div class="actions">'+action('Abrir escritório',"go(&quot;office&quot;)")+action('Conectar número','chooseDotNumber()')+action('Adicionar agente','chooseModel()','')+'</div></div>'+
     '<div class="dot-tabs">'+[false,true].map(value=>'<button type="button" aria-pressed="'+(value===showArchivedDots)+'" onclick="filterDots('+value+')">'+(value?'Arquivados':'Equipe')+' <span>'+data.team.filter(a=>!!a.archived===value).length+'</span></button>').join('')+'</div>'+
     (dots.length?'<div class="team-grid">'+dots.map(teamCard).join('')+'</div>':'<p class="muted">'+(showArchivedDots?'Nenhum Dot arquivado.':'Adicione um agente para montar sua equipe.')+'</p>');
 }
