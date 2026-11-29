@@ -85,7 +85,10 @@ export default async function billing(req,res){
       const {subscriptionNotifications}=await import('../lib/administration.mjs');
       await subscriptionNotifications();return send(200,{ok:true});
     }
-    const user=await userOf(req),account=root+'accounts/'+user.id+'.json',pointer=await read(account);
+    const user=await userOf(req);
+    const {requireCompany}=await import('../lib/account-type.mjs');
+    await requireCompany(user);
+    const account=root+'accounts/'+user.id+'.json',pointer=await read(account);
     let path=pointer?root+'contracts/'+pointer.data.id+'.json':null, current=path?await read(path):null;
     if(pointer&&(!current||current.data.owner!==user.id))throw problem(409,'Vínculo da assinatura inconsistente.');
     let s=current?.data,etag=current?.etag;

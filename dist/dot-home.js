@@ -1,10 +1,10 @@
 (() => {
   const work={
     expense:{name:'Financeiro pessoal',action:'Anotar despesa',field:'Descrição',example:'Mercado',model:'financeiro'},
-    event:{name:'Agenda pessoal',action:'Marcar compromisso',field:'Compromisso',example:'Consulta',model:'agendamento',scheduled:true},
+    event:{name:'Meus compromissos',action:'Marcar compromisso',field:'Compromisso',example:'Consulta',model:'agendamento',scheduled:true},
     marketing:{name:'Marketing',action:'Planejar campanha',field:'Campanha',example:'Lançamento de dezembro',model:'comercial'},
     accounting:{name:'Contabilidade',action:'Organizar pendência',field:'Pendência',example:'Conferir as notas do mês',model:'financeiro'},
-    meeting:{name:'Agenda da equipe',action:'Marcar reunião',field:'Reunião',example:'Revisão da campanha',model:'agendamento',scheduled:true}
+    meeting:{name:'Reuniões da equipe',action:'Marcar reunião',field:'Reunião',example:'Revisão da campanha',model:'agendamento',scheduled:true}
   };
   const categories={personal:['expense','event'],internal:['marketing','accounting','meeting']};
   const money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
@@ -16,6 +16,7 @@
       this.onclick=e=>{
         const button=e.target.closest('button');if(!button)return;
         if(button.dataset.kind)this.addEntry(button.dataset.kind);
+        else if(button.dataset.campaign)this.addEntry('marketing',this.doc.state.records.find(r=>r.id===button.dataset.campaign));
         else if(button.dataset.complete)this.complete(button.dataset.complete);
         else if(button.hasAttribute('data-members'))PortalSpaces.members();
         else if(button.hasAttribute('data-reload'))this.load();
@@ -43,40 +44,46 @@
     entries(){return this.doc.state.records.slice().sort((a,b)=>Number(a.done)-Number(b.done)||b.created-a.created)}
     draw(){
       this.innerHTML=this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
-        '<header class="dh-title"><h1>'+(this.mode==='personal'?'Meu espaço pessoal':'Rotinas internas')+'</h1>'+
+        '<header class="dh-title"><h1>'+(this.mode==='personal'?'Pessoal':'Rotinas da equipe')+'</h1>'+
         (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+'</header>'+this.organizer();
     }
     organizer(){
       const personal=this.mode==='personal',rows=this.entries();
-      const cards=categories[this.mode].map(kind=>{
+      const cards=this.doc.canEdit===false?'':(this.doc.allowed||categories[this.mode]).map(kind=>{
         const job=work[kind],model=models.findIndex(m=>m.key===job.model);
         return '<button class="dh-job" type="button" data-kind="'+kind+'">'+dotAvatar({model:Math.max(0,model)})+'<span><b>'+job.name+'</b><small>'+job.action+' →</small></span></button>';
       }).join('');
       const list=rows.map(row=>{
         const job=work[row.kind],detail=row.kind==='expense'?money.format(row.amount):row.date?when.format(new Date(row.date)):'';
-        return '<li><div><small>'+job.name+'</small><strong>'+esc(row.title)+'</strong></div>'+
-          (detail?'<span>'+esc(detail)+'</span>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
+        return '<li><div><small>'+job.name+'</small><strong>'+esc(row.title)+'</strong>'+(row.kind==='marketing'?['Responsável','Canal','Data prevista','Próxima ação'].map((label,i)=>{
+          const value=[row.responsible,row.channel,row.plannedDate?.split('-').reverse().join('/'),row.nextAction][i];
+          return value?'<small>'+label+' · '+esc(value)+'</small>':'';
+        }).join(''):'')+'</div>'+(row.kind==='marketing'&&this.doc.canEdit!==false?'<button class="link" data-campaign="'+esc(row.id)+'" aria-label="Editar campanha '+esc(row.title)+'">Editar</button>':'')+
+          (detail?'<span>'+esc(detail)+'</span>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':this.doc.canEdit===false?'':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
       }).join('');
       return '<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
         (personal?'Registre seus gastos e organize seus compromissos.':'Organize campanhas, pendências contábeis e reuniões da equipe.')+'</p></div></div>'+
         '<div class="dh-jobs">'+cards+'</div></section><section class="dh-agenda"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
         '<p>'+(personal?'Visível apenas para você.':'Visível para quem tem acesso às rotinas desta empresa.')+'</p>'+(rows.length?'<ul>'+list+'</ul>':'<p class="dh-empty">'+
-        (personal?'Sua lista começa com uma despesa ou um compromisso.':'Escolha um Dot acima para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>';
+        (personal?'Sua lista começa com uma despesa ou um compromisso.':this.doc.canEdit===false?'Nenhuma atividade nas suas áreas.':'Escolha um setor para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>';
     }
-    addEntry(kind){
+    addEntry(kind,existing){
       if(!categories[this.mode]?.includes(kind))return;
       const job=work[kind];
-      modal(job.action,'<form class="stack dh-form"><label class="field">'+job.field+'<input name="title" required maxlength="180" placeholder="Ex.: '+job.example+'"></label>'+
-        (kind==='expense'?'<label class="field">Valor (R$)<input name="amount" inputmode="decimal" required maxlength="17" placeholder="0,00"></label>':'')+
+      const campaignFields=kind==='marketing'?[['Responsável','responsible','text',120],['Canal','channel','text',80],['Data prevista','plannedDate','date',10],['Próxima ação','nextAction','text',500]].map(([label,key,type,max])=>'<label class="field">'+label+'<input name="'+key+'" type="'+type+'" maxlength="'+max+'" value="'+esc(existing?.[key]||'')+'"></label>').join(''):'';
+      modal(existing?'Editar campanha':job.action,'<form class="stack dh-form"><label class="field">'+job.field+'<input name="title" required maxlength="180" placeholder="Ex.: '+job.example+'"></label>'+
+        campaignFields+(kind==='expense'?'<label class="field">Valor (R$)<input name="amount" inputmode="decimal" required maxlength="17" placeholder="0,00"></label>':'')+
         (job.scheduled?'<label class="field">Data e hora<input name="date" type="datetime-local" required></label>':'')+
         '<div><button class="btn">Salvar</button></div><output role="status"></output></form>');
       const form=dc.querySelector('form');
+      if(existing)form.elements.title.value=existing.title;
       form.oninput=e=>e.target.setCustomValidity('');
       form.onsubmit=async e=>{
         e.preventDefault();
         const fields=form.elements,title=fields.title.value.trim();
         if(!title){fields.title.setCustomValidity('Informe uma descrição.');fields.title.reportValidity();return}
         const row={id:crypto.randomUUID(),kind,title,created:Date.now(),done:false};
+        if(kind==='marketing')for(const key of ['responsible','channel','plannedDate','nextAction'])row[key]=fields[key].value;
         if(fields.amount){
           const raw=fields.amount.value.trim();
           const value=Number(raw.replace(',','.'));
@@ -87,8 +94,8 @@
         }
         if(fields.date)row.date=new Date(fields.date.value).toISOString();
         const button=form.querySelector('button');button.disabled=true;
-        try{this.doc=await this.request({op:'append',rows:[row],rev:this.doc.rev})}
-        catch(error){form.querySelector('output').textContent=error.message;button.disabled=false;if(error.status===409)this.load();return}
+        try{this.doc=await this.request(existing?{op:'edit',id:existing.id,value:row,rev:this.doc.rev}:{op:'append',rows:[row],rev:this.doc.rev})}
+        catch(error){form.querySelector('output').textContent=error.message;button.disabled=false;if(error.status===409){button.disabled=true;this.load()}return}
         dialog.close();this.draw();this.querySelector('[data-kind="'+kind+'"]').focus();
       };
     }
