@@ -43,7 +43,7 @@ class AtendaWhatsApp extends HTMLElement {
     try {
       const account = this.hasAttribute('account');
       const headers = account ? {Authorization:'Bearer '+await AtendaAuth.access()} : {'X-Atenda-Panel':'1'};
-      const response = await fetch(account ? '/api/inbox?view=pairing' : '/api/whatsapp', {
+      const response = await fetch(account ? inboxURL('?view=pairing') : '/api/whatsapp', {
         method: connect ? 'POST' : 'GET',
         headers: connect ? {...headers,'Content-Type':'application/json'} : headers,
         body: connect ? JSON.stringify(account?{op:'connect'}:{importHistory:this.historyChoice.checked}) : undefined,
@@ -98,7 +98,7 @@ class AutomaticReplies extends HTMLElement {
   async connectedCallback(){
     this.innerHTML='<h2>Respostas automáticas com Luna</h2><p role="status">Consultando o agente do número…</p><label class="field">Agente do WhatsApp<select></select></label><div class="actions"><button class="btn" data-enable disabled>Ativar respostas automáticas</button><button class="btn light" data-pause hidden>Pausar respostas</button></div>';
     const select=this.querySelector('select'),enable=this.querySelector('[data-enable]'),pause=this.querySelector('[data-pause]'),message=this.querySelector('p');
-    for(const a of data.team.filter(a=>a.licensed&&!a.paused))select.add(new Option(a.name,a.id));
+    for(const a of data.team.filter(a=>a.licensed&&!a.paused&&!a.archived&&(!selectedWhatsApp||selectedWhatsApp===a.id)))select.add(new Option(a.name,a.id));
     const paint=result=>{
       this.status=result;
       if(Array.from(select.options).some(o=>o.value===result.agent))select.value=result.agent;
@@ -123,27 +123,33 @@ class AutomaticReplies extends HTMLElement {
 customElements.define('wa-automatic-replies',AutomaticReplies);
 
 async function syncPublishedAgent(agent){
-  const state=await agentRequest('automatic',{mode:'status'});
-  if(state.agent!==agent.id){data.publishedAgent=state.agent;save();return}
-  const enabled=agent.licensed&&!agent.paused;
-  const result=await agentRequest('automatic',{mode:enabled?'enable':'pause',revision:state.revision,agent:agent.id,profile:agentProfile(agent)});
-  data.publishedAgent=result.agent;save();
+  for(const channel of ['',agent.id]){
+    const request=fields=>whatsappInboxRequest('',{method:'POST',body:JSON.stringify({op:'automatic',...fields})},channel);
+    const state=await request({mode:'status'});
+    if(state.agent!==agent.id)continue;
+    const enabled=agent.licensed&&!agent.paused&&!agent.archived;
+    await request({mode:enabled?'enable':'pause',revision:state.revision,agent:agent.id,profile:agentProfile(agent)});
+  }
 }
 
 // A navegação e o cartão do canal compartilham a consulta autenticada.
 const accountChannel = (() => {
   const subscribers = new Set();
-  let snapshot = {state:'checking'}, timer, pending, checkedAt = 0;
+  let snapshot = {state:'checking'}, timer, pending, checkedAt = 0, generation=0;
   async function refresh() {
     clearTimeout(timer);
     if (pending || document.hidden || !subscribers.size) return;
     pending = true;
+    const ticket=generation;
     try {
       const result = await whatsappInboxRequest('?view=status', {signal:AbortSignal.timeout(30000)});
+      if(ticket!==generation)return;
       snapshot = {state:result.state,canPair:result.canPair===true};
     } catch (error) {
+      if(ticket!==generation)return;
       snapshot = {state:'unknown', message:error.message};
     } finally {
+      if(ticket!==generation)return;
       pending = false;
       checkedAt = Date.now();
       for (const subscriber of subscribers) subscriber.paint(snapshot);
@@ -152,6 +158,12 @@ const accountChannel = (() => {
   }
   document.addEventListener('visibilitychange', () => document.hidden ? clearTimeout(timer) : refresh());
   return {
+    switchNumber(){
+      generation++;pending=false;checkedAt=0;clearTimeout(timer);
+      snapshot={state:'checking'};
+      for(const view of subscribers)view.paint(snapshot);
+      refresh();
+    },
     subscribe(view) {
       const first = !subscribers.size;
       subscribers.add(view);
@@ -201,7 +213,7 @@ class WhatsAppSessionIndicator extends HTMLElement {
       const reconnect = document.createElement('button');
       reconnect.className = 'btn';
       reconnect.type = 'button';
-      reconnect.textContent = 'Reconectar por QR Code';
+      reconnect.textContent = selectedWhatsApp?'Conectar por QR Code':'Reconectar por QR Code';
       reconnect.onclick = () => {
         const pairing = document.createElement('atenda-whatsapp');
         pairing.setAttribute('account','');

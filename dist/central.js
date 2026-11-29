@@ -1,7 +1,7 @@
 const paths={home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',chat:'M4 4h16v13H9l-5 4z',agent:'M5 8h14v11H5z M12 4v4 M9 12h.1 M15 12h.1 M9 16h6',channel:'M7 3h10v18H7z M11 17h2',quotes:'M5 3h10l4 4v14H5z M8 11h8 M8 15h6',clock:'M12 3a9 9 0 1 0 .1 0 M12 7v5l3 2'};
 const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels={home:'Visão geral',chat:'Conversas',agent:'Agentes',channel:'WhatsApp',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
+const labels={home:'Visão geral',chat:'Conversas',agent:'Agentes',office:'Escritório dos Dots',channel:'WhatsApp',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
 const initial=[['Marina Costa','Gostaria de uma cotação para Gramado.',0],['Rafael Lima','Vamos em dois adultos e uma criança.',1],['Beatriz Alves','Podemos confirmar as datas?',2],['Lucas Martins','Tem opções para o feriado?',0],['Lívia Rocha','Obrigada pelo atendimento!',3]];
 const localDataKey='atenda.v1.'+AtendaAuth.user.id;
 let data;try{data=JSON.parse(localStorage.getItem(localDataKey))}catch{}
@@ -57,13 +57,12 @@ function roleEditor(agent){
  }).join('');
  return '<fieldset class="member-functions"><legend>Funções deste agente</legend><p class="muted">Escolha as funções que ele pode assumir na mesma conversa. Todas contam como um só agente no plano.</p>'+choices+'</fieldset>';
 }
-const money=v=>'R$ '+Number(v).toLocaleString('pt-BR');
 const oldWorkspace=Boolean(localStorage.getItem(localDataKey));
 const importSavedTeam=oldWorkspace&&!data.teamOnServer;
 let teamStore;
 function makeAgent(model,first=false){
  const m=models[model];
- return {id:crypto.randomUUID(),model,name:m.name,goal:m.goal,greeting:m.greeting,question:m.questions.join('\n'),tone:'Humanizado',pace:'Direto',knowledge:'',handoff:'',licensed:first,paused:false};
+ return {id:crypto.randomUUID(),model,avatarHue:nextDotHue(),name:m.name,goal:m.goal,greeting:m.greeting,question:m.questions.join('\n'),tone:'Humanizado',pace:'Direto',knowledge:'',handoff:'',licensed:first,paused:false};
 }
 if(!data.team){
  const base=makeAgent(0,true);
@@ -78,7 +77,6 @@ const previouslyCombined=data.team.filter(a=>a.model!==customModel&&serviceRoles
 if(previouslyCombined.length){
  for(const a of previouslyCombined)a.model=customModel;
 }
-const monthly=(n=data.team.filter(a=>a.licensed).length)=>490+190*Math.max(0,n-1);
 function action(label,fn,variant='light'){return '<button type="button" class="btn '+variant+'" onclick="'+fn+'">'+label+'</button>'}
 function cmd(fn,id){return fn+'(&quot;'+esc(id)+'&quot;)'}
 async function saveTeam(next){
@@ -114,27 +112,38 @@ function testAgentAI(id){
    finally{input.disabled=withTeam;button.disabled=withTeam;if(form.isConnected&&!withTeam)input.focus()}
  };
 }
-function teamPage(){
- return '<div class="heading"><div>'+title('Minha equipe','Os agentes compartilham o número da empresa. Em WhatsApp, escolha quem responde automaticamente. Em Conversas, a equipe acompanha e assume os atendimentos.')+'</div>'+action('Adicionar agente','chooseModel()','')+'</div><div class="catalog pane">'+data.team.map(a=>'<article class="special"><div class="row"><span class="tile">'+icon('agent')+'</span><span class="tag '+(a.licensed&&!a.paused?'bot':'')+'">'+(a.licensed?(a.paused?'Pausado':a.seatContract?'Ativo no plano':'Ativo em teste'):'Rascunho')+'</span></div><small>'+(models[a.model].label||models[a.model].name)+'</small><h2>'+esc(a.name)+'</h2><p>'+esc(a.goal)+'</p>'+(memberRoles(a).length?'<p class="member-role-summary">'+memberRoles(a).map(r=>r.label).join(' · ')+'</p>':'')+'<div class="actions">'+action('Configurar',cmd('configure',a.id))+action('Testar roteiro',cmd('tryMember',a.id))+action('Testar IA',cmd('testAgentAI',a.id))+(a.licensed?action(a.paused?'Retomar':'Pausar',cmd('toggleMember',a.id))+(a!==data.team[0]&&!a.seatContract?action('Vincular ao plano',cmd('activateDialog',a.id),''):''):action('Ativar',cmd('activateDialog',a.id),''))+'</div></article>').join('')+'</div>';
-}
-function chooseModel(){modal('Adicionar agente','<div class="options">'+[...serviceRoles.map(role=>role.model),customModel].map(i=>'<button class="option" onclick="newDraft('+i+')"><b>'+(models[i].label||models[i].name)+'</b><small>'+models[i].description+'</small></button>').join('')+'</div>')}
 async function newDraft(i){const a=makeAgent(i);if(i===customModel)a.functions=Object.fromEntries(serviceRoles.filter(r=>['atendimento','suporte','consultoria'].includes(r.key)).map(r=>[r.key,models[r.model].questions[0]]));try{await saveTeam([...data.team,a]);dialog.close();go('agent');configure(a.id)}catch(e){modal('Não foi possível adicionar o agente',esc(e.message))}}
 function field(label,key,value,area=false){return '<label class="field">'+label+(area?'<textarea name="'+key+'" maxlength="2000">'+esc(value)+'</textarea>':'<input name="'+key+'" value="'+esc(value)+'" maxlength="240" required>')+'</label>'}
 function select(label,key,values,current){return '<label class="field">'+label+'<select name="'+key+'" aria-label="'+esc(label)+'">'+values.map(v=>'<option '+(v===current?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'}
 function configure(id){
- const a=findMember(id);
- const modelChoice=a.model===customModel?'<div class="field">Modelo <strong>Personalizado</strong></div>':
+ const a=findMember(id),identity=officeIdentity(a,models[a.model].key);
+ const modelChoice=models[a.model].premium?'<p class="model-name">Captação e Leads · Premium</p>':a.model===customModel?'<div class="field">Modelo <strong>Personalizado</strong></div>':
    select('Modelo','model',[(models[a.model].label||models[a.model].name),models[customModel].name],(models[a.model].label||models[a.model].name));
  const modelSettings='<div data-model-settings '+(a.model===customModel?'':'hidden')+'>'+ (a.model===customModel?roleEditor(a):'')+'</div>';
- modal('Configurar agente','<form id="memberForm" class="stack">'+modelChoice+
-   field('Nome do agente no portal','name',a.name)+'<small>O WhatsApp usa o perfil do número conectado. Para apresentar o agente, inclua {nome} na abertura.</small>'+
-   field('Objetivo do agente','goal',a.goal)+'<button type="button" data-goal class="link">Usar objetivo sugerido do modelo</button>'+modelSettings+
-   field('Abertura da conversa','greeting',a.greeting)+'<output class="preview" id="sample" aria-label="Prévia da abertura"></output>'+
-   field('Perguntas seguintes · uma por linha','question',a.question,true)+'<small>No roteiro, o agente faz uma pergunta por vez na ordem escrita. A IA usa as que ainda fazem sentido para o pedido.</small>'+
-   select('Tom de voz','tone',['Humanizado','Profissional','Firme'],a.tone)+select('Ritmo','pace',['Direto','Calmo'],a.pace)+'<small data-style></small>'+
-   field('Informações da empresa para o cliente','knowledge',a.knowledge,true)+
-   field('Encaminhar para a equipe ao mencionar · separe por vírgulas','handoff',a.handoff,true)+'<small>No modo automático, o agente verifica as novas mensagens mesmo com o portal fechado. Um pedido de atendimento humano ou um destes termos passa a conversa para a equipe.</small><button class="btn">Salvar configuração</button></form>');
+ modal('Configurar Dot','<form id="memberForm" class="dot-editor">'+
+   '<div class="editor-identity">'+dotAvatar(a)+'<div><small>'+esc(models[a.model].name)+'</small><h3>'+esc(a.name)+'</h3></div></div>'+
+   '<fieldset><legend>Identidade e objetivo</legend>'+modelChoice+
+   field('Nome no portal','name',a.name)+
+   '<label class="field">Objetivo do Dot<textarea name="goal" maxlength="4000" rows="3" required>'+esc(a.goal)+'</textarea></label>'+
+   '<button type="button" data-goal class="link">Usar objetivo do modelo</button>'+modelSettings+'</fieldset>'+
+   officeIdentityFields(identity)+
+   '<fieldset><legend>Roteiro da conversa</legend>'+field('Mensagem de abertura','greeting',a.greeting,true)+
+   '<output class="preview" id="sample" aria-label="Prévia da abertura"></output>'+
+   field('Próximas perguntas · uma por linha','question',a.question,true)+'</fieldset>'+
+   '<fieldset><legend>Estilo de resposta</legend><div class="dot-columns">'+
+   select('Tom de voz','tone',['Humanizado','Profissional','Firme'],a.tone)+select('Ritmo','pace',['Direto','Calmo'],a.pace)+'</div><small data-style></small></fieldset>'+
+   '<fieldset><legend>Conhecimento e equipe</legend>'+field('Informações da empresa','knowledge',a.knowledge,true)+
+   field('Encaminhar para uma pessoa ao mencionar','handoff',a.handoff,true)+'<small>Separe os termos por vírgulas.</small></fieldset>'+
+   '<div class="editor-save"><output role="status" data-error></output><button class="btn" type="submit">Salvar configuração</button></div></form>');
  const form=document.querySelector('#memberForm');
+ const saveIdentity=bindOfficeIdentity(form,identity);
+ const memberValues=()=>JSON.stringify([...new FormData(form)].filter(([key])=>key!=='officeName'&&key!=='officeIntro'));
+ const originalValues=memberValues();
+ const goal=form.elements.goal;
+ const resizeGoal=()=>{goal.style.height='auto';goal.style.height=(goal.scrollHeight+3)+'px'};
+ goal.oninput=resizeGoal;
+ requestAnimationFrame(resizeGoal);
+ form.elements.greeting.required=true;
  const sample=()=>{
    form.querySelector('#sample').textContent=AgentRules.opening({name:form.elements.name.value,greeting:form.elements.greeting.value});
    form.querySelector('[data-style]').textContent=AgentRules.toneGuide[form.elements.tone.value]+' '+AgentRules.paceGuide[form.elements.pace.value];
@@ -142,14 +151,14 @@ function configure(id){
  sample();form.oninput=sample;
  const modelInput=form.elements.namedItem('model');
  const isCustom=()=>a.model===customModel||modelInput?.value===models[customModel].name;
- form.querySelector('[data-goal]').onclick=()=>{form.elements.goal.value=models[isCustom()?customModel:a.model].goal};
+ form.querySelector('[data-goal]').onclick=()=>{form.elements.goal.value=models[isCustom()?customModel:a.model].goal;resizeGoal()};
  if(modelInput){
    let previous=a.model;
    const settings=form.querySelector('[data-model-settings]');
    modelInput.onchange=()=>{
      const next=isCustom()?customModel:a.model;
      if([models[previous].description,models[previous].goal].includes(form.elements.goal.value))form.elements.goal.value=models[next].goal;
-     previous=next;
+     resizeGoal();previous=next;
      if(isCustom()&&!settings.firstElementChild){
        const role=serviceRoles.find(r=>r.model===a.model);
        settings.innerHTML=roleEditor({...a,model:customModel,functions:{[role.key]:a.question.split('\n')[0].slice(0,240)}});
@@ -165,8 +174,8 @@ function configure(id){
    v.model=customModel;
    v.functions=Object.fromEntries(values.getAll('role').map(key=>[key,values.get('role-'+key).trim()]));
  }
- const submit=form.querySelector('[type=submit]')||form.querySelector('button.btn');if(submit.disabled)return;submit.disabled=true;
- try{await updateMember({...a,...v});dialog.close();go('agent')}
+ const submit=form.querySelector('[type=submit]');if(submit.disabled)return;submit.disabled=true;
+ try{if(memberValues()!==originalValues)await updateMember({...a,...v});saveIdentity();dialog.close();go('agent')}
  catch(error){let out=form.querySelector('[data-error]');if(!out){out=document.createElement('output');out.dataset.error='';form.append(out)}out.textContent=error.message}
  finally{submit.disabled=false}};
 }
@@ -179,7 +188,9 @@ async function requestSeat(op,agent,offer){
 }
 const seatMoney=cents=>(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 async function activateDialog(id){
- const a=findMember(id);modal('Ativar '+a.name,'<p role="status">Consultando as vagas da assinatura…</p>');
+ const a=findMember(id);if(a.archived)return;if(models[a.model].premium)return openCapture(id);
+ if(a===data.team[0])return activateIncludedDot(id);
+ modal('Ativar '+a.name,'<p role="status">Consultando as vagas da assinatura…</p>');
  try{
    const result=await requestSeat('seat-preview',id);
    data.team=await teamStore.refresh();save();
@@ -190,7 +201,7 @@ async function activateDialog(id){
      '<p>'+(q.upgrade?'Adicionar uma vaga para este agente até a próxima renovação.':'Este agente vai usar uma vaga já paga da sua assinatura.')+'</p>'+
      '<div class="listrow">Cobrança hoje<b>'+seatMoney(q.due)+'</b></div>'+
      '<div class="listrow">Mensalidade a partir de '+date+'<b>'+seatMoney(q.monthly)+'</b></div>'+
-     '<p>'+(q.until?'Vaga paga até '+new Date(q.until*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})+'. O agente volta para rascunho nessa data.':q.target+' agentes no plano, no mesmo WhatsApp.')+'</p><button class="btn" type="button" id="confirm-seat">'+
+     '<p>'+(q.until?'Vaga paga até '+new Date(q.until*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})+'. O agente volta para rascunho nessa data.':q.target+' agentes no plano.')+'</p><button class="btn" type="button" id="confirm-seat">'+
      (q.processing?'Concluir ativação':q.upgrade?'Confirmar valor e ativar':'Usar vaga e ativar')+'</button></div>');
    dc.querySelector('#confirm-seat').onclick=async e=>{
      const button=e.currentTarget;button.disabled=true;
@@ -226,7 +237,7 @@ function tryMember(id,roleKey){
  draw();
 }
 function subscription(){
- return '<section class="card stack pane"><h2>Mensalidade da Atenda</h2><a class="btn" href="/checkout">Gerenciar mensalidade</a></section>'+ '<div class="grid pane"><section class="card stack"><h2>Vagas da equipe</h2><p>O primeiro agente está incluído. Cada vaga adicional custa R$ 190 por mês. Em Gerenciar mensalidade, escolha o agente que sairá na renovação. Para trocar de agente agora, libere a vaga.</p>'+action('Gerenciar agentes',"go(&quot;agent&quot;)")+data.team.filter((a,i)=>i&&a.seatContract).map(a=>action('Liberar vaga de '+esc(a.name)+'',cmd('removeDialog',a.id))).join('')+'</section><section class="card stack"><span class="tile">'+icon('support')+'</span><h2>Projeto personalizado</h2><p>Implantação a partir de <b>R$ 3.900</b> para até dois agentes, além da mensalidade.</p><p class="muted">Inclui configuração, testes, treinamento e 30 dias de acompanhamento. Equipes maiores e integrações recebem orçamento por escopo.</p>'+action(data.project?'Ver solicitação':'Solicitar implantação','projectDialog()','')+'</section></div>'}
+ return '<section class="card stack pane"><h2>Mensalidade da Atenda</h2><a class="btn" href="/checkout">Gerenciar mensalidade</a></section>'+ '<div class="grid pane"><section class="card stack"><h2>Vagas da equipe</h2><p>O primeiro agente está incluído. Cada vaga padrão adicional custa R$ 190 por mês. O Dot de Captação e Leads tem preço sob consulta. Em Gerenciar mensalidade, escolha o agente que sairá na renovação. Para trocar de agente agora, libere a vaga.</p>'+action('Gerenciar agentes',"go(&quot;agent&quot;)")+data.team.filter((a,i)=>i&&a.seatContract).map(a=>action('Liberar vaga de '+esc(a.name)+'',cmd('removeDialog',a.id))).join('')+'</section><section class="card stack"><span class="tile">'+icon('support')+'</span><h2>Projeto personalizado</h2><p>Implantação a partir de <b>R$ 3.900</b> para até dois agentes, além da mensalidade.</p><p class="muted">Inclui configuração, testes, treinamento e 30 dias de acompanhamento. Equipes maiores e integrações recebem orçamento por escopo.</p>'+action(data.project?'Ver solicitação':'Solicitar implantação','projectDialog()','')+'</section></div>'}
 function removeDialog(id){const a=findMember(id);if(a===data.team[0]||!a.licensed)return;modal('Liberar vaga','<div class="stack"><p>'+esc(a.name)+' voltará para rascunho. A vaga poderá ser usada por outro agente. Para manter este agente até a renovação, feche e acesse Gerenciar mensalidade.</p>'+action('Liberar vaga',cmd('removeLicense',id),'')+'</div>')}
 async function removeLicense(id){const a=findMember(id);if(a!==data.team[0]){try{await updateMember({...a,licensed:false,paused:true})}catch(e){dialog.close();modal('Não foi possível pausar o agente',esc(e.message));return}}dialog.close();go('billing')}
 function projectDialog(){const p=data.project||{};modal('Projeto personalizado','<form id="projectForm" class="stack">'+field('Empresa','company',p.company||data.workspace)+field('Quantidade de agentes','size',p.size||'2').replace('maxlength="240"','type="number" min="1" max="999"')+field('O que sua equipe precisa automatizar?','scope',p.scope||'',true)+'<p class="muted">Solicitação de demonstração salva neste navegador. O orçamento depende do escopo.</p><button class="btn">Salvar solicitação</button></form>');document.querySelector('#projectForm').onsubmit=e=>{e.preventDefault();data.project=Object.fromEntries(new FormData(e.target));data.workspace=data.project.company;save();dialog.close();go('billing')}}
@@ -241,6 +252,9 @@ function go(p) {
     Empresa.selectSubscription();
     p = 'settings';
   }
+  if(p==='home'&&location.hash!=='#visao-geral')history.replaceState(null,'','#visao-geral');
+  else if(p==='office'&&location.hash!=='#escritorio')history.replaceState(null,'','#escritorio');
+  else if(p!=='office'&&location.hash==='#escritorio')history.replaceState(null,'',p==='agent'?'#agentes':location.pathname+location.search);
   page = p;
   setMenu(false);
   render();
@@ -248,6 +262,7 @@ function go(p) {
   window.scrollTo(0, 0);
 }
 Object.assign(paths, {
+  office: 'M3 4h7v6H3z M14 14h7v6h-7z M6.5 10v7H14 M14 6h6 M17 3v6',
   channel: 'M20.5 11.7a8.5 8.5 0 0 1-12.6 7.5L3 20.5l1.3-4.7a8.5 8.5 0 1 1 16.2-4.1z M8 8c0 4 3.5 7 7 7l1-2-2-1-1 1a7 7 0 0 1-3-3l1-1-1-2z',
   diagonal: 'M6 18 18 6 M7 6h11v11',
   panel: 'M3 5h18v14H3z M9 5v14 M9 10h12',
@@ -272,43 +287,34 @@ function openWhatsAppInbox(scope='all',chat=null){
   if(chat)panel.select(chat);
   else if(scope!==panel.scope.value){panel.scope.value=scope;panel.changePage(1)}
 }
-function home() {
-  const first = data.team[0];
-  const active = data.team.filter(agent => agent.licensed && !agent.paused).length;
+function home(){return '<dot-home></dot-home>'}
+function customerHome() {
+  const first = data.team.find(a=>!a.archived)||{name:'Sem Dot ativo'};
+  const active = data.team.filter(agent => agent.licensed && !agent.paused && !agent.archived).length;
   const metrics = [
     ['total', 'Conversas no WhatsApp', 'chat', 'all'],
     ['waiting', 'Aguardando resposta', 'clock', 'waiting'],
     ['answered', 'Respondidas', 'agent', 'answered']
   ];
-  return `<section class="home-cover">
-    <div class="cover-copy">
-      <h1>Central de <em>atendimento.</em></h1>
-      <p>Acompanhe as conversas e organize o trabalho da sua equipe.</p>
-      <div class="cover-actions"><button class="btn" onclick="openWhatsAppInbox()">Abrir conversas <span aria-hidden="true">→</span></button>
-      <button class="link" onclick="chooseModel()">Adicionar agente</button></div>
-    </div>
-    <button type="button" class="cover-dot" data-open-dot aria-controls="dot-body" aria-label="Conversar com o Dot">
-      <span class="orbit-lines" aria-hidden="true"></span><img src="/dot.png" alt="" width="270" height="270">
-      <span class="dot-caption">Conversar com o Dot ${icon('diagonal')}</span>
-    </button>
-  </section>
-  <whatsapp-overview>
-    <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div>
+  return `<whatsapp-overview>
+    <section class="mini-office"><div class="mini-office-head"><div><h2>Escritório dos Dots</h2><p>Quem atende no WhatsApp da empresa.</p></div><button type="button" class="btn light" onclick="go('office')">Abrir escritório <span aria-hidden="true">↗</span></button></div>
+    <office-glimpse></office-glimpse>
+    <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div></section>
     <div class="grid home-columns">
       <section class="card recent-section"><div class="cardhead"><h2>Conversas recentes</h2><button class="link" onclick="openWhatsAppInbox()">Ver todas <span aria-hidden="true">→</span></button></div>
         <p class="wa-feedback" role="status">Consultando WhatsApp…</p><div class="wa-recent"></div></section>
       <section class="card team-section"><div class="cardhead"><h2>Sua equipe</h2>${icon('agent')}</div>
-        <div class="team-first"><span class="tile">${icon('agent')}</span><div><small>Atendimento inicial</small><strong>${esc(first.name)}</strong></div><span class="tag">${first.paused ? 'Pausado' : 'Ativo em teste'}</span></div>
-        <div class="listrow">Agentes ativos em teste<b>${active}</b></div>
+        <div class="team-first">${first.id?dotAvatar(first):''}<div><small>Atendimento inicial</small><strong>${esc(first.name)}</strong></div><span class="tag">${!first.id?'Sem agente':dotState(first)}</span></div>
+        <div class="listrow">Dots ativos<b>${active}</b></div>
         <div class="listrow">WhatsApp<button class="link" onclick="go('channel')">Ver conexão</button></div>
-        <button class="btn light" onclick="go('agent')">Gerenciar equipe</button>
+        <button class="btn light" onclick="go('agent')">Gerenciar equipe</button><button class="link" onclick="chooseModel()">Adicionar agente</button>
       </section>
     </div>
   </whatsapp-overview>`;
 }
 
 function list(){const q=search.toLocaleLowerCase('pt-BR');const rows=data.threads.filter(t=>(filter<0||t.status===filter)&&t.name.toLocaleLowerCase('pt-BR').includes(q));document.querySelector('#rows').innerHTML=rows.map(contact).join('')||'<p class="muted">Nenhuma conversa encontrada.</p>'}
-function chats(){return title('Conversas','Acompanhe os atendimentos do WhatsApp e responda aos clientes.')+'<section class="card stack pane"><whatsapp-inbox></whatsapp-inbox></section>'}
+function chats(){return title('Conversas','Acompanhe os atendimentos do WhatsApp e responda aos clientes.')+numberPicker()+'<section class="card stack pane"><whatsapp-inbox></whatsapp-inbox></section>'}
 function agent(){return '<button class="link" onclick="go(&quot;agent&quot;)">Equipe de agentes</button>'+title('Configurar agente','Personalize e teste a primeira conversa com um viajante.')+'<form id="agentForm" class="card stack pane" style="max-width:720px"><label class="field">Nome do agente<input name="name" maxlength="64" required value="'+esc(data.name)+'"></label><label class="field">Mensagem de boas-vindas<textarea name="greeting" maxlength="500" required>'+esc(data.greeting)+'</textarea></label><label><input name="enabled" type="checkbox" style="width:auto" '+(data.enabled?'checked':'')+'> Ativar agente de teste</label><div><button class="btn">Salvar ajustes</button> <button type="button" class="btn light" onclick="startTest()">Testar conversa</button></div><span class="msg" id="notice" role="status"></span></form>'}
 
 const tripFields=['Destino','Datas','Origem','Passageiros','Orçamento'];
@@ -340,11 +346,11 @@ function replySetup(){
  try{const res=await fetch('/api/whatsapp?operation=reply',{method:'POST',headers:{'Content-Type':'application/json','X-Atenda-Panel':'1'},body:JSON.stringify({action,keyword,response})});const d=await res.json();if(!res.ok)throw Error(d.error||'Falha no gateway.');if(action==='read')f.elements.response.value=d.response;out.textContent=d.enabled?'Resposta ativa no gateway.':'Nenhuma resposta ativa para essa palavra.'}catch(err){out.textContent=err.message}finally{for(const b of f.querySelectorAll('button'))b.disabled=false}}
 }
 function channel(){
- return title('WhatsApp','Acompanhe a conexão do número usado nos atendimentos.')+
+ return title('WhatsApp','Conecte o número e escolha o Dot que responde por ele.')+numberPicker(true)+
    '<section class="card stack pane"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack pane"></wa-account-profile><wa-automatic-replies class="card stack pane"></wa-automatic-replies>';
 }
 document.addEventListener('atenda-reply-setup',replySetup);
-function render(){document.querySelector(".bar strong").textContent=Empresa.company||data.workspace;document.querySelector(".bar .badge").textContent=Empresa.privatePage?(Empresa.logged?"Área privada":"Acesso por conta"):(["home","chat","channel"].includes(page)?"Atendimento":"Demonstração");nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
+function render(){document.querySelector(".bar strong").textContent=Empresa.company||data.workspace;document.querySelector(".bar .badge").textContent=Empresa.privatePage?(Empresa.logged?"Área privada":"Acesso por conta"):(["home","chat","channel","agent"].includes(page)?"Atendimento":"Demonstração");nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
 function modal(title,html){dt.textContent=title;dc.innerHTML=html;if(!dialog.open)dialog.showModal();const b=dc.querySelector('.bubbles');if(b)b.scrollTop=b.scrollHeight}
 function bubbles(t){return '<div class="bubbles">'+t.messages.map(([out,msg])=>'<div class="bubble '+(out?'out':'')+'">'+esc(msg)+'</div>').join('')+'</div>'}
 function openThread(id){current=id;const t=data.threads.find(x=>x.id===id);modal(t.name,badge(t.status)+(t.agentName?' <span class="badge">'+esc(t.agentName)+'</span>':'')+(t.trip?'<button class="link" onclick="editQuote('+id+')">Ficha da viagem</button>':'')+bubbles(t)+(t.status===2?'<form class="compose" id="compose"><input name="text" maxlength="2000" required aria-label="Sua resposta" placeholder="Escreva uma resposta…"><button class="btn">Enviar</button></form><p style="margin-top:12px"><button class="link" onclick="statusTo(3)">Concluir atendimento</button></p>':'<button class="btn" onclick="statusTo(2)">'+(t.status===3?'Reabrir conversa':'Assumir atendimento')+'</button>'));const form=dc.querySelector('form');if(form)form.onsubmit=e=>{e.preventDefault();const v=form.elements.text.value.trim();if(v){t.messages.push([1,v]);save();render();openThread(id)}}}
@@ -353,12 +359,18 @@ const questions=['Quais são as datas previstas para a viagem?','De qual cidade 
 let trial,step,specialist;
 function startTest(id){specialist=catalog.find(a=>a.id===id);if(specialist&&!data.extras[id]?.active)return;if(!specialist&&!data.enabled){notice.textContent='Ative o agente e salve para testar.';return}trial={id:Math.max(...data.threads.map(t=>t.id))+1,name:'Viajante de teste',status:1,agentName:specialist?.name||data.name,messages:[[1,specialist?.welcome||data.greeting]]};step=0;testView()}
 function testView(){modal(trial.agentName,bubbles(trial)+'<form class="compose" id="testform"><input required maxlength="500" name="text" placeholder="Responda como viajante" aria-label="Resposta do viajante"><button class="btn">Enviar</button></form>');testform.onsubmit=e=>{e.preventDefault();const v=testform.elements.text.value.trim();if(!v)return;trial.messages.push([0,v]);const script=specialist?.questions||questions;if(step===script.length||/\b(humano|atendente|consultor)\b/i.test(v)){trial.messages.push([1,'Vou encaminhar seu atendimento para um consultor da agência.']);if(!specialist){trial.trip=trial.messages.filter(([out])=>!out).map(([,msg])=>msg);if(/\b(humano|atendente|consultor)\b/i.test(v))trial.trip.pop();trial.stage=0}trial.status=0;data.threads.unshift(trial);save();go('agent');openThread(trial.id);return}trial.messages.push([1,script[step++]]);testView()}}
+window.addEventListener('hashchange',()=>{
+ if(!teamStore)return;
+ if(location.hash==='#visao-geral')go('home');
+ if(location.hash==='#escritorio')go('office');
+ if(location.hash==='#agentes')go('agent');
+});
 const linkedChat=location.hash.match(/^#conversa=(\d{1,24})(?:%40|@)(lid|s\.whatsapp\.net)$/i);
 window.startCompanyPortal=async ()=>{
  const {connectTeam}=await import('/company-team.mjs');
  teamStore=await connectTeam(data.team,importSavedTeam);
  data.team=teamStore.team;data.teamOnServer=true;save();
- if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else render();
+ if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else render();
 Empresa.init().then(()=>{
   if(linkedChat && page==='home') openWhatsAppInbox('team',{jid:linkedChat[1]+'@'+linkedChat[2],name:linkedChat[1]});
 });
@@ -376,7 +388,7 @@ new MutationObserver(suggest).observe(document.getElementById('app'),{childList:
 function line(text,user=false,action){const item=document.createElement('div');item.className='dot-line'+(user?' dot-user':'');item.textContent=text;
  if(action){const b=document.createElement('button');b.type='button';b.className='dot-link';b.textContent=action[0];b.onclick=()=>{action[1]();if(!dialog.open){const target=document.getElementById('app');target.scrollIntoView({block:'start'});target.setAttribute('tabindex','-1');target.focus({preventScroll:true})}};item.append(b)}
  log.append(item);while(log.children.length>70)log.firstChild.remove();log.scrollTop=log.scrollHeight}
-async function answer(topic){const team=data.team, first=team.find(a=>a.licensed&&!a.paused)||team[0];
+async function answer(topic){const team=data.team.filter(a=>!a.archived), first=team.find(a=>a.licensed&&!a.paused)||team[0];
  if(topic==='wait'||topic==='summary'){
    const {counts}=await whatsappInboxRequest('?view=chats');
    const waiting=counts.waiting===1?'1 conversa aguarda resposta.':counts.waiting+' conversas aguardam resposta.';
@@ -389,10 +401,10 @@ async function answer(topic){const team=data.team, first=team.find(a=>a.licensed
  case 'integrations':return ['Cadastre os endpoints do portal e escolha quem pode consultar ou enviar cadastros.',['Abrir integrações',()=>go('integrations')]];
  case 'test':return first?['Podemos testar '+first.name+'. Responda como cliente para conferir a abertura e as perguntas seguintes.',['Testar '+first.name,()=>tryMember(first.id)]]:['Adicione um agente para começar.',['Adicionar agente',chooseModel]];
  case 'new':return ['Escolha o tipo de agente e personalize o nome, o objetivo e a primeira mensagem.',['Escolher tipo de agente',chooseModel]];
- case 'team':return ['Sua equipe tem '+team.length+' agente(s), com '+team.filter(a=>a.licensed&&!a.paused).length+' ativo(s) em teste. Em Configurar, você pode ajustar as perguntas e o tom de voz.',['Gerenciar agentes',()=>go('agent')]];
+ case 'team':return ['Sua equipe tem '+team.length+' agente(s), com '+team.filter(a=>a.licensed&&!a.paused).length+' ativo(s). Em Configurar, você pode ajustar as perguntas e o tom de voz.',['Gerenciar agentes',()=>go('agent')]];
  case 'auto':return ['Abra WhatsApp, selecione o agente em Respostas automáticas com Luna e ative o atendimento. Configure os termos de encaminhamento na ficha do agente.',['Abrir WhatsApp',()=>go('channel')]];
  case 'wa':return ['Abra WhatsApp para consultar a sessão. Clique em Conectar WhatsApp e escaneie pelo menu Aparelhos conectados do telefone.',['Abrir WhatsApp',()=>go('channel')]];
- case 'plan':return ['A mensalidade simulada desta equipe é '+money(monthly())+'. Em Configurações, na aba Assinatura, você pode conferir a composição do plano.',['Ver assinatura',()=>go('billing')]];
+ case 'plan':return ['Em Configurações, abra Assinatura para gerenciar as vagas da equipe. O Dot de Captação e Leads tem proposta separada.',['Ver assinatura',()=>go('billing')]];
  case 'quotes':return [data.threads.some(t=>t.trip)?'Há fichas de viagem no portal. Abra Cotações para consultar o pedido e atualizar a etapa.':'Ainda não há fichas de viagem neste painel. Elas aparecem quando o agente de viagens encaminha um pedido.',['Ver conversas',()=>inbox()]];
  default:return ['Você está em '+currentPage()+'. Posso consultar a fila, mostrar sua equipe, iniciar um teste ou orientar a conexão do WhatsApp.']
  }}
