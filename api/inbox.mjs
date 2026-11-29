@@ -1,5 +1,5 @@
 import {callWindows, fault, privateJid, uuid} from '../lib/wa-transport.mjs';
-import {lunaReply} from '../lib/luna.mjs';
+import {budgetMember,lunaBudget,meteredReply} from '../lib/luna-budget.mjs';
 import {lunaKey} from '../lib/luna-key.mjs';
 import {trialReply} from '../lib/agent-profile.mjs';
 
@@ -35,6 +35,12 @@ export async function handleInbox(req,res,relay) {
     }
     const params=new URL(req.url,'https://atenda.local').searchParams;
     const owner={id:user.id,email:user.email.toLowerCase()};
+    if(params.get('view')==='budget'&&['GET','POST'].includes(req.method)){
+      const id=params.get('id');await budgetMember(user.id,id);
+      const ledger=lunaBudget(user.id,id);
+      const input=req.method==='POST'?(typeof req.body==='string'?JSON.parse(req.body):req.body):null;
+      return json(200,input?await ledger.limits(input):await ledger.status());
+    }
     const channel=params.get('channel')||'';
     if(channel&&!uuid.test(channel))throw fault(400,'Identificador de número inválido.');
     const meta=!channel&&process.env.ATENDA_META_SEED&&isOwner?(await (await import('../lib/meta-store.mjs')).read('config'))?.data:null;
@@ -88,8 +94,17 @@ export async function handleInbox(req,res,relay) {
         if(!['trial','review'].includes(body.op)&&(typeof body.messageId!=='string'||!body.messageId||body.messageId.length>200))throw fault(400,'Mensagem inválida.');
         if(JSON.stringify(body).length>40000)throw fault(413,'Contexto muito longo.');
         const key=['trial','suggest'].includes(body.op)?await lunaKey():'';
-        if(!isOwner&&['trial','suggest'].includes(body.op)&&!key)throw fault(503,'O Luna ainda precisa de uma chave na administração.');
-        const draft=(p,h)=>lunaReply(p,h,{key});
+        if(['trial','suggest'].includes(body.op)&&!key)throw fault(503,'O Luna ainda precisa de uma chave na administração.');
+        const draft=async(profile,history)=>{
+          const member=await budgetMember(user.id,body.agent);
+          if(body.previewLevel&&body.op==='trial'){
+            if(!['standard','boost'].includes(body.previewLevel)||!Number.isInteger(body.previewLimit)||body.previewLimit<64||body.previewLimit>2048)throw fault(400,'Configuração de teste inválida.');
+            member.boost={level:body.previewLevel,limit:body.previewLimit};
+          }
+          const answer=await meteredReply({owner:user.id,member,profile,history,key});
+          if(answer.handoff&&body.op==='suggest')throw fault(409,'Sugestão indisponível. Confira o saldo do Dot ou responda manualmente.');
+          return answer;
+        };
         if(body.op==='trial'&&key)return json(200,await trialReply(draft,body.profile,body.history));
         if(body.op==='suggest'&&key){
           const result=await dispatch({op:'suggestContext',owner,jid:body.jid,profile:body.profile,messageId:body.messageId});

@@ -120,7 +120,7 @@ function configure(id){
  const modelSettings='<div data-model-settings '+(a.model===customModel?'':'hidden')+'>'+ (a.model===customModel?roleEditor(a):'')+'</div>';
  const localBoost=document.documentElement.hasAttribute('data-local-dot-boost');
  const boost=a.boost||{level:'standard',limit:512};
- const boostFields=localBoost?'<fieldset class="dot-boost"><legend>Raciocínio e consumo</legend><div class="dot-columns"><label class="field">Nível de raciocínio<select name="boostLevel"><option value="standard">Padrão</option><option value="boost">Boost</option></select></label><label class="field">Tokens por resposta<input type="number" required min="64" max="2048" step="1" name="boostLimit"></label></div><small>De 64 a 2.048 tokens de geração, incluindo raciocínio. A comparação faz duas gerações com o mesmo limite.</small><label class="field">Caso de teste<textarea data-boost-case rows="3" maxlength="1500" placeholder="Descreva o pedido do cliente"></textarea></label><div class="actions"><button type="button" class="btn light" data-run="one">Testar nível escolhido</button><button type="button" class="btn" data-run="both">Comparar Padrão e Boost</button></div><div data-boost-results aria-live="polite"></div></fieldset>':'';
+ const boostFields='<fieldset class="dot-boost"><legend>Raciocínio e consumo</legend><div class="dot-columns"><label class="field">Nível de raciocínio<select name="boostLevel"><option value="standard">Padrão</option><option value="boost">Boost</option></select></label><label class="field">Tokens por resposta<input type="number" required min="64" max="2048" step="1" name="boostLimit"></label></div><small>De 64 a 2.048 tokens de geração, incluindo raciocínio. A comparação faz duas gerações com o mesmo limite.</small><label class="field">Caso de teste<textarea data-boost-case rows="3" maxlength="1500" placeholder="Descreva o pedido do cliente"></textarea></label><div class="actions"><button type="button" class="btn light" data-run="one">Testar nível escolhido</button><button type="button" class="btn" data-run="both">Comparar Padrão e Boost</button></div><div data-boost-results aria-live="polite"></div></fieldset>';
  modal('Configurar Dot','<form id="memberForm" class="dot-editor">'+
    '<div class="editor-identity">'+dotAvatar(a)+'<div><small>'+esc(models[a.model].name)+'</small><h3>'+esc(a.name)+'</h3></div></div>'+
    '<fieldset><legend>Identidade e objetivo</legend>'+modelChoice+
@@ -137,27 +137,31 @@ function configure(id){
    field('Encaminhar para uma pessoa ao mencionar','handoff',a.handoff,true)+'<small>Separe os termos por vírgulas.</small></fieldset>'+
    '<div class="editor-save"><output role="status" data-error></output><button class="btn" type="submit">Salvar configuração</button></div></form>');
  const form=document.querySelector('#memberForm');
- if(localBoost){
+ {
    form.elements.boostLevel.value=boost.level;form.elements.boostLimit.value=boost.limit;
    const input=form.querySelector('[data-boost-case]'),results=form.querySelector('[data-boost-results]');
    const buttons=[...form.querySelectorAll('[data-run]')];
    let refreshBudget=async()=>{};
-   if(document.documentElement.hasAttribute('data-local-monthly-budget')){
+   if(!localBoost||document.documentElement.hasAttribute('data-local-monthly-budget')){
      const panel=document.createElement('div');panel.className='dot-budget';
-     panel.innerHTML='<h4>Consumo mensal</h4><div class="dot-columns"><label class="field">Teto do Dot (tokens)<input data-dot-cap type="number" min="0" max="100000000" step="1" required></label><label class="field">Teto da conta (tokens)<input data-account-cap type="number" min="0" max="100000000" step="1" required></label></div><p data-meter></p><small>O saldo é compartilhado entre Padrão e Boost. Ao zerar, a geração para até o próximo mês ou o aumento do teto.</small><button class="btn light" type="button" data-apply>Aplicar limites mensais</button><output role="status"></output>';
+     panel.innerHTML='<h4>Consumo mensal</h4><div class="dot-columns"><label class="field">Teto do Dot (tokens)<input data-dot-cap type="number" min="0" max="100000000" step="1"></label><label class="field">Teto da conta (tokens)<input data-account-cap type="number" min="0" max="100000000" step="1"></label></div><p data-meter></p><small>O saldo é compartilhado entre Padrão e Boost. Ao zerar, a geração para até o próximo mês ou o aumento do teto.</small><button class="btn light" type="button" data-apply>Aplicar limites mensais</button><output role="status"></output>';
      form.querySelector('[data-boost-case]').closest('label').before(panel);
      const dotCap=panel.querySelector('[data-dot-cap]'),acctCap=panel.querySelector('[data-account-cap]'),status=panel.querySelector('output'),apply=panel.querySelector('button');
      let saved;
      async function loadCaps(body){
-       const r=await fetch('/api/local-dot-budget?id='+encodeURIComponent(id),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
-       const v=await r.json();if(!r.ok)throw Error(v.error);
+       const options=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'};
+       let v;
+       if(localBoost){
+         const r=await fetch('/api/local-dot-budget?id='+encodeURIComponent(id),options);
+         v=await r.json();if(!r.ok)throw Error(v.error);
+       }else v=await whatsappInboxRequest('?view=budget&id='+encodeURIComponent(id),options,'');
        panel.querySelector('[data-meter]').textContent=v.month+' · Dot: '+v.dotUsed+' / '+v.dotLimit+' · Conta: '+v.accountUsed+' / '+v.accountLimit+' tokens utilizados ou reservados.';
        if(!saved||body){saved=v;dotCap.value=v.dotLimit;acctCap.value=v.accountLimit}
      }
      refreshBudget=()=>loadCaps().catch(e=>status.textContent=e.message);
      apply.disabled=true;refreshBudget().finally(()=>apply.disabled=false);
      apply.onclick=async()=>{
-       if(!saved||!dotCap.reportValidity()||!acctCap.reportValidity())return;
+       if(!saved||!dotCap.value||!acctCap.value||!dotCap.reportValidity()||!acctCap.reportValidity())return;
        apply.disabled=true;
        try{await loadCaps({dotLimit:dotCap.valueAsNumber,accountLimit:acctCap.valueAsNumber,previousDot:saved.dotLimit,previousAccount:saved.accountLimit});status.textContent='Limites aplicados.'}
        catch(e){status.textContent=e.message}finally{apply.disabled=false}
@@ -174,8 +178,14 @@ function configure(id){
        for(const level of levels){
          if(!form.isConnected||!dialog.open)break;
          const card=document.createElement('article'),title=document.createElement('strong'),reply=document.createElement('p');
-         title.textContent=level==='boost'?'Boost':'Padrão';reply.textContent='Gerando no computador…';card.append(title,reply);results.append(card);
+         title.textContent=level==='boost'?'Boost':'Padrão';reply.textContent=localBoost?'Gerando no computador…':'Consultando o Luna…';card.append(title,reply);results.append(card);
          try{
+           if(!localBoost){
+             const replyData=await agentRequest('trial',{agent:id,profile:agentProfile(a),history:[{fromMe:false,text:prompt}],previewLevel:level,previewLimit:limit});
+             reply.textContent=replyData.handoff?'Neste caso, a equipe assume com o histórico.':replyData.text;
+             if(replyData.tokens!=null){const stats=document.createElement('small');stats.textContent=replyData.tokens+' tokens gerados';card.append(stats)}
+             continue;
+           }
            const response=await fetch('/api/local-dot-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,profile,prompt,limit,level})});
            const value=await response.json();if(!response.ok)throw Error(value.error||'Teste indisponível.');
            reply.textContent=value.answer||'Limite atingido durante o raciocínio, antes da resposta.';
@@ -218,7 +228,7 @@ function configure(id){
  form.onchange=e=>{if(e.target.name==='role')e.target.closest('.member-function').querySelector('.field').hidden=!e.target.checked};
  form.onsubmit=async e=>{e.preventDefault();const values=new FormData(form);
  const v=Object.fromEntries(['name','goal','greeting','question','tone','pace','knowledge','handoff'].map(k=>[k,values.get(k)]));
- if(localBoost)v.boost={level:values.get('boostLevel'),limit:Number(values.get('boostLimit'))};
+ v.boost={level:values.get('boostLevel'),limit:Number(values.get('boostLimit'))};
  if(['name','goal','greeting'].some(k=>!v[k].trim()))return;
  if(isCustom()){
    v.model=customModel;
