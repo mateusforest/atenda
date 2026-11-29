@@ -92,10 +92,11 @@
         }).join(''):'')+'</div>'+(row.kind==='marketing'&&this.doc.canEdit!==false?'<button class="link" data-campaign="'+esc(row.id)+'" aria-label="Editar campanha '+esc(row.title)+'">Editar</button>':'')+
           (detail?'<span>'+esc(detail)+'</span>':'')+(row.remindAt&&!row.done?'<small>Lembrete pelo WhatsApp · '+esc(when.format(new Date(row.remindAt)))+'</small>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':this.doc.canEdit===false?'':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
       }).join('');
-      return '<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
+      const actions=cards?'<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
         (personal?'Registre seus gastos e organize seus compromissos.':'Organize campanhas, pendências contábeis e reuniões da equipe.')+'</p></div></div>'+
-        '<div class="dh-jobs">'+cards+'</div></section><section class="dh-agenda"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
-        '<p>'+(personal?'Visível apenas para você.':'Visível para quem tem acesso às rotinas desta empresa.')+'</p>'+(rows.length?'<ul>'+list+'</ul>':'<p class="dh-empty">'+
+        '<div class="dh-jobs">'+cards+'</div></section>':'';
+      return actions+'<section class="dh-agenda"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
+        '<p>'+(personal?'Visível apenas para você.':this.doc.canEdit===false?'Acesso de consulta · '+this.doc.allowed.map(kind=>work[kind].name).join(', '):'Visível para quem tem acesso às rotinas desta empresa.')+'</p>'+(rows.length?'<ul>'+list+'</ul>':'<p class="dh-empty">'+
         (personal?'Sua lista começa com uma despesa ou um compromisso.':this.doc.canEdit===false?'Nenhuma atividade nas suas áreas.':'Escolha um setor para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>';
     }
     addEntry(kind,existing){

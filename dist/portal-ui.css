@@ -368,5 +368,16 @@ dialog:has(.dot-library) .cardhead,dialog:has(.dot-editor) .cardhead {margin-bot
 #company-area button{font:inherit;border-radius:.6rem;border:1px solid #d5c8d7;background:transparent;color:inherit;padding:.45rem .65rem;cursor:pointer}
 #company-area button[aria-pressed=true]{background:#38203e;color:white;border-color:#38203e}
 #portal-space{font:inherit;max-width:min(36vw,21rem);padding:.55rem;border:1px solid #cdbdd0;border-radius:.65rem;background:var(--surface,#fff);color:inherit}
-.organizer-space .bar>.badge,.organizer-space .dot-box,.organizer-space .dot-toggle,.organizer-space .bar>a[href="/admin"]{display:none}
+.organizer-space .bar .badge,.organizer-space .dot-box,.organizer-space .dot-toggle,.organizer-space #nav{display:none}
+#portal-account-tools{display:contents}
+#company-area:empty{display:none}
 @media(max-width:760px){.bar:has(#portal-space){height:auto;flex-wrap:wrap;gap:8px}.bar #portal-space{max-width:70vw}.bar #space-settings{min-height:40px}}
+@media(max-width:720px){
+  .bar:has(#portal-space){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
+  .bar #portal-space{justify-self:end;padding:3px 8px;font-size:13px}
+  #company-area{grid-column:1/-1;display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column}
+  #company-area button{min-height:44px;line-height:1.2;font-size:14px}
+  #portal-account-tools{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+  body:has(.mobile-menu[aria-expanded="false"]) #portal-account-tools{display:none}
+  .mobile-menu,#portal-account-tools :is(a,button),aside .sidebtn{min-height:44px}
+}

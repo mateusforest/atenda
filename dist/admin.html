@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="same-origin"><title>Administração · Atenda</title><link rel="stylesheet" href="/admin.css"><script defer src="/conta.js"></script><script defer src="/admin.js"></script><link rel="icon" type="image/png" sizes="32x32" href="/dot-favicon-32.png"></head>
-<body><aside class="sidebar"><a class="brand" href="/admin"><i>a</i>atenda</a><nav aria-label="Administração">
+<body><aside class="sidebar"><a class="brand" href="/admin"><i>a</i>atenda</a><button id="admin-menu" class="light" type="button" aria-expanded="false" aria-controls="admin-nav" hidden>Menu</button><nav id="admin-nav" aria-label="Administração" hidden>
 <a href="#visao">Visão geral</a><a href="#contas">Contas e assinaturas</a><a href="#oficial">WhatsApp oficial</a><a href="#luna">Luna na nuvem</a><a href="#cobranca">Cobranças</a><a href="#meta">Integração Meta</a>
 </nav><a class="client-link" href="/portal">Ir para o portal do cliente ↗</a></aside><div class="content"><header><strong>Administração</strong><a class="portal" href="/portal">Central de atendimento ↗</a></header>
-<main><h1 id="page-title">Visão geral</h1><output id="access" role="status">Verificando acesso…</output>
+<main><h1 id="page-title" tabindex="-1">Administração</h1><output id="access" role="status">Verificando acesso…</output><button id="retry-access" class="light" hidden>Tentar novamente</button>
 <div id="workspace" hidden>
 <section id="visao" aria-label="Indicadores da administração">
 <div class="admin-metrics"><div>Contas na Atenda<strong id="m-accounts">—</strong></div><div>Leads da minha empresa<strong id="m-leads">—</strong></div><div>Atendimentos com a equipe<strong id="m-team">—</strong></div><div>Tarefas em aberto<strong id="m-tasks">—</strong></div></div>
@@ -33,5 +33,5 @@
 <div class="actions"><strong id="finance-state" class="badge">Consultando</strong><button id="finance-toggle" type="button" hidden>Ativar assessor financeiro</button></div>
 <details><summary>Últimos envios automáticos</summary><ul id="activity"></ul></details></section>
 <section id="contas"><div class="section-head"><h2>Contas cadastradas</h2><span id="count"></span></div><p id="billing-env"></p>
-<div class="scroll"><table><thead><tr><th>Empresa ou conta</th><th>Cadastro</th><th>Assinatura</th><th>Mensalidade</th></tr></thead><tbody id="accounts"></tbody></table></div>
+<div class="scroll" tabindex="0" role="region" aria-label="Tabela de contas e assinaturas"><table><thead><tr><th>Empresa ou conta</th><th>Cadastro</th><th>Assinatura</th><th>Mensalidade</th></tr></thead><tbody id="accounts"></tbody></table></div>
 <div class="actions"><button class="light" id="previous" hidden>Anterior</button><button class="light" id="next" hidden>Próxima</button><button class="light" id="reload">Atualizar contas</button></div><output id="account-message" role="status"></output></section></div></main></div></body></html>
