@@ -41,6 +41,7 @@
     try{
       const token=await AtendaAuth.access();
       const res=await fetch('/api/admin?action='+action,{method:body?'POST':'GET',cache:'no-store',
+        signal:action==='access'?AbortSignal.timeout(15000):undefined,
         headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
       const data=await res.json();
       if(!res.ok)throw Object.assign(Error(data.error||'Falha ao consultar a administração.'),{status:res.status});
@@ -143,7 +144,10 @@
     const access=await api('access');
     if(access.admin!==true)throw Error('A administração não confirmou o acesso.');
   }catch(e){
-    if(!denial(e)){el('access').textContent=e.message;el('retry-access').hidden=false}
+    if(!denial(e)){
+      el('access').textContent=e.name==='TimeoutError'?'A verificação de acesso demorou. Tente novamente.':e.message;
+      el('retry-access').hidden=false;
+    }
     return;
   }
   showWorkspace(true);selectPage();el('access').textContent='';

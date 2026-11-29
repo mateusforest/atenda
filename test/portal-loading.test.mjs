@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+const script = name => readFileSync(new URL('../dist/'+name, import.meta.url), 'utf8');
+const company = script('empresa.js');
+const admin = script('admin.js');
+
+test('abrir Meu painel durante a primeira leitura reaproveita a consulta e preserva a próxima tela', async () => {
+  let reads = 0, renders = 0;
+  const response = Promise.withResolvers();
+  const heading = {};
+  const context = vm.createContext({
+    document:{addEventListener(){}, querySelector(){return heading}},
+    AtendaAuth:{session:{access_token:'test'}, access:async ()=>'test'},
+    fetch:async ()=>{reads++;return Response.json(await response.promise)},
+    AbortSignal, page:'home', data:{workspace:'Empresa'}, render(){renders++}
+  });
+  const portal = vm.runInContext(company+'\nEmpresa', context);
+  const opening = portal.init();
+  context.page = 'panel';
+  const openingPanel = portal.init();
+  context.page = 'office';
+  const snapshot = {email:'conta@example.test',state:{profile:{company:'Empresa de teste'}},rev:'1'};
+  response.resolve(snapshot);
+  await Promise.all([opening,openingPanel]);
+  assert.equal(reads,1);
+  assert.equal(renders,0);
+  assert.equal(portal.company,'Empresa de teste');
+  assert.equal(heading.textContent,'Empresa de teste');
+  context.page = 'panel';
+  await portal.init();
+  assert.equal(reads,2);
+  assert.equal(renders,0);
+  snapshot.rev='2';
+  await portal.init();
+  assert.equal(renders,1);
+});
+
+function adminPage(fetch, signal=AbortSignal) {
+  const html = script('admin.html');
+  const fields = new Map();
+  for (const tag of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
+    fields.set(tag[1],{
+      hidden:/\bhidden\b/.test(tag[0]),addEventListener(){},setAttribute(){},replaceChildren(){},append(){}
+    });
+  }
+  const nav = [...html.matchAll(/<a href="(#[a-z]+)">([^<]+)<\/a>/g)]
+    .map(([,hash,textContent])=>({hash,textContent,setAttribute(){},removeAttribute(){}}));
+  const done = vm.runInNewContext(admin,{
+    document:{getElementById:id=>fields.get(id),querySelectorAll:()=>nav,createElement:()=>({})},
+    addEventListener(){}, location:{hash:'#contas'}, window:{scrollTo(){}},
+    clearTimeout(){},setTimeout(){},AtendaAuth:{restore:async()=>true,access:async()=>'test'},
+    AbortSignal:signal,fetch
+  });
+  return {done,fields};
+}
+
+test('administração aguarda a autorização e permite repetir uma verificação que expirou', async () => {
+  const controller = new AbortController();
+  const actions = [];
+  const {done,fields} = adminPage(async (url,options)=>{
+    actions.push(url);
+    assert.equal(options.signal,controller.signal);
+    return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true}));
+  },{timeout:()=>controller.signal});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(fields.get('workspace').hidden,true);
+  assert.deepEqual(actions,['/api/admin?action=access']);
+  controller.abort(new DOMException('Expirou','TimeoutError'));
+  await done;
+  assert.equal(fields.get('workspace').hidden,true);
+  assert.equal(fields.get('admin-nav').hidden,true);
+  assert.equal(fields.get('retry-access').hidden,false);
+  assert.match(fields.get('access').textContent,/demorou/i);
+});
+
+test('a tela do titular abre Contas após a confirmação e mantém as demais seções recolhidas', async () => {
+  const gate = Promise.withResolvers(), actions = [];
+  const replies = {
+    overview:{offset:0,total:1,accounts:[],metrics:{leads:3}},
+    luna:{configured:true},channel:{state:'connected',enabled:true},meta:{configured:false}
+  };
+  const {done,fields} = adminPage(async (url,options)=>{
+    const action = new URL(url,'https://example.test').searchParams.get('action');
+    actions.push(action);
+    assert.equal(options.method,'GET');
+    if (action==='access') return gate.promise;
+    return Response.json(replies[action]);
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(actions,['access']);
+  assert.equal(fields.get('workspace').hidden,true);
+  gate.resolve(Response.json({admin:true}));
+  await done;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(fields.get('admin-nav').hidden,false);
+  assert.equal(fields.get('workspace').hidden,false);
+  assert.equal(fields.get('contas').hidden,false);
+  assert.equal(fields.get('visao').hidden,true);
+  assert.equal(fields.get('page-title').textContent,'Contas e assinaturas');
+  assert.equal(fields.get('count').textContent,'1 conta');
+  assert.equal(fields.get('m-leads').textContent,3);
+});
+
+test('selecionar a área ativa preserva a página e trocar de área continua funcionando', async () => {
+  const navigations=[], stored=new Map();
+  const values={preferences:{state:{space:'company',customer:true,internal:true}},directory:{companies:[]}};
+  const element=()=>({replaceChildren(){},append(){},setAttribute(){}});
+  const context={
+    URLSearchParams,document:{getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
+    location:{search:'',hash:'',reload:()=>navigations.push('reload')},
+    history:{replaceState:(_state,_title,url)=>navigations.push(url)},
+    sessionStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
+    AtendaAuth:{user:{id:'owner'},access:async()=>'test',remember(){}},
+    fetch:async url=>Response.json(values[new URL(url,'https://example.test').searchParams.get('scope')])
+  };
+  const spaces=vm.runInNewContext(script('portal-spaces.js')+'\nPortalSpaces',context);
+  await spaces.init();
+  spaces.switchTo('customer');
+  assert.deepEqual(navigations,[]);
+  spaces.switchTo('internal');
+  assert.equal(stored.get('atenda.espaco.owner'),'internal');
+  assert.deepEqual(navigations,['/portal#visao-geral','reload']);
+});

@@ -46,7 +46,7 @@ const PortalSpaces=(()=>{
   }
   function switchTo(value){
     if(companies.some(c=>c.id===value)){location.assign('/portal?empresa='+encodeURIComponent(value));return}
-    if(shared||prefs.state.space!=='company'||!['customer','internal'].includes(value)||!prefs.state[value])return;
+    if(value===mode||shared||prefs.state.space!=='company'||!['customer','internal'].includes(value)||!prefs.state[value])return;
     sessionStorage.setItem(selectionKey,value);
     history.replaceState(null,'','/portal#visao-geral');location.reload();
   }
