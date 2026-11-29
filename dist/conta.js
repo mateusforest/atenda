@@ -3,10 +3,44 @@ const AtendaAuth = (() => {
   let session = null;
   let config, refreshing, user;
   try { session = JSON.parse(sessionStorage.getItem(storageKey)); } catch {}
+  const groupKey='atenda.contas.sessoes';
+  function readJSON(storage,key,fallback){try{return JSON.parse(storage.getItem(key))||fallback}catch{return fallback}}
+  function group(){return readJSON(sessionStorage,groupKey,null)}
+  function remember(identity,type){
+    if(!session||!identity?.id)return;
+    const g=group()||{root:identity.id,sessions:{}};
+    g.sessions[identity.id]=session;
+    sessionStorage.setItem(groupKey,JSON.stringify(g));
+    const key='atenda.contas.nomes.'+g.root;
+    const names=readJSON(localStorage,key,{});
+    names[identity.id]={id:identity.id,email:identity.email,type:type||names[identity.id]?.type||''};
+    localStorage.setItem(key,JSON.stringify(names));
+  }
+  function accounts(){
+    const g=group();
+    return g?Object.values(readJSON(localStorage,'atenda.contas.nomes.'+g.root,{})):[];
+  }
+  async function selectAccount(id){
+    const g=group(),other=g?.sessions[id];
+    if(!other)return false;
+    let candidate=other;
+    try{
+      if(other.expires_at<Date.now()/1000+60)candidate=await request('token?grant_type=refresh_token','POST',{refresh_token:other.refresh_token});
+      const identity=await request('user','GET',undefined,candidate.access_token);
+      if(identity.id!==id)throw Error('Confira a conta selecionada.');
+      if(user)remember(user);
+      user=identity;save(candidate);remember(identity);
+      return true;
+    }catch(e){
+      if(![400,401,403].includes(e.status))throw e;
+      delete g.sessions[id];sessionStorage.setItem(groupKey,JSON.stringify(g));return false;
+    }
+  }
   function clear(){
     session = null;
     user = null;
     sessionStorage.removeItem(storageKey);
+    sessionStorage.removeItem(groupKey);
   }
   function save(result){
     if(!result.access_token || !result.refresh_token) throw Error('O serviço de conta não retornou uma sessão válida.');
@@ -43,7 +77,7 @@ const AtendaAuth = (() => {
       const old=session;
       refreshing??=request('token?grant_type=refresh_token','POST',{refresh_token:old.refresh_token}).then(result=>{
         if(session!==old)throw Error('A sessão mudou. Entre novamente.');
-        save(result);
+        save(result);if(user)remember(user);
       }).catch(e=>{if(session===old&&[400,401,403].includes(e.status))clear();throw e}).finally(()=>refreshing=null);
       await refreshing;
     }
@@ -54,14 +88,16 @@ const AtendaAuth = (() => {
     try {
       const identity=await request('user','GET',undefined,token);
       if(!identity.id)throw Object.assign(Error('Sessão inválida.'),{status:401});
+      if(session?.access_token!==token)throw Error('A conta mudou. Reabra o portal.');
       user=identity;
+      remember(identity);
       return identity;
     } catch(e){if([401,403].includes(e.status))clear();throw e}
   }
   async function logout(){
-    const token=session?.access_token;
+    const tokens=new Set([session?.access_token,...Object.values(group()?.sessions||{}).map(s=>s.access_token)].filter(Boolean));
     clear();
-    if(token)await request('logout?scope=local','POST',undefined,token).catch(()=>{});
+    await Promise.allSettled([...tokens].map(token=>request('logout?scope=local','POST',undefined,token)));
   }
-  return {request,access,verify,save,clear,logout,get session(){return session}, get user(){return user}};
+  return {request,access,verify,save,clear,logout,accounts,selectAccount,remember,get session(){return session}, get user(){return user}};
 })();

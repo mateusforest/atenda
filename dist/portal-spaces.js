@@ -20,65 +20,98 @@ const PortalSpaces=(()=>{
     if(shared){await request('spaces','directory',{},owner);mode='internal';}
     companies=(await request('spaces','directory')).companies;
     if(shared&&!companies.some(c=>c.id===owner))throw Error('O acesso a esta empresa está indisponível.');
+    AtendaAuth.remember(user,prefs.state.space);
     if(!shared){
-      const businessLink=/^#(?:escritorio|assinatura|agentes|conversa=)/.test(location.hash);
-      const preferred=businessLink&&prefs.state.customer?'customer':sessionStorage.getItem(selectionKey)||(prefs.state.space==='personal'?'personal':'customer');
-      mode=preferred==='personal'?'personal':preferred==='internal'&&prefs.state.internal?'internal':prefs.state.customer?'customer':'internal';
+      const deep=/^#(?:escritorio|assinatura|agentes|conversa=)/.test(location.hash);
+      mode=prefs.state.space==='personal'?'personal':prefs.state.internal&&(!prefs.state.customer||!deep&&sessionStorage.getItem(selectionKey)==='internal')?'internal':'customer';
     }
-    const select=document.getElementById('portal-space');
-    select.onchange=()=>switchTo(select.value==='company'?(prefs.state.customer?'customer':'internal'):select.value);
-    document.getElementById('space-settings').onclick=settings;
+    document.getElementById('space-settings').onclick=shared?()=>location.assign('/portal'):settings;
     header();
   }
   function header(){
-    const select=document.getElementById('portal-space');
     if(!prefs)return;
-    const options=[['personal','Meu espaço pessoal']];
-    const company=typeof Empresa!=='undefined'&&Empresa.company||'Minha empresa';
-    options.push(['company',company]);
-    for(const c of companies)options.push([c.id,c.name+' · Equipe']);
-    select.replaceChildren(...options.map(([v,t])=>new Option(t,v)));
-    select.value=shared?owner:mode==='personal'?'personal':'company';
+    const badge=document.getElementById('portal-space');
+    badge.textContent=shared?'Equipe convidada':prefs.state.space==='personal'?'Pessoal':'Empresa';
+    const area=document.getElementById('company-area');
+    area.replaceChildren();
+    if(!shared&&prefs.state.space==='company'){
+      for(const [id,label] of [['customer','Atendimento a clientes'],['internal','Rotinas da equipe']]){
+        if(!prefs.state[id])continue;
+        const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-pressed',String(mode===id));b.onclick=()=>switchTo(id);area.append(b);
+      }
+    }
+    const account=document.getElementById('space-settings');
+    account.textContent=shared?'Voltar à minha conta':'Trocar conta';
     document.body.classList.toggle('organizer-space',mode!=='customer');
-    document.getElementById('space-settings').hidden=shared;
   }
   function switchTo(value){
     if(companies.some(c=>c.id===value)){location.assign('/portal?empresa='+encodeURIComponent(value));return}
+    if(shared||prefs.state.space!=='company'||!['customer','internal'].includes(value)||!prefs.state[value])return;
     sessionStorage.setItem(selectionKey,value);
     history.replaceState(null,'','/portal#visao-geral');location.reload();
   }
-  async function settings(){
-    modal('Meus espaços','<form class="stack" id="scope-settings"><label class="field">Abrir ao entrar<select name="start"><option value="personal">Meu espaço pessoal</option><option value="company">Minha empresa</option></select></label><fieldset><legend>Áreas da minha empresa</legend><label><input type="checkbox" name="customer"> Atendimento a clientes</label><br><label><input type="checkbox" name="internal"> Rotinas internas</label></fieldset><button class="btn">Salvar</button><output role="status"></output></form>');
-    const f=dc.querySelector('form');f.elements.start.value=prefs.state.space;
-    for(const k of ['customer','internal'])f.elements[k].checked=prefs.state[k];
-    f.onsubmit=async e=>{e.preventDefault();const button=f.querySelector('button');button.disabled=true;
-      try{const value={space:f.elements.start.value,customer:f.elements.customer.checked,internal:f.elements.internal.checked};
-        prefs=await request('spaces','preferences',{rev:prefs.rev,value});
-        sessionStorage.removeItem(selectionKey);location.reload();
-      }catch(error){f.querySelector('output').textContent=error.message;button.disabled=false}
+  function settings(){
+    if(shared)return;
+    const names={personal:'Pessoal',company:'Empresa'};
+    const list=AtendaAuth.accounts().map(a=>'<button class="ws-row" type="button" data-account="'+esc(a.id)+'" '+(a.id===AtendaAuth.user.id?'disabled':'')+'><span><b>'+esc(a.email)+'</b><small>'+esc(names[a.type]||'Conta Atenda')+'</small></span>'+(a.id===AtendaAuth.user.id?'Conta atual':'Entrar')+'</button>').join('');
+    modal('Contas conectadas','<div class="stack" id="account-options">'+list+
+      '<a class="btn" href="/login?conectar=1">Conectar outra conta</a>'+
+      (companies.length?'<h3>Equipes com acesso</h3>'+companies.map(c=>'<a class="btn light" href="/portal?empresa='+encodeURIComponent(c.id)+'">'+esc(c.name)+'</a>').join(''):'')+
+      (prefs.state.space==='company'?'<details><summary>Áreas desta empresa</summary><form class="stack"><label><input type="checkbox" name="customer"> Atendimento a clientes</label><label><input type="checkbox" name="internal"> Rotinas da equipe</label><button class="btn">Salvar áreas</button></form></details>':'')+
+      (prefs.hasArchive?'<button class="btn light" data-archive>Baixar meus registros pessoais anteriores</button>':'')+'<output role="status"></output></div>');
+    const box=dc.querySelector('#account-options');
+    const archive=box.querySelector('[data-archive]');
+    if(archive)archive.onclick=async()=>{try{
+      const data=await request('spaces','legacy-personal');
+      const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+      a.href=url;a.download='registros-pessoais-atenda.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){box.querySelector('output').textContent=e.message}};
+    for(const b of box.querySelectorAll('[data-account]'))b.onclick=async()=>{
+      if(box.dataset.busy)return;box.dataset.busy='1';
+      try{
+        if(await AtendaAuth.selectAccount(b.dataset.account)){location.replace('/portal');return}
+        const account=AtendaAuth.accounts().find(a=>a.id===b.dataset.account);
+        sessionStorage.setItem('atenda.conectar.email',account?.email||'');location.assign('/login?conectar=1');
+      }catch(e){box.querySelector('output').textContent=e.message}finally{delete box.dataset.busy}
     };
+    const f=box.querySelector('form');
+    if(f){
+      for(const k of ['customer','internal'])f.elements[k].checked=prefs.state[k];
+      f.onsubmit=async e=>{e.preventDefault();try{
+        await request('spaces','preferences',{rev:prefs.rev,value:{space:'company',customer:f.elements.customer.checked,internal:f.elements.internal.checked}});location.reload();
+      }catch(error){box.querySelector('output').textContent=error.message}};
+    }
   }
   async function members(){
-    modal('Acesso às rotinas internas','<div class="stack" id="space-members"><output role="status">Consultando acessos…</output></div>');
+    if(shared)return;
+    modal('Acesso da equipe','<div class="stack" id="space-members"><output role="status">Consultando acessos…</output></div>');
     const box=dc.querySelector('#space-members');
+    const labels={marketing:'Marketing',accounting:'Contabilidade',meeting:'Reuniões da equipe'};
     try{
       let doc=await request('spaces','members');
       function draw(){
-        box.innerHTML='<p>Autorize o e-mail usado na Atenda e compartilhe o link da equipe.</p><label class="field">Link da equipe<input readonly></label><form class="stack"><label class="field">E-mail do colega<input name="email" type="email" required></label><button class="btn">Autorizar acesso</button></form><ul></ul><output role="status"></output>';
+        box.innerHTML='<label class="field">Link para a equipe<input readonly></label><form class="stack"><label class="field">E-mail de acesso do colega<input name="email" type="email" required></label>'+
+          '<fieldset><legend>Áreas permitidas</legend>'+Object.entries(labels).map(([id,label])=>'<label><input type="checkbox" name="kind" value="'+id+'"> '+label+'</label> ').join('')+'</fieldset>'+
+          '<label class="field">Permissão<select name="level"><option value="read">Consultar</option><option value="edit">Consultar e editar</option></select></label><button class="btn">Salvar acesso</button></form><ul></ul><output role="status"></output>';
         box.querySelector('input[readonly]').value=location.origin+'/portal?empresa='+encodeURIComponent(owner);
-        const list=box.querySelector('ul');
+        const f=box.querySelector('form');
         for(const email of doc.state.emails){
-          const li=document.createElement('li'),b=document.createElement('button');b.className='link';b.textContent='Remover acesso';b.onclick=()=>change('remove',email);
-          li.append(email+' ',b);list.append(li);
+          const g=doc.state.permissions?.[email]||{kinds:Object.keys(labels),edit:true};
+          const li=document.createElement('li'),edit=document.createElement('button'),remove=document.createElement('button');
+          edit.className=remove.className='link';edit.textContent='Editar acesso';remove.textContent='Remover';
+          edit.onclick=()=>{f.elements.email.value=email;f.elements.level.value=g.edit?'edit':'read';for(const input of f.querySelectorAll('[name=kind]'))input.checked=g.kinds.includes(input.value)};
+          remove.onclick=()=>change({op:'remove',email});
+          li.append(email+' · '+g.kinds.map(k=>labels[k]).join(', ')+' · '+(g.edit?'Edição':'Consulta')+' ',edit,' ',remove);
+          box.querySelector('ul').append(li);
         }
-        box.querySelector('form').onsubmit=e=>{e.preventDefault();change('allow',e.target.elements.email.value)};
+        f.onsubmit=e=>{e.preventDefault();change({op:'allow',email:f.elements.email.value,kinds:new FormData(f).getAll('kind'),edit:f.elements.level.value==='edit'})};
       }
-      async function change(op,email){
-        try{doc=await request('spaces','members',{rev:doc.rev,op,email});draw()}
+      async function change(input){
+        try{doc=await request('spaces','members',{rev:doc.rev,...input});draw();box.querySelector('output').textContent='Acesso atualizado.'}
         catch(e){box.querySelector('output').textContent=e.message}
       }
       draw();
     }catch(e){box.querySelector('output').textContent=e.message}
   }
-  return {init,header,settings,members,request,switchTo,get areas(){return prefs?.state||{}},get mode(){return mode},get owner(){return owner},get shared(){return shared}};
+  return {init,header,settings,members,request,switchTo,get areas(){return prefs?.state||{}},get mode(){return mode},get owner(){return owner},get shared(){return shared},get companyName(){return companies.find(c=>c.id===owner)?.name}};
 })();

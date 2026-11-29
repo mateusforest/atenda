@@ -17,16 +17,17 @@ function storage(){
 }
 const user=name=>({id:randomUUID(),email:name+'@example.test',email_confirmed_at:'confirmed'});
 test('espaços isolam duas contas, migram sem duplicar e revogam a escrita compartilhada',async()=>{
-  const db=storage(),alice=user('alice'),bob=user('bob');
+  const db=storage(),alice=user('alice'),bob=user('bob'),personal={...user('pessoal'),user_metadata:{atenda_spaces:{space:'personal'}}};
   const resource=(who,scope,body,owner=who.id)=>spaceResource(who,scope,body?'POST':'GET',body,owner,db);
   const row={id:randomUUID(),kind:'expense',title:'Mercado',amount:10,created:100};
-  const saved=await resource(alice,'personal',{op:'append',rev:'',rows:[row]});
-  const twice=await resource(alice,'personal',{op:'append',rev:saved.rev,rows:[row]});
+  const saved=await resource(personal,'personal',{op:'append',rev:'',rows:[row]});
+  const twice=await resource(personal,'personal',{op:'append',rev:saved.rev,rows:[row]});
   assert.equal(twice.state.records.length,1);
-  assert.deepEqual((await resource(bob,'personal')).state.records,[]);
+  await assert.rejects(resource(bob,'personal'),{status:403});
+  await assert.rejects(resource(personal,'internal'),{status:403});
   await assert.rejects(resource(bob,'personal',null,alice.id),{status:403});
   await assert.rejects(resource(bob,'internal',null,alice.id),{status:403});
-  const grant=await resource(alice,'members',{rev:'',op:'allow',email:bob.email});
+  const grant=await resource(alice,'members',{rev:'',op:'allow',email:bob.email,kinds:['accounting'],edit:true});
   await resource(bob,'directory',{},alice.id);
   assert.deepEqual((await resource(bob,'directory')).companies.map(c=>c.id),[alice.id]);
   const shared=await resource(bob,'internal',{rev:'',op:'append',rows:[{...row,kind:'accounting'}]},alice.id);
@@ -36,6 +37,24 @@ test('espaços isolam duas contas, migram sem duplicar e revogam a escrita compa
   await resource(alice,'members',{rev:grant.rev,op:'remove',email:bob.email});
   assert.deepEqual((await resource(bob,'directory')).companies,[]);
   await assert.rejects(resource(bob,'internal',{rev:shared.rev,op:'complete',id:row.id},alice.id),{status:403});
+});
+test('campanha antiga preserva id e conclusão, campos e permissões são validados em leituras e gravações',async()=>{
+  const db=storage(),owner=user('empresa'),colleague=user('colega');
+  const path='empresas/'+owner.id+'/rotinas.json',campaign={id:randomUUID(),title:'teste',kind:'marketing',created:100,done:true};
+  const hidden={...campaign,id:randomUUID(),kind:'accounting',title:'Contabilidade privada'};
+  await db.store(path,{records:[campaign,hidden]},'');
+  const req=(u,scope,body)=>spaceResource(u,scope,body?'POST':'GET',body,owner.id,db);
+  let grants=await req(owner,'members',{op:'allow',rev:'',email:colleague.email,kinds:['marketing'],edit:false});
+  let team=await req(colleague,'internal');
+  assert.deepEqual(team.state.records,[campaign]);assert.equal(team.canEdit,false);
+  const update={op:'edit',id:campaign.id,value:{title:'teste',responsible:'Mateus',channel:'Instagram',plannedDate:'2027-01-12',nextAction:'Revisar texto'}};
+  await assert.rejects(req(colleague,'internal',{...update,rev:team.rev}),{status:403});
+  await req(owner,'members',{op:'allow',rev:grants.rev,email:colleague.email,kinds:['marketing'],edit:true});
+  await assert.rejects(req(colleague,'internal',{op:'complete',id:hidden.id,rev:team.rev}),{status:403});
+  team=await req(colleague,'internal',{...update,rev:team.rev});
+  assert.deepEqual(team.state.records,[{...campaign,...update.value}]);assert.equal((await req(owner,'internal')).state.records.length,2);
+  await assert.rejects(req(colleague,'members'),{status:403});
+  const prefs=await req(owner,'preferences');await assert.rejects(req(owner,'preferences',{value:{space:'personal'},rev:prefs.rev}),{status:409});
 });
 test('mesa publicada roteia no mesmo número, conserva o assunto e pausa para a equipe',async()=>{
   const company=user('empresa'),other=user('outra'),db=new DatabaseSync(':memory:'),store=storage();

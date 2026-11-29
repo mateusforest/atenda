@@ -20,7 +20,11 @@ async function signup(body){
   const result=await r.json();
   if(!r.ok)throw fault(r.status===429?429:400,r.status===429?'Aguarde antes de tentar outro cadastro.':'O serviço de contas recusou o cadastro. Confira o e-mail e a senha.');
   const user=result.user||result;
-  if(uuid.test(user.id)&&(result.access_token||user.identities?.length))await registerAccount(user,true);
+  if(uuid.test(user.id)&&(result.access_token||user.identities?.length)){
+    const {setSignupType}=await import('../lib/account-type.mjs');
+    await setSignupType(user.id,spaces.space);
+    await registerAccount(user,true);
+  }
   return result.access_token?{access_token:result.access_token,refresh_token:result.refresh_token,expires_at:result.expires_at,expires_in:result.expires_in}:{accepted:true};
 }
 export default async function admin(req,res){

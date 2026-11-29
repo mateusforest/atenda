@@ -23,6 +23,8 @@ export async function handleInbox(req,res,relay) {
     if(!auth.ok) throw fault([401,403].includes(auth.status)?401:503,'Não foi possível validar a conta.');
     const user=await auth.json();
     if(!uuid.test(user.id)||!user.email_confirmed_at)throw fault(403,'Confirme seu e-mail para acessar a Atenda.');
+    const {requireCompany}=await import('../lib/account-type.mjs');
+    await requireCompany(user);
     const isOwner=user.email?.toLowerCase()===WA_OWNER_EMAIL.toLowerCase();
     if(!isOwner){
       const b=req.method==='POST'&&(typeof req.body==='string'?JSON.parse(req.body):req.body);

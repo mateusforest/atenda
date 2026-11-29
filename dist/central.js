@@ -276,7 +276,7 @@ function nav() {
   document.querySelector('#nav').innerHTML = Object.entries(labels).filter(([key])=>key!=='agent').map(([key, label]) => {
     const indicator = key === 'channel' ? '<wa-session-indicator compact></wa-session-indicator>' : '';
     return `<button type="button" class="sidebtn ${current === key ? 'on' : ''}" ${current === key ? 'aria-current="page"' : ''} onclick="go('${key}')">${icon(key)}<span>${label}</span>${indicator}</button>`;
-  }).join('')+(PortalSpaces.areas.internal?'<button class="sidebtn" onclick="PortalSpaces.switchTo(&quot;internal&quot;)">'+icon('panel')+' Rotinas internas</button>':'');
+  }).join('');
 }
 function title(h,p){return '<h1>'+h+'</h1><p class="sub">'+p+'</p>'}
 function badge(s){return '<span class="tag '+(['wait','bot','',''][s])+'">'+states[s]+'</span>'}
@@ -354,9 +354,8 @@ document.addEventListener('atenda-reply-setup',replySetup);
 function render(){
  PortalSpaces.header();
  if(PortalSpaces.mode!=='customer'){
-   page='home';document.querySelector('#nav').innerHTML=PortalSpaces.mode==='internal'&&!PortalSpaces.shared&&PortalSpaces.areas.customer?
-     '<button class="sidebtn" onclick="PortalSpaces.switchTo(&quot;customer&quot;)">'+icon('home')+' Atendimento a clientes</button>':'';
-   document.querySelector('.bar > strong').textContent=PortalSpaces.mode==='personal'?'Pessoal':'Rotinas internas';
+   page='home';document.querySelector('#nav').innerHTML='';
+   document.querySelector('.bar > strong').textContent=PortalSpaces.shared?PortalSpaces.companyName||'Equipe':AtendaAuth.user.email;
    document.querySelector('#app').innerHTML=home();return;
  }
  document.querySelector(".bar strong").textContent=Empresa.company||data.workspace;document.querySelector(".bar .badge").textContent=Empresa.privatePage?(Empresa.logged?"Área privada":"Acesso por conta"):(["home","chat","channel","agent"].includes(page)?"Atendimento":"Demonstração");nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
