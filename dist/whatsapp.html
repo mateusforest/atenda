@@ -4,21 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WhatsApp · Atenda</title>
+  <link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/brand.css">
   <style>
     * {box-sizing:border-box}
-    body {margin:0;background:#f5f0f8;color:#302438;font:1rem/1.55 system-ui,sans-serif}
-    header {padding:1rem max(5vw,1rem);border-bottom:1px solid #ded4e5;font-size:1.4rem;font-weight:750}
+    body {margin:0;background:var(--color-paper);color:var(--color-ink);font:var(--text-md)/1.55 var(--font-sans)}
+    header {padding:1rem max(5vw,1rem);border-bottom:1px solid var(--color-line);font-size:var(--text-xl);font-weight:var(--weight-bold)}
     main {max-width:36rem;margin:clamp(1.5rem,8vh,5rem) auto;padding:0 1rem}
-    h1 {font-size:2rem;margin:0 0 1rem}
-    section {padding:clamp(1rem,5vw,2rem);background:white;border:1px solid #ded4e5;border-radius:1rem}
-    h2 {font-size:1.2rem;margin:0}
+    h1 {font-size:var(--text-2xl);margin:0 0 1rem}
+    section {padding:clamp(1rem,5vw,2rem);background:white;border:1px solid var(--color-line);border-radius:1rem}
+    h2 {font-size:var(--text-lg);margin:0}
     img {max-width:100%;height:auto;image-rendering:pixelated}
-    .btn {border:0;border-radius:.6rem;padding:.8rem 1.2rem;background:#513465;color:white;font:inherit;font-weight:650;cursor:pointer}
+    .btn {border:0;border-radius:.6rem;padding:.8rem 1.2rem;background:var(--color-brand);color:white;font:inherit;font-weight:var(--weight-bold);cursor:pointer}
   </style>
   <script defer src="/whatsapp-channel.js"></script>
 <link rel="icon" type="image/png" sizes="32x32" href="/dot-favicon-32.png"><link rel="stylesheet" href="/workspace-ui.css"></head>
 <body class="channel-space">
-  <header><a class="channel-brand" href="/" aria-label="Atenda, página inicial"><i aria-hidden="true">a</i>atenda</a></header>
+  <header><a class="brand" href="/" aria-label="Atenda, página inicial"><i aria-hidden="true">a</i>atenda</a></header>
   <main><div class="workspace-hero"><div class="workspace-intro"><h1>WhatsApp</h1><p>Conecte seu número e acompanhe a conexão.</p></div><div class="workspace-art" aria-hidden="true"></div></div><section><h2>Conexão do número</h2><atenda-whatsapp></atenda-whatsapp></section></main>
 </body>
 </html>

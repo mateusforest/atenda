@@ -1,0 +1,86 @@
+/* Atenda: variáveis de design compartilhadas. Carregue este arquivo antes de qualquer outro CSS. */
+:root {
+  /* Tinta */
+  --color-ink: #352338;
+  --color-ink-2: #66596b;
+  /* Marca (ameixa) */
+  --color-brand: #382540;
+  --color-brand-hover: #402a49;
+  --color-accent: #664073;
+  --color-on-brand: #f4e9fc;
+  --color-on-brand-2: #eadceb;
+  /* Linhas */
+  --color-line: #e1d7df;
+  --color-line-strong: #beadbf;
+  /* Papel e superfícies */
+  --color-paper: #faf7f2;
+  --color-surface: #fffdfa;
+  --color-surface-soft: #f7f2f7;
+  --color-surface-tint: #f1eaf2;
+  --color-surface-strong: #e9dced;
+  /* Foco */
+  --color-focus: #875290;
+  /* Estados */
+  --color-success: #216344;
+  --color-success-bg: #e4f5eb;
+  --color-warning: #7f571b;
+  --color-warning-bg: #fcf1d9;
+  --color-error: #8e4349;
+  --color-error-bg: #f7eaea;
+
+  /* Tipografia: fontes do sistema, nenhuma fonte web é carregada */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-serif: Georgia, "Times New Roman", "Noto Serif", serif;
+  --font-mono: ui-monospace, Consolas, "Courier New", monospace;
+
+  /* Escala de tamanhos (7 passos) */
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: clamp(24px, 2.2vw, 30px);
+  --text-3xl: clamp(36px, 4vw, 60px);
+
+  /* Pesos */
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Raios */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+
+  /* Apelidos dos nomes antigos, mantidos para não quebrar seletores existentes */
+  --ink: var(--color-ink);
+  --secondary: var(--color-ink-2);
+  --purple: var(--color-accent);
+  --plum: var(--color-brand);
+  --line: var(--color-line);
+  --paper: var(--color-paper);
+  --serif: var(--font-serif);
+  --inset: clamp(22px, 3.4vw, 56px);
+  --ws-canvas: var(--color-paper);
+  --ws-paper: var(--color-surface);
+  --ws-ink: var(--color-ink);
+  --ws-muted: var(--color-ink-2);
+  --ws-brand: var(--color-brand);
+  --ws-line: var(--color-line);
+  --ws-tint: var(--color-surface-tint);
+  --ws-focus: var(--color-focus);
+  --ws-radius: var(--radius-lg);
+  --ws-pad: clamp(18px, 2.8vw, 36px);
+  --ws-display: var(--font-serif);
+
+  /* Capa (index.html): cores da ilustração, com os valores que a página já usava */
+  --landing-wine: #211520;
+  --landing-ink: #f2e4f3;
+  --landing-paper: #0e0b1d;
+  --landing-amber: #ffca77;
+  --landing-rule: #494059;
+}
+@media (max-width: 720px) {
+  :root { --inset: 16px; }
+}
