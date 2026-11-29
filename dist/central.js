@@ -2,10 +2,10 @@ const paths={home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',chat:'
 const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels={home:'Visão geral',chat:'Conversas',agent:'Agentes',office:'Escritório dos Dots',channel:'WhatsApp',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
-const initial=[['Marina Costa','Gostaria de uma cotação para Gramado.',0],['Rafael Lima','Vamos em dois adultos e uma criança.',1],['Beatriz Alves','Podemos confirmar as datas?',2],['Lucas Martins','Tem opções para o feriado?',0],['Lívia Rocha','Obrigada pelo atendimento!',3]];
 const localDataKey='atenda.v1.'+AtendaAuth.user.id;
 let data;try{data=JSON.parse(localStorage.getItem(localDataKey))}catch{}
-data??={name:'Assistente de viagens',greeting:'Olá! Para onde você gostaria de viajar?',enabled:true,threads:initial.map(([name,msg,status],id)=>({id,name,status,messages:[[0,msg]]}))};
+const oldWorkspace=!!data&&typeof data==='object'&&!Array.isArray(data)&&(Array.isArray(data.team)||typeof data.name==='string');
+if(!oldWorkspace)data={name:AgentModels.models[0].name,greeting:AgentModels.models[0].greeting,enabled:true,threads:[]};
 const save=()=>localStorage.setItem(localDataKey,JSON.stringify(data));let page='home',filter=-1,search='',current=0;
 const catalog = [
  {id:'embarque',name:'Pré-embarque',type:'Preparação da viagem',description:'Organiza dúvidas sobre documentos, bagagem e horários antes da partida.',icon:'plane',welcome:'Olá! Qual é o destino e a data do seu embarque?',questions:['Sobre qual documento, bagagem ou horário você precisa de orientação?','Qual é a melhor forma de a equipe retornar?']},
@@ -57,7 +57,6 @@ function roleEditor(agent){
  }).join('');
  return '<fieldset class="member-functions"><legend>Funções deste agente</legend><p class="muted">Escolha as funções que ele pode assumir na mesma conversa. Todas contam como um só agente no plano.</p>'+choices+'</fieldset>';
 }
-const oldWorkspace=Boolean(localStorage.getItem(localDataKey));
 const importSavedTeam=oldWorkspace&&!data.teamOnServer;
 let teamStore;
 function makeAgent(model,first=false){
@@ -70,7 +69,7 @@ if(!data.team){
  else{data.threads=[]}
  data.team=[base];
  if(oldWorkspace)for(const a of catalog){const state=data.extras[a.id];if(state&&(state.owned||state.requested)){data.team.push({...makeAgent(customModel),name:a.name,goal:a.description,greeting:a.welcome,question:a.questions.join('\n'),paused:!state.active})}}
- data.workspace=oldWorkspace?'Agência de viagens':'Minha empresa';
+ data.workspace??='Minha empresa';
 }
 // Keep previously configured combinations under the model that now owns them.
 const previouslyCombined=data.team.filter(a=>a.model!==customModel&&serviceRoles.some(r=>Object.hasOwn(a.functions||{},r.key)));
@@ -98,7 +97,6 @@ function testAgentAI(id){
    history.push({fromMe,text});
    const line=document.createElement('div');line.className='bubble '+(fromMe?'out':'');line.textContent=text;messages.append(line);
  }
- add(true,AgentRules.opening(a));
  form.onsubmit=async e=>{
    e.preventDefault();const input=form.querySelector('input'),button=form.querySelector('button'),question=input.value.trim();
    if(!question||button.disabled||withTeam)return;
@@ -366,7 +364,7 @@ function customerHome() {
 
 function list(){const q=search.toLocaleLowerCase('pt-BR');const rows=data.threads.filter(t=>(filter<0||t.status===filter)&&t.name.toLocaleLowerCase('pt-BR').includes(q));document.querySelector('#rows').innerHTML=rows.map(contact).join('')||'<p class="muted">Nenhuma conversa encontrada.</p>'}
 function chats(){return title('Conversas','Acompanhe os atendimentos do WhatsApp e responda aos clientes.')+numberPicker()+'<section class="card stack pane"><whatsapp-inbox></whatsapp-inbox></section>'}
-function agent(){return '<button class="link" onclick="go(&quot;agent&quot;)">Equipe de agentes</button>'+title('Configurar agente','Personalize e teste a primeira conversa com um viajante.')+'<form id="agentForm" class="card stack pane" style="max-width:720px"><label class="field">Nome do agente<input name="name" maxlength="64" required value="'+esc(data.name)+'"></label><label class="field">Mensagem de boas-vindas<textarea name="greeting" maxlength="500" required>'+esc(data.greeting)+'</textarea></label><label><input name="enabled" type="checkbox" style="width:auto" '+(data.enabled?'checked':'')+'> Ativar agente de teste</label><div><button class="btn">Salvar ajustes</button> <button type="button" class="btn light" onclick="startTest()">Testar conversa</button></div><span class="msg" id="notice" role="status"></span></form>'}
+function agent(){return '<button class="link" onclick="go(&quot;agent&quot;)">Equipe de agentes</button>'+title('Configurar agente','Personalize e teste a primeira conversa com um cliente.')+'<form id="agentForm" class="card stack pane" style="max-width:720px"><label class="field">Nome do agente<input name="name" maxlength="64" required value="'+esc(data.name)+'"></label><label class="field">Mensagem de boas-vindas<textarea name="greeting" maxlength="500" required>'+esc(data.greeting)+'</textarea></label><label><input name="enabled" type="checkbox" style="width:auto" '+(data.enabled?'checked':'')+'> Ativar agente de teste</label><div><button class="btn">Salvar ajustes</button> <button type="button" class="btn light" onclick="startTest()">Testar conversa</button></div><span class="msg" id="notice" role="status"></span></form>'}
 
 const tripFields=['Destino','Datas','Origem','Passageiros','Orçamento'];
 const stages=['Solicitada','Em cotação','Proposta pronta','Encerrada'];

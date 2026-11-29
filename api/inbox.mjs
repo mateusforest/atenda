@@ -93,7 +93,7 @@ export async function handleInbox(req,res,relay) {
         if(body.op==='trial'&&key)return json(200,await trialReply(draft,body.profile,body.history));
         if(body.op==='suggest'&&key){
           const result=await dispatch({op:'suggestContext',owner,jid:body.jid,profile:body.profile,messageId:body.messageId});
-          return json(200,result.context?await draft(body.profile,result.context):result);
+          return json(200,result.context?await draft({...body.profile,needsName:!!result.needsName},result.context):result);
         }
         command={op:body.op,owner,jid:body.jid,messageId:body.messageId,profile:body.profile,history:body.history,offset:body.offset};
       }else{

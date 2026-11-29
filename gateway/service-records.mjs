@@ -18,6 +18,9 @@ export function confirmedName(rows){
   }
   return '';
 }
+export function needsContactName(history){
+  return !confirmedName(history)&&!history.some(m=>m.fromMe&&askedName(m.text));
+}
 export function acceptedHandoff(text,prior){
   if(/\bn[aã]o\s+(?:quero|prefiro|preciso|encaminhe|chame)\b/i.test(text||''))return false;
   const offer=/\b(?:quer|gostaria|prefere|deseja|posso|podemos)\b[^.!?]{0,100}\b(?:equipe|atendente|humano|consultor)\b/i;

@@ -18,11 +18,7 @@ function officeIdentity(dot,role){
   return {key,label,defaultName:dot?.name?.trim()||label,name:typeof saved?.name==='string'?saved.name:'',
     intro:typeof saved?.intro==='string'?saved.intro:''};
 }
-function officeIntro(profile){
-  const name=profile.name||profile.defaultName;
-  if(profile.intro)return profile.intro.replaceAll('{nome}',()=>name);
-  return name!==profile.label?'Aqui é '+name+', Dot de '+profile.label+'.':'Aqui é o Dot de '+profile.label+'.';
-}
+const officeIntro=profile=>AgentRules.officeIntro(profile);
 function officeIdentityFields(profile){
   return '<fieldset><legend>Apresentação na mesa</legend><label class="field">Nome que o cliente vê<input name="officeName" maxlength="80" value="'+esc(profile.name)+'" placeholder="'+esc(profile.defaultName)+'"></label>'+
     '<label class="field">Frase ao assumir a conversa<textarea name="officeIntro" rows="3" maxlength="500" placeholder="Olá! Aqui é {nome}.">'+esc(profile.intro)+'</textarea></label>'+
