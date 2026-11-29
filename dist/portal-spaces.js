@@ -5,9 +5,11 @@ const PortalSpaces=(()=>{
     if(scope)q.set('scope',scope);
     if(company)q.set('company',company);
     const response=await fetch('/api/workspace?'+q,{method:body?'POST':'GET',cache:'no-store',
+      signal:body?undefined:AbortSignal.timeout(20000),
       headers:{Authorization:'Bearer '+await AtendaAuth.access(),'Content-Type':'application/json'},
       body:body?JSON.stringify(body):undefined});
-    const value=await response.json().catch(()=>({error:'O servidor não confirmou a operação. Atualize o espaço.'}));
+    const value=await response.json().catch(()=>null);
+    if(!value)throw Object.assign(Error('O servidor não confirmou a operação. Atualize o espaço.'),{status:response.ok?502:response.status});
     if(!response.ok)throw Object.assign(Error(value.error||'Não foi possível acessar o espaço.'),{status:response.status});
     return value;
   }
@@ -17,9 +19,12 @@ const PortalSpaces=(()=>{
     owner=new URLSearchParams(location.search).get('empresa')||user.id;
     shared=owner!==user.id;
     prefs=await request('spaces','preferences');
-    if(shared){await request('spaces','directory',{},owner);mode='internal';}
-    companies=(await request('spaces','directory')).companies;
-    if(shared&&!companies.some(c=>c.id===owner))throw Error('O acesso a esta empresa está indisponível.');
+    if(shared){
+      await request('spaces','directory',{},owner);
+      companies=(await request('spaces','directory')).companies;
+      if(!companies.some(c=>c.id===owner))throw Error('O acesso a esta empresa está indisponível.');
+      mode='internal';
+    }
     AtendaAuth.remember(user,prefs.state.space);
     if(!shared){
       const deep=/^#(?:escritorio|assinatura|agentes|conversa=)/.test(location.hash);
@@ -50,6 +55,33 @@ const PortalSpaces=(()=>{
     sessionStorage.setItem(selectionKey,value);
     history.replaceState(null,'','/portal#visao-geral');location.reload();
   }
+  async function loadDirectory(section){
+    section.hidden=false;
+    section.textContent='Consultando equipes…';
+    try{
+      const result=await request('spaces','directory');
+      if(!section.isConnected)return;
+      const heading=document.createElement('h3');
+      heading.textContent='Equipes com acesso';
+      const links=result.companies.map(company=>{
+        const link=document.createElement('a');
+        link.className='btn light';
+        link.href='/portal?empresa='+encodeURIComponent(company.id);
+        link.textContent=company.name;
+        return link;
+      });
+      companies=result.companies;
+      section.hidden=!links.length;
+      section.replaceChildren(heading,...links);
+    }catch(error){
+      if(!section.isConnected)return;
+      const message=document.createElement('p'),retry=document.createElement('button');
+      message.textContent=error.name==='TimeoutError'?'A consulta de equipes demorou.':error.message;
+      retry.type='button';retry.className='btn light';retry.textContent='Consultar equipes novamente';
+      retry.onclick=()=>loadDirectory(section);
+      section.replaceChildren(message,retry);
+    }
+  }
   function settings(){
     if(shared)return;
     const names={personal:'Pessoal',company:'Empresa'};
@@ -57,10 +89,11 @@ const PortalSpaces=(()=>{
     modal('Contas conectadas','<div class="stack" id="account-options">'+list+
       '<a class="btn" href="/login?conectar=1">Conectar outra conta</a>'+
       (AtendaAuth.trusted?'<p>Contas lembradas neste navegador. Use Sair para desconectá-las.</p>':'<button class="btn light" data-trust>Manter contas conectadas neste navegador</button>')+
-      (companies.length?'<h3>Equipes com acesso</h3>'+companies.map(c=>'<a class="btn light" href="/portal?empresa='+encodeURIComponent(c.id)+'">'+esc(c.name)+'</a>').join(''):'')+
+      '<div data-directory role="status"></div>'+
       (prefs.state.space==='company'?'<details><summary>Áreas desta empresa</summary><form class="stack"><label><input type="checkbox" name="customer"> Atendimento a clientes</label><label><input type="checkbox" name="internal"> Rotinas da equipe</label><button class="btn">Salvar áreas</button></form></details>':'')+
       (prefs.hasArchive?'<button class="btn light" data-archive>Baixar meus registros pessoais anteriores</button>':'')+'<output role="status"></output></div>');
     const box=dc.querySelector('#account-options');
+    loadDirectory(box.querySelector('[data-directory]'));
     const trust=box.querySelector('[data-trust]');
     if(trust)trust.onclick=async()=>{trust.disabled=true;try{
       const missing=await AtendaAuth.trust();settings();
