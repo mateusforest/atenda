@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import Stripe from 'stripe';
-import {cancelStripeContract,resumeStripeContract,syncStripeContract} from '../lib/stripe-billing.mjs';
+import {cancelStripeContract,resumeStripeContract,openRenewalInvoice,syncStripeContract} from '../lib/stripe-billing.mjs';
 import {reduceSeat} from '../lib/stripe-seats.mjs';
 import {settleTerms} from '../lib/seat-term.mjs';
 
 async function verify(){
+  const recover=process.argv.includes('--recover-card');
   const resume=process.argv.includes('--resume');
   const cancelAll=resume||process.argv.includes('--cancel');
   const keepSeat=process.argv.includes('--undo');
@@ -33,7 +34,7 @@ async function verify(){
       assert.equal(expected,rev);state=structuredClone(next);return ++rev;
     }};
     const invoices=()=>api.invoices.list({subscription:subscription.id,limit:10});
-    if(cancelAll){
+    if(cancelAll||recover){
       contract.checkoutId='isolated-clock';contract.invoices=[];
       const session={status:'complete',client_reference_id:contract.id,customer_email:user.email,metadata:{app:'atenda'},subscription:subscription.id};
       // The clock supplies the real subscription, invoice and payment. Checkout itself does not create the clock.
@@ -42,6 +43,39 @@ async function verify(){
       const pause=async owner=>{assert.deepEqual(owner,user);pauses++};
       const sync={settle:(owner,params)=>settleTerms(owner,{...params,...store,pause,now})};
       const end=subscription.items.data[0].current_period_end;
+      if(recover){
+        const declined=await api.paymentMethods.attach('pm_card_chargeCustomerFail',{customer:customer.id});
+        await api.subscriptions.update(subscription.id,{default_payment_method:declined.id,proration_behavior:'none'});
+        await syncStripeContract(clockApi,contract,session,undefined,sync);
+        assert.equal(contract.status,'authorized');assert.equal(contract.seats,2);
+        now=await advance(end+86400);
+        await syncStripeContract(clockApi,contract,session,undefined,sync);
+        assert.equal(contract.status,'review');
+        const debt=contract.overdue;
+        assert.equal(debt?.amount,68000);assert.equal(contract.invoices.find(i=>i.id===debt.invoice)?.status,'REFUSED');
+        const active=()=>state.team.filter(a=>a.licensed&&!a.paused).length;
+        assert.equal(active(),2);assert.equal(pauses,0);
+        const link=await openRenewalInvoice(api,contract,debt.invoice);
+        assert.equal(new URL(link.invoiceUrl).hostname,'invoice.stripe.com');
+        const replacement=await api.paymentMethods.attach('pm_card_mastercard',{customer:customer.id});
+        const paid=await api.invoices.pay(debt.invoice,{payment_method:replacement.id},{idempotencyKey:'atenda-qa-'+debt.invoice});
+        assert.equal(paid.status,'paid');assert.equal(paid.amount_paid,68000);
+        await syncStripeContract(clockApi,contract,session,undefined,sync);
+        await syncStripeContract(clockApi,contract,session,undefined,sync);
+        assert.equal(contract.status,'authorized');assert.equal(contract.overdue,null);assert.equal(active(),2);
+        assert.equal(contract.invoices.find(i=>i.id===paid.id)?.status,'CAPTURED');
+        await assert.rejects(openRenewalInvoice(api,contract,paid.id),{status:409});
+        assert.equal((await invoices()).data.length,2);
+        const restored=await api.subscriptions.retrieve(subscription.id);
+        assert.ok(restored.default_payment_method===replacement.id,'O cartão novo não ficou como padrão.');
+        now=await advance(restored.items.data[0].current_period_end+86400);
+        await syncStripeContract(clockApi,contract,session,undefined,sync);
+        const bills=(await invoices()).data;
+        assert.equal(bills.length,3);assert(bills.every(i=>i.status==='paid'&&i.amount_paid===68000));
+        assert.equal(active(),2);assert.equal(pauses,0);assert.equal(contract.status,'authorized');
+        console.log('ATENDA_RECOVERY_OK',JSON.stringify({livemode:restored.livemode,failedAmount:debt.amount,activeAgents:active(),pauses,sameInvoicePaid:paid.amount_paid,cardUpdated:true,nextRenewalPaid:68000}));
+        return;
+      }
       await cancelStripeContract(clockApi,contract,sync);
       await cancelStripeContract(clockApi,contract,sync);
       assert.equal(contract.cancelAt,end);assert.equal(contract.status,'authorized');

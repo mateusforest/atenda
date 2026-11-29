@@ -1,5 +1,5 @@
 import {read,write} from '../lib/billing-store.mjs';
-import {openStripeCheckout,syncStripeContract,cancelStripeContract,resumeStripeContract,stripeClient} from '../lib/stripe-billing.mjs';
+import {openStripeCheckout,syncStripeContract,cancelStripeContract,resumeStripeContract,openRenewalInvoice,stripeClient} from '../lib/stripe-billing.mjs';
 import {reduceSeat,seatAvailability} from '../lib/stripe-seats.mjs';
 import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -41,7 +41,7 @@ async function notice(root,req){
 async function publicInfo(s){
   if(!s)return null;
   const {id,amount,seats,method,status,first,invoices,code}=s;
-  return {id,amount,seats,method,status,first,renewal:s.renewal,cancelAt:s.cancelAt,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
+  return {id,amount,seats,method,status,first,renewal:s.renewal,cancelAt:s.cancelAt,overdue:s.overdue,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
     qr:code?await QRCode.toDataURL(code,{margin:3,width:280}):undefined,cardForm:method==='card'&&status==='pending'?s.cardForm:undefined};
 }
 function cronAuthorized(req){
@@ -113,6 +113,7 @@ export default async function billing(req,res){
         await write(account,{id:s.id},pointer?.etag);
         s.enrolled=true;await save();
       }else if(!s||order?.id!==s.id)throw problem(409,'Atualize a assinatura antes de continuar.');
+      else if(order.op==='recover-card')return send(200,await openRenewalInvoice(stripeClient(),s,order.invoice));
       else if(order.op==='open'&&s.method==='stripe'&&['creating','pending'].includes(s.status)){
         // The owner already accepted this contract. Reuse the same Stripe session below.
       }else if(order.op==='refresh'&&s.method==='pix'){

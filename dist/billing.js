@@ -18,9 +18,11 @@ class AtendaSubscription extends HTMLElement {
     this.innerHTML='<div class="stack" data-billing></div><output role="status">Consultando assinatura…</output>';
     this.content=this.querySelector('[data-billing]');this.output=this.querySelector('output');
     this.guest=!AtendaAuth.session;
+    this.onReturn=event=>{if(event.persisted)this.run()};
+    window.addEventListener('pageshow',this.onReturn);
     this.run();
   }
-  disconnectedCallback(){this.checkout?.destroy()}
+  disconnectedCallback(){window.removeEventListener('pageshow',this.onReturn);this.checkout?.destroy()}
   async run(payload){
     if(this.busy)return;this.busy=true;
     this.content.inert=true;
@@ -33,6 +35,7 @@ class AtendaSubscription extends HTMLElement {
       if(!res.ok)throw Error(result.error||'Cobrança indisponível.');
       if(!this.isConnected)return;
       this.output.textContent='';
+      if(result.invoiceUrl){location.assign(result.invoiceUrl);return}
       if(result.reduction){this.showReduction(payload.id,result.reduction);return}
       if(result.reduced){
         this.busy=false;await this.run();
@@ -98,6 +101,14 @@ class AtendaSubscription extends HTMLElement {
       }else if(s.status==='canceled'&&s.endedAt){
         state.textContent='Assinatura encerrada';amount.textContent='Sem próxima mensalidade';
         seats.textContent='Acesso dos agentes encerrado em '+billingDate(s.endedAt)+' (horário de Brasília).';
+      }
+      if(s.overdue){
+        if(!s.cancelAt)state.textContent='Mensalidade pendente';
+        const balance=add('p','A renovação de '+billingMoney(s.overdue.amount)+' está em aberto. Os agentes ativos continuam atendendo enquanto a assinatura está em recuperação.');
+        summary.append(balance);
+        add('p','Na página segura da Stripe, escolha o novo cartão e confirme o pagamento desta fatura. O cartão usado ficará salvo para as próximas mensalidades.');
+        button('Atualizar cartão e pagar fatura',()=>this.run({op:'recover-card',id:s.id,invoice:s.overdue.invoice}));
+        if(s.overdue.nextAttempt)add('p','Próxima tentativa prevista pela Stripe em '+billingDate(s.overdue.nextAttempt)+' (horário de Brasília).');
       }
       if(!s.cancelAt&&capacity?.ending?.length){
         const count=s.seats+capacity.ending.length;

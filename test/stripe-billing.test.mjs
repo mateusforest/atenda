@@ -5,7 +5,7 @@ import Stripe from 'stripe';
 import webhook from '../api/stripe-webhook.mjs';
 import {billingConfig,prepare,stripePublishableKey} from '../lib/subscriptions.mjs';
 import {settleTerms} from '../lib/seat-term.mjs';
-import {cancelStripeContract,resumeStripeContract,checkoutParams,openStripeCheckout,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
+import {cancelStripeContract,resumeStripeContract,checkoutParams,openStripeCheckout,openRenewalInvoice,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
 
 const email='qa@example.invalid';
 function contract(){
@@ -99,6 +99,24 @@ test('desfazer respeita a confirmação, o contrato e o prazo mesmo após novo c
   sub.status='canceled';
   await assert.rejects(resumeStripeContract(api,s,s.resumeOffer),{status:409});
   assert.equal(writes.length,5);
+});
+test('a regularização usa somente a fatura aberta de renovação da empresa e do ambiente corretos',async()=>{
+  const s=contract();s.providerId='sub';
+  const url='https://invoice.stripe.com/i/test-only';
+  const invoice={id:'in_due',status:'open',billing_reason:'subscription_cycle',amount_remaining:68000,
+    currency:'brl',parent:{subscription_details:{subscription:'sub'}},hosted_invoice_url:url};
+  const sub={id:'sub',metadata:{app:'atenda',contract:s.id},livemode:false,status:'past_due',latest_invoice:invoice};
+  let updates=0;
+  const api={subscriptions:{retrieve:async()=>sub,update:async(id,p)=>{
+    assert.equal(id,'sub');assert.equal(p.proration_behavior,'none');sub.payment_settings=p.payment_settings;updates++;
+  }}};
+  await assert.rejects(openRenewalInvoice(api,{...s,id:'outro'},invoice.id),{status:409});
+  await assert.rejects(openRenewalInvoice(api,s,'outra'),{status:409});
+  sub.livemode=true;await assert.rejects(openRenewalInvoice(api,s,invoice.id),{status:409});sub.livemode=false;
+  invoice.status='paid';await assert.rejects(openRenewalInvoice(api,s,invoice.id),{status:409});invoice.status='open';
+  assert.equal(updates,0);
+  assert.deepEqual(await openRenewalInvoice(api,s,invoice.id),{invoiceUrl:url});
+  await openRenewalInvoice(api,s,invoice.id);assert.equal(updates,1);
 });
 test('apenas o identificador público do ambiente pode chegar ao checkout',()=>{
   for(const separator of [' ','\n','\r\n']){
