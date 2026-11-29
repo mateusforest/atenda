@@ -47,7 +47,50 @@ const Empresa = (() => {
   }
   function paymentSummary(){const sums={Pendente:0,Pago:0};for(const r of state.records)if(r.section==='payments'&&Object.hasOwn(sums,r.status))sums[r.status]+=Number(r.amount)||0;return '<div class="ws-totals"><span>Pendente <b>'+esc(moneyBR(sums.Pendente))+'</b></span><span>Pago <b>'+esc(moneyBR(sums.Pago))+'</b></span></div>'}
   function panel(){const names=allSections();if(!names[section])section='leads';
-    return title('Meu painel','Leads, clientes, documentos e o que sua empresa precisa acompanhar.')+tabs(names,section,'section')+(email?'<section class="card stack"><div class="heading"><h2>'+esc(names[section])+'</h2><div class="ws-buttons">'+btn('Nova seção','addSection')+btn('Adicionar '+(singular[section]||'registro'),'editRecord','',true)+'</div></div>'+(section==='payments'?paymentSummary():'')+'<input data-wsearch aria-label="Buscar nos registros" placeholder="Buscar nesta seção" value="'+esc(searchText)+'"><div id="ws-rows">'+recordList()+'</div></section>':guest());
+    return title('Meu painel','Leads, clientes, documentos e o que sua empresa precisa acompanhar.')+tabs(names,section,'section')+(email?'<section class="card stack"><div class="heading"><h2>'+esc(names[section])+'</h2><div class="ws-buttons">'+btn('Nova seção','addSection')+btn('Adicionar '+(singular[section]||'registro'),'editRecord','',true)+'</div></div>'+(section==='payments'?paymentSummary()+'<div class="ws-buttons">'+btn('Avisos por WhatsApp','financeSettings')+' '+btn('Enviar boleto ou nota','financeDoc')+'</div>':'')+'<input data-wsearch aria-label="Buscar nos registros" placeholder="Buscar nesta seção" value="'+esc(searchText)+'"><div id="ws-rows">'+recordList()+'</div></section>':guest());
+  }
+  async function financeApi(body){
+    const token=await access();
+    const response=await fetch('/api/workspace?action=finance',{method:body?'POST':'GET',cache:'no-store',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+    const result=await response.json();
+    if(AtendaAuth.session?.access_token!==token)throw Error('A sessão mudou. Abra o painel novamente.');
+    if(!response.ok)throw Error(result.error||'Não foi possível acessar os avisos.');
+    return result;
+  }
+  async function financeSettings(){
+    const cfg=await financeApi();
+    const options={'':'WhatsApp principal',...Object.fromEntries(cfg.agents.map(a=>[a.id,'WhatsApp do Financeiro · '+a.name]))};
+    if(cfg.channel&&!options[cfg.channel])options[cfg.channel]='Financeiro indisponível';
+    modal('Avisos financeiros por WhatsApp','<form id="finance-settings" class="stack">'+
+      sel('Enviar avisos pelo número', 'channel',options,cfg.channel)+
+      sel('Envio de boletos, notas e lembretes','enabled',{off:'Desativado',on:'Ativado'},cfg.enabled?'on':'off')+
+      '<p class="muted">O lembrete sai às 9h de Brasília no dia do vencimento. A baixa do pagamento cancela o lembrete pendente. Desativar os avisos cancela os envios na fila.</p>'+
+      (!cfg.agents.length?'<p>Para usar outro remetente, conecte um número a um Dot Financeiro ativo em WhatsApp.</p>':'')+
+      '<p>Na fila: '+esc(cfg.counts.pending||0)+' · Enviados: '+esc(cfg.counts.sent||0)+' · Sem confirmação: '+esc(cfg.counts.unconfirmed||0)+'</p>'+
+      submit('Salvar remetente')+'</form><details><summary>Conectar emissor de boletos e notas</summary>'+
+      '<p>Use este endereço no servidor da integração e envie a chave no cabeçalho Authorization como Bearer.</p>'+
+      '<code>/api/workspace?action=finance-event</code><p>'+btn(cfg.hasKey?'Substituir chave do emissor':'Gerar chave do emissor','financeKey')+'</p><output id="finance-key"></output></details>');
+    const f=document.querySelector('#finance-settings');
+    f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{
+      await financeApi({op:'settings',enabled:f.elements.enabled.value==='on',channel:f.elements.channel.value});
+      f.querySelector('output').textContent='Preferência salva.';
+    })};
+  }
+  function financeDocument(){
+    const rows=state.records.filter(r=>r.section==='payments');
+    if(!rows.length){modal('Enviar boleto ou nota','<p>Cadastre um pagamento com um contato relacionado e o WhatsApp do cliente.</p>');return}
+    modal('Enviar boleto ou nota','<form class="stack" id="finance-document">'+
+      sel('Pagamento','ref',Object.fromEntries(rows.map(r=>[r.id,r.name+' · '+r.status+' · '+moneyBR(r.amount)])),rows[0].id)+
+      sel('Documento','tipo',{'boleto.emitido':'Boleto','nota.emitida':'Nota fiscal'},'boleto.emitido')+
+      fld('Link do documento emitido','url','','url','required')+'<div hidden id="finance-note-id">'+fld('Número ou identificador da nota','documento')+'</div>'+
+      '<p>O aviso será enviado ao WhatsApp do contato relacionado. O boleto também agenda um lembrete de vencimento.</p>'+submit('Agendar envio')+'</form>');
+    const f=document.querySelector('#finance-document');
+    f.elements.tipo.onchange=()=>{const note=f.elements.tipo.value==='nota.emitida';f.querySelector('#finance-note-id').hidden=!note;f.elements.documento.required=note};
+    f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{
+      const {result}=await financeApi({op:'document',...Object.fromEntries(new FormData(f))});
+      f.querySelector('output').textContent=({agendado:'Envio agendado.',desativado:'Ative os avisos por WhatsApp em Pagamentos.',encerrada:'A cobrança já foi encerrada.',ja_registrado:'Este envio já foi registrado.'})[result];
+    })};
   }
   function recordForm(id,draft){const r=state.records.find(r=>r.id===id)||draft||{},s=r.section||section;
     const contact=['clients','leads'].includes(s);
@@ -143,6 +186,14 @@ const Empresa = (() => {
       if(op==='section'){section=id;searchText='';return render()}
       if(op==='payments'){section='payments';searchText='';return go('panel')}
       if(!email)return accountForm(false);
+      if(op==='financeSettings'){b.disabled=true;return await financeSettings()}
+      if(op==='financeDoc')return financeDocument();
+      if(op==='financeKey'){
+        if(b.textContent.includes('Substituir')&&!confirm('Substituir a chave? O emissor precisará da nova chave.'))return;
+        b.disabled=true;const result=await financeApi({op:'key'});
+        document.querySelector('#finance-key').textContent='Copie a chave agora: '+result.token;
+        b.textContent='Substituir chave do emissor';return;
+      }
       if(op==='password')return passwordForm();
       if(op==='editRecord')return recordForm(id);
       if(op==='addSection')return addSection();

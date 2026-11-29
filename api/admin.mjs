@@ -31,6 +31,11 @@ export default async function admin(req,res){
     const params=new URL(req.url,'https://atenda.local').searchParams,action=params.get('action')||'overview';
     const body=typeof req.body==='string'?JSON.parse(req.body):req.body||{};
     if(action==='signup'&&req.method==='POST')return send(200,await signup(body));
+    if(action==='finance-check'&&req.method==='POST'){
+      if(!isWorker(req.headers.authorization,'atenda-finance-v1'))throw fault(401,'Acesso restrito.');
+      const {dispatchCheck}=await import('../lib/finance-notices.mjs');
+      return send(200,await dispatchCheck(body));
+    }
     if(action==='service-record'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization,'atenda-crm-v1'))throw fault(401,'Acesso restrito.');
       await persistService(body.owner,body.event);return send(200,{saved:true});
