@@ -14,6 +14,10 @@ function contract(){
 test('checkout embutido calcula os itens em BRL e preserva a sessão ao retomar',async()=>{
   const s=contract(),params=checkoutParams(s,email);
   assert.equal(params.ui_mode,'embedded_page');assert.equal(params.mode,'subscription');
+  assert.deepEqual(params.allowed_payment_method_types,['card','pix']);
+  assert.deepEqual(params.branding_settings.logo,{type:'url',url:'https://atendadot.com/assets/grupo-mf.png'});
+  const legacy={...s};delete legacy.stripeCheckoutVersion;
+  assert.equal(checkoutParams(legacy,email).branding_settings,undefined);
   assert.equal(params.line_items.reduce((sum,l)=>sum+l.price_data.unit_amount*l.quantity,0),87000);
   assert.ok(params.line_items.every(l=>l.price_data.currency==='brl'&&l.price_data.recurring.interval==='month'));
   let created=0;

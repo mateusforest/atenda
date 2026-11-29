@@ -166,6 +166,10 @@ aside { background: #f2eaf3; border-right: 1px solid #decfe0; }
 .sidebtn.on, .sidebtn.on:hover { background: var(--plum); color: #fff8ff; box-shadow: none; }
 .sidebtn .ico { stroke-width: 1.55; }
 .footer { color: #4c3652; border-color: #dacbda; }
+.footer img { display: block; margin-bottom: 6px; }
+@media (max-width: 720px) {
+  .mobile-menu[aria-expanded="true"] ~ .footer { display: block; width: 100%; }
+}
 .footer small { color: #6c596e; }
 .bar { background: var(--paper); border-color: var(--line); }
 .bar .badge { background: #eee6ea; color: #655769; }
