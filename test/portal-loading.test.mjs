@@ -109,7 +109,7 @@ test('selecionar a área ativa preserva a página e trocar de área continua fun
   const values={preferences:{state:{space:'company',customer:true,internal:true}},directory:{companies:[]}};
   const element=()=>({replaceChildren(){},append(){},setAttribute(){}});
   const context={
-    URLSearchParams,document:{getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
+    URLSearchParams,AbortSignal,document:{getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
     location:{search:'',hash:'',reload:()=>navigations.push('reload')},
     history:{replaceState:(_state,_title,url)=>navigations.push(url)},
     sessionStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
@@ -123,4 +123,51 @@ test('selecionar a área ativa preserva a página e trocar de área continua fun
   spaces.switchTo('internal');
   assert.equal(stored.get('atenda.espaco.owner'),'internal');
   assert.deepEqual(navigations,['/portal#visao-geral','reload']);
+});
+
+test('abrir a empresa depende apenas da própria conta; a lista de equipes pode falhar e tentar de novo', async () => {
+  const calls=[],links=[];
+  const section={isConnected:true,replaceChildren(...items){links.splice(0,links.length,...items)},append(...items){links.push(...items)}};
+  const element=()=>({replaceChildren(){},append(){},setAttribute(){}});
+  const accountBox={querySelector:sel=>sel==='[data-directory]'?section:null,querySelectorAll:()=>[]};
+  const context={
+    URLSearchParams,AbortSignal,document:{getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
+    location:{search:'',hash:''},sessionStorage:{getItem:()=>null},
+    AtendaAuth:{user:{id:'owner'},access:async()=>'test',remember(){},accounts:()=>[],trusted:true},
+    dc:{querySelector:()=>accountBox},modal(){},esc:v=>v,
+    fetch:async url=>{
+      const scope=new URL(url,'https://example.test').searchParams.get('scope');
+      calls.push(scope);
+      if(scope==='preferences')return Response.json({state:{space:'company',customer:true,internal:true}});
+      if(calls.filter(c=>c==='directory').length===1)return Response.json({error:'Equipes indisponíveis'},{status:503});
+      return Response.json({companies:[{id:'invited',name:'Equipe convidante'}]});
+    }
+  };
+  const spaces=vm.runInNewContext(script('portal-spaces.js')+'\nPortalSpaces',context);
+  await spaces.init();
+  assert.deepEqual(calls,['preferences']);
+  assert.equal(spaces.mode,'customer');
+  spaces.settings();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,['preferences','directory']);
+  assert.match(links[0].textContent,/Equipes indisponíveis/);
+  await links[1].onclick();
+  assert.equal(links[1].textContent,'Equipe convidante');
+  assert.equal(links[1].href,'/portal?empresa=invited');
+});
+
+test('entrar por convite continua exigindo autorização antes de mostrar a empresa', async () => {
+  const calls=[];
+  const context={
+    URLSearchParams,AbortSignal,location:{search:'?empresa=owner',hash:''},
+    AtendaAuth:{user:{id:'colleague'},access:async()=>'test'},
+    fetch:async (url,options)=>{
+      const scope=new URL(url,'https://example.test').searchParams.get('scope');
+      calls.push([scope,options.method]);
+      return scope==='preferences'?Response.json({state:{space:'personal'}}):Response.json({error:'Acesso indisponível'},{status:403});
+    }
+  };
+  const spaces=vm.runInNewContext(script('portal-spaces.js')+'\nPortalSpaces',context);
+  await assert.rejects(spaces.init(),{status:403});
+  assert.deepEqual(calls,[['preferences','GET'],['directory','POST']]);
 });
