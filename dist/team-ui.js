@@ -158,7 +158,7 @@ async function loadDotNumbers(){
 }
 async function captureAccessRequest(agent,request=false){
   const r=await fetch('/api/workspace?action=capture&agent='+encodeURIComponent(agent),{method:request?'POST':'GET',headers:{Authorization:'Bearer '+await AtendaAuth.access()},cache:'no-store'});
-  const d=await r.json();if(!r.ok)throw Error(d.error||'Falha ao consultar a proposta.');return d.status;
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Falha ao consultar a ativação comercial.');return d.status;
 }
 async function activateIncludedDot(id){
   try{await updateMember({...findMember(id),licensed:true,paused:false});dialog.close();go('agent')}
@@ -178,13 +178,13 @@ async function openCapture(id){
     if(!box.isConnected)return;
     if(status!=='approved'){
       box.innerHTML=dotAvatar(dot)+'<h3>Captação Ativa · + R$ 390/mês</h3><p>Dot dedicado incluído. Uma campanha ativa e até 300 contatos únicos por mês. O planejamento de campanhas já faz parte do Empresa.</p><p>O Dot inicia conversas com leads que autorizaram contato e acompanha as respostas no WhatsApp.</p>'+
-        (status==='requested'?'<p role="status">Consulta comercial registrada.</p>':'<button type="button" class="btn">Solicitar proposta</button>');
+        (status==='requested'?'<p role="status">Solicitação de ativação enviada à equipe comercial.</p>':'<button type="button" class="btn">Solicitar ativação comercial</button>');
       const button=box.querySelector('button');
       if(button)button.onclick=async()=>{button.disabled=true;try{await captureAccessRequest(id,true);await openCapture(id)}catch(e){button.disabled=false;box.append(document.createTextNode(e.message))}};
       return;
     }
     if(!dot.licensed){
-      box.innerHTML='<p>A proposta deste Dot foi liberada.</p>'+action('Ativar Dot',cmd('activatePremiumDot',id),'');return;
+      box.innerHTML='<p>A equipe comercial liberou este Dot para ativação.</p>'+action('Ativar Dot',cmd('activatePremiumDot',id),'');return;
     }
     if(dot.paused){box.innerHTML='<p>Retome este Dot para configurar a captação.</p>';return}
     const scope=selectedWhatsApp===id?id:'';
@@ -194,7 +194,7 @@ async function openCapture(id){
       const ch=select.value,area=box.querySelector('[data-campaign]');
       area.textContent='Consultando captação…';
       try{
-        const state=await whatsappInboxRequest('?view=captureStatus',{},ch);
+        const state=await whatsappInboxRequest('?view=captureStatus&agent='+encodeURIComponent(id),{},ch);
         if(!box.isConnected||select.value!==ch)return;
         if(state.enabled&&state.agent!==id){area.textContent='Este número já está em captação com outro Dot.';return}
         area.innerHTML='<form class="stack"><label class="field">Primeira mensagem<textarea required maxlength="1200" rows="4"></textarea></label>'+
@@ -203,8 +203,11 @@ async function openCapture(id){
           (state.enabled?'<button type="button" class="btn light" data-stop>Pausar captação</button>':'')+
           '<button type="button" class="btn light" data-leads>Ver leads</button></div><output role="status"></output></form>';
         const form=area.querySelector('form'),out=form.querySelector('output');
-        form.querySelector('textarea').value=state.message||'Olá, {nome}! Você pediu contato da nossa equipe. Podemos conversar por aqui?';
-        out.textContent=[state.issue,state.enabled?'Captação ativa':'Captação pausada',(state.counts?.sent||0)+' enviado(s)',state.counts?.unconfirmed?state.counts.unconfirmed+' envio(s) sem confirmação':''].filter(Boolean).join(' · ');
+        form.querySelector('textarea').value=(state.agent===id&&state.message)||'Olá, {nome}! Você pediu contato da nossa equipe. Podemos conversar por aqui?';
+        const quota=state.monthly;
+        out.textContent=[state.issue,state.enabled?'Captação ativa':'Captação pausada',quota?quota.used+' de '+quota.limit+' contatos usados neste mês':'',
+          quota&&quota.used>=quota.limit?'Os envios poderão continuar no próximo mês.':'',(state.counts?.sent||0)+' enviado(s) neste número',
+          state.counts?.unconfirmed?state.counts.unconfirmed+' envio(s) sem confirmação':''].filter(Boolean).join(' · ');
         const change=async enabled=>{
           for(const b of form.querySelectorAll('button'))b.disabled=true;
           try{await whatsappInboxRequest('',{method:'POST',body:JSON.stringify({op:'captureConfigure',agent:id,enabled,message:form.querySelector('textarea').value})},ch);await draw()}

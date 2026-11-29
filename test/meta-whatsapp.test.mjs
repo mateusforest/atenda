@@ -4,6 +4,19 @@ import {createHmac} from 'node:crypto';
 import webhook,{validSignature,changesFor} from '../api/meta-whatsapp.mjs';
 import {encrypt,credentials} from '../lib/meta-store.mjs';
 
+test('Meta interrompe a leitura ao atingir o limite mesmo sem Content-Length',async()=>{
+  let cancelled=false;
+  const body=new ReadableStream({
+    pull(controller){controller.enqueue(new Uint8Array(256*1024))},
+    cancel(){cancelled=true}
+  });
+  const request=new Request('https://example.test',{
+    method:'POST',duplex:'half',body,headers:{'x-hub-signature-256':'sha256='+'0'.repeat(64)}
+  });
+  assert.equal((await webhook.fetch(request)).status,413);
+  assert.equal(cancelled,true);
+});
+
 test('Meta valida a assinatura dos bytes recebidos e exige a mesma conta e telefone',async()=>{
   const raw=Buffer.from('{"olá": "mundo"}'),secret='segredo de teste';
   const signed='sha256='+createHmac('sha256',secret).update(raw).digest('hex');

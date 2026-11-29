@@ -83,5 +83,5 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official,o
     return channel.execute(cmd);
   }
   return {execute,agendaTick:agenda.tick,financeTick:finance.tick,tick(){return Promise.all(Array.from(channels.values(),c=>Promise.all([c.automatic.tick(),c.capture.tick()])))},
-    sync(){for(const c of channels.values())void c.crm.sync()}};
+    sync(){return Promise.all(Array.from(channels.values(),c=>c.crm.sync()))}};
 }

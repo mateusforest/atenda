@@ -8,7 +8,7 @@ function scenario({prepaid=false,declined=false}={}){
   const item=(unit_amount,quantity)=>({id:'item'+unit_amount,quantity,current_period_end:1900000000,
     price:{currency:'brl',unit_amount,product:'product',recurring:{interval:'month',interval_count:1}}});
   const sub={id:'sub',metadata:{contract:'contract',app:'atenda'},status:'active',livemode:false,
-    latest_invoice:{status:'paid'},items:{data:[item(49000,1)]}};
+    customer:'cus_owner',default_payment_method:{type:'card',id:'pm_card'},latest_invoice:{id:'in_current',status:'paid'},items:{data:[item(49000,1)]}};
   if(prepaid)sub.items.data.push(item(19000,1));
   let state={team:[{id:'base',licensed:true},{id:'extra'},{id:'third'}]},rev=1,charges=0,loseResponse=false;
   const api={prices:{list:async()=>({data:[{id:'price_extra',...item(19000,1).price}]})},
@@ -29,10 +29,80 @@ function scenario({prepaid=false,declined=false}={}){
     state=structuredClone(next);return ++rev;
   }};
   const run=(op,offer,agent='extra',owner=user)=>activateSeat(api,owner,contract,{op,agent,offer},'sandbox',storage);
-  return {run,state:()=>state,charges:()=>charges,timeout:()=>{loseResponse=true}};
+  return {run,api,sub,state:()=>state,charges:()=>charges,timeout:()=>{loseResponse=true}};
 }
+
+function pixFixture(api,sub,amount){
+  sub.customer='cus_owner';
+  sub.default_payment_method={id:'pm_pix',type:'pix',customer:sub.customer};
+  const mandate={id:'mandate_pix',status:'active',livemode:sub.livemode,type:'multi_use',payment_method:'pm_pix',
+    multi_use:{currency:'brl',amount},payment_method_details:{type:'pix',pix:{payment_schedule:'monthly',amount_type:'maximum'}}};
+  api.setupIntents={list:async params=>{
+    assert.equal(params.customer,sub.customer);assert.equal(params.payment_method,'pm_pix');
+    return {data:[{customer:sub.customer,payment_method:'pm_pix',status:'succeeded',livemode:sub.livemode,mandate}]};
+  }};
+  api.invoicePayments={list:async()=>({data:[]})};
+  return mandate;
+}
+
+test('aumento Pix compara com a mensalidade inteira em centavos e revalida ao confirmar',async()=>{
+  const s=scenario(),mandate=pixFixture(s.api,s.sub,49000);
+  await assert.rejects(s.run('seat-preview'),/490,00.*680,00.*autorizar no aplicativo do banco/);
+  assert.equal(s.state().activation,undefined);
+  mandate.multi_use.amount=68000;
+  const {offer}=await s.run('seat-preview');
+  assert.equal(offer.due,9400);
+  mandate.multi_use.amount=67999;
+  await assert.rejects(s.run('seat-confirm',offer.id),/679,99.*680,00/);
+  assert.equal(s.charges(),0);assert.equal(s.state().team[1].licensed,undefined);assert.equal(s.state().activation.processing,undefined);
+  mandate.multi_use.amount=68000;
+  await s.run('seat-confirm',offer.id);await s.run('seat-confirm',offer.id);
+  assert.equal(s.charges(),1);assert.equal(s.state().team[1].licensed,true);
+});
+
+test('mandato da fatura paga é lido da Stripe e vinculado ao cliente, método e ambiente',async()=>{
+  const s=scenario(),mandate=pixFixture(s.api,s.sub,68000);
+  const method=s.sub.default_payment_method;
+  delete s.sub.default_payment_method;
+  s.api.customers={retrieve:async id=>{assert.equal(id,'cus_owner');return {invoice_settings:{default_payment_method:method}}}};
+  s.api.setupIntents={list:async()=>({data:[]})};
+  s.api.invoicePayments={list:async args=>{
+    assert.equal(args.invoice,'in_current');assert.equal(args.status,'paid');
+    return {data:[{payment:{payment_intent:{latest_charge:{customer:'cus_owner',payment_method:method.id,
+      payment_method_details:{type:'pix',pix:{mandate:'mandate_pix'}}}}}}]};
+  }};
+  s.api.mandates={retrieve:async id=>{assert.equal(id,'mandate_pix');return mandate}};
+  for(const patch of [{payment_method:'outro'},{status:'inactive'},{livemode:true},{multi_use:{amount:68000,currency:'usd'}},{multi_use:{currency:'brl'}}]){
+    const previous={...mandate};Object.assign(mandate,patch);
+    await assert.rejects(s.run('seat-preview'),/não confirmou uma autorização/);
+    Object.assign(mandate,previous);
+  }
+  const {offer}=await s.run('seat-preview');assert.equal(offer.monthly,68000);
+});
+
+test('dois mandatos ativos divergentes no mesmo Pix exigem regularização antes de aumentar',async()=>{
+  const s=scenario();pixFixture(s.api,s.sub,68000);
+  s.api.invoicePayments={list:async()=>({data:[{payment:{payment_intent:{latest_charge:{customer:'cus_owner',
+    payment_method:'pm_pix',payment_method_details:{type:'pix',pix:{mandate:'mandate_antigo'}}}}}}]})};
+  let status='active';
+  s.api.mandates={retrieve:async id=>{assert.equal(id,'mandate_antigo');return {status}}};
+  await assert.rejects(s.run('seat-preview'),/não confirmou uma autorização/);
+  assert.equal(s.charges(),0);status='inactive';
+  assert.equal((await s.run('seat-preview')).offer.monthly,68000);
+});
+
+test('assinatura legada restrita a cartão mantém o aumento e um meio indefinido com Pix pede conferência',async()=>{
+  const s=scenario();
+  delete s.sub.default_payment_method;
+  s.api.customers={retrieve:async()=>({invoice_settings:{}})};
+  s.sub.payment_settings={payment_method_types:['card','pix']};
+  await assert.rejects(s.run('seat-preview'),/meio de pagamento padrão/);
+  s.sub.payment_settings.payment_method_types=['card'];
+  assert.equal((await s.run('seat-preview')).offer.monthly,68000);
+});
 test('vaga paga é reutilizada sem fatura, inclusive em confirmação repetida',async()=>{
-  const s=scenario({prepaid:true}),{offer}=await s.run('seat-preview');
+  const s=scenario({prepaid:true});pixFixture(s.api,s.sub,49000);
+  const {offer}=await s.run('seat-preview');
   assert.equal(offer.due,0);assert.equal(offer.monthly,68000);
   await s.run('seat-confirm',offer.id);await s.run('seat-confirm',offer.id);
   assert.equal(s.state().modelSales,undefined);
@@ -72,8 +142,15 @@ test('desfazer a redução é isolado por vaga e conta e sobrevive à resposta p
   const run=(op,term,offer,who=user)=>reduceSeat(api,who,contract,{id:contract.id,op,term,offer},'sandbox',storage);
   await assert.rejects(run('undo-preview','a',null,{id:'outra'}),{status:409});
   await assert.rejects(run('undo-preview','inexistente'),{status:409});
+  const mandate=pixFixture(api,sub,68000);
+  await assert.rejects(run('undo-preview','a'),/680,00.*870,00/);
+  mandate.multi_use.amount=87000;
   const {reduction}=await run('undo-preview','a');
   await assert.rejects(run('undo-confirm','b',reduction.id),{status:409});
+  mandate.multi_use.amount=86999;
+  await assert.rejects(run('undo-confirm','a',reduction.id),/869,99.*870,00/);
+  assert.equal(changes,0);assert.equal(state.endingSeats.length,2);
+  mandate.multi_use.amount=87000;
   await assert.rejects(run('undo-confirm','a',reduction.id),/resposta perdida/);
   const paused=[];await settleTerms(user.id,{...storage,contract:contract.id,periodStart:until,undone:sub.metadata.atenda_undo,pause:async(_,id)=>paused.push(id)});
   assert.deepEqual(paused,['b']);assert.equal(state.team[1].licensed,true);assert.equal(state.team[2].licensed,false);

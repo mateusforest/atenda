@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import Stripe from 'stripe';
 import webhook from '../api/stripe-webhook.mjs';
-import {billingConfig,prepare,stripePublishableKey} from '../lib/subscriptions.mjs';
+import {awaitingFirstPayment,billingConfig,prepare,stripePublishableKey} from '../lib/subscriptions.mjs';
 import {settleTerms} from '../lib/seat-term.mjs';
 import {cancelStripeContract,resumeStripeContract,checkoutParams,openStripeCheckout,openRenewalInvoice,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
 
@@ -64,6 +64,34 @@ test('a fatura paga confirma o período e o reenvio não duplica o registro',asy
   assert.equal(s.status,'authorized');assert.equal(writes,1);assert.equal(s.invoices.length,1);
   assert.equal(s.invoices[0].periodEnd,1802600000);assert.equal(s.invoices[0].status,'CAPTURED');
   sub.status='canceled';await syncStripeContract(api,s,session);assert.equal(s.status,'canceled');
+});
+test('checkout assíncrono só ativa o primeiro mês depois da fatura paga',async()=>{
+  const s=contract(), metadata={app:'atenda',contract:s.id};
+  assert.equal(awaitingFirstPayment({...s,status:'pending'}),false);
+  const session={status:'complete',payment_status:'unpaid',client_reference_id:s.id,metadata,subscription:'sub'};
+  const invoice={id:'in_first',billing_reason:'subscription_create',status:'open'};
+  const sub={id:'sub',status:'active',metadata,latest_invoice:invoice};
+  const api={subscriptions:{retrieve:async()=>sub}};
+  await syncStripeContract(api,s,session);
+  assert.equal(s.status,'pending');assert.equal(awaitingFirstPayment(s),true);
+  assert.equal(awaitingFirstPayment({...s,method:'pix'}),false);
+  invoice.status='uncollectible';await syncStripeContract(api,s,session);assert.equal(s.status,'review');assert.equal(awaitingFirstPayment(s),false);
+  invoice.status='paid';await syncStripeContract(api,s,session);assert.equal(s.status,'authorized');assert.equal(awaitingFirstPayment(s),false);
+  sub.status='past_due';invoice.status='open';invoice.billing_reason='subscription_cycle';
+  await syncStripeContract(api,s,session);assert.equal(s.status,'review');
+});
+test('webhook recupera sessão vinculada após perda da gravação, com repetição segura',async()=>{
+  let s=contract(),writes=0;
+  const metadata={app:'atenda',contract:s.id};
+  const session={id:'cs_test_recovered',status:'complete',mode:'subscription',client_reference_id:s.id,metadata,subscription:'sub'};
+  const api={checkout:{sessions:{retrieve:async id=>{assert.equal(id,session.id);return session}}},
+    subscriptions:{retrieve:async()=>({id:'sub',status:'active',metadata,latest_invoice:{status:'paid'}})}};
+  const storage={load:async()=>({data:structuredClone(s),etag:'v'}),save:async(path,data)=>{s=structuredClone(data);writes++}};
+  const event={type:'checkout.session.completed',livemode:false,data:{object:session}};
+  await assert.rejects(stripeEvent({...event,data:{object:{...session,client_reference_id:'outra'}}},api,storage),{status:409});
+  assert.equal(writes,0);assert.equal(s.checkoutId,undefined);
+  await stripeEvent(event,api,storage);await stripeEvent(event,api,storage);
+  assert.equal(writes,1);assert.equal(s.checkoutId,session.id);assert.equal(s.status,'authorized');
 });
 test('o fim do ciclo pausa a equipe vinculada e uma falha no canal pode ser repetida',async()=>{
   const s=contract();s.owner='empresa';s.checkoutId='cs_test';

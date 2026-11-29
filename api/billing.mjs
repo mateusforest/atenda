@@ -4,7 +4,7 @@ import {reduceSeat,seatAvailability} from '../lib/stripe-seats.mjs';
 import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import QRCode from 'qrcode';
-import {basePrice,extraPrice,billingConfig,stripePublishableKey,prepare,reconcilePix,problem,todayBR} from '../lib/subscriptions.mjs';
+import {basePrice,extraPrice,awaitingFirstPayment,billingConfig,stripePublishableKey,prepare,reconcilePix,problem,todayBR} from '../lib/subscriptions.mjs';
 import {sicredi} from '../lib/sicredi.mjs';
 import {verifyNotice,cardNotice,cancelCard} from '../lib/lyra.mjs';
 
@@ -13,7 +13,8 @@ export async function userOf(req){
   const auth=req.headers.authorization||'';
   if(!/^Bearer \S+$/.test(auth))throw problem(401,'Entre na sua conta Atenda.');
   const r=await fetch(new URL('/auth/v1/user',process.env.SUPABASE_URL),{headers:{Authorization:auth,apikey:process.env.SUPABASE_PUBLISHABLE_KEY},signal:AbortSignal.timeout(6000),redirect:'error'});
-  if(!r.ok)throw problem(r.status>=500?503:401,'Não foi possível validar a conta.');
+  if(r.status===429)throw problem(429,'Muitas consultas de acesso. Aguarde um instante e tente novamente.');
+  if(!r.ok)throw problem([401,403].includes(r.status)?401:503,'Não foi possível validar a conta.');
   const user=await r.json();
   if(!uuid.test(user.id)||!user.email_confirmed_at)throw problem(403,'Confirme o e-mail da conta.');
   return user;
@@ -41,7 +42,8 @@ async function notice(root,req){
 async function publicInfo(s){
   if(!s)return null;
   const {id,amount,seats,method,status,first,invoices,code}=s;
-  return {id,amount,seats,method,status,first,renewal:s.renewal,cancelAt:s.cancelAt,overdue:s.overdue,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
+  return {id,amount,seats,method,status,first,awaitingFirstPayment:awaitingFirstPayment(s),
+    renewal:s.renewal,cancelAt:s.cancelAt,overdue:s.overdue,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
     qr:code?await QRCode.toDataURL(code,{margin:3,width:280}):undefined,cardForm:method==='card'&&status==='pending'?s.cardForm:undefined};
 }
 function cronAuthorized(req){
@@ -73,6 +75,10 @@ export default async function billing(req,res){
   res.setHeader('X-Content-Type-Options','nosniff');
   const send=(code,body)=>{res.statusCode=code;res.end(JSON.stringify(body))};
   try{
+    if(!['GET','POST'].includes(req.method)){
+      res.setHeader('Allow','GET, POST');
+      return send(405,{error:'Método inválido.'});
+    }
     const cfg=billingConfig(),root='assinaturas/'+cfg.environment+'/',action=new URL(req.url,'https://atenda.local').searchParams.get('action');
     if(action==='options'&&req.method==='GET')return send(200,{config:cfg,basePrice,extraPrice});
     if(action==='card-notification'){
@@ -148,7 +154,7 @@ export default async function billing(req,res){
           }else throw error;
         }
       }else throw problem(400,'Operação desconhecida.');
-    }else if(req.method!=='GET')throw problem(405,'Método inválido.');
+    }
     if(s?.method==='stripe'&&cfg.stripe&&!['canceled','expired'].includes(s.status)){
       const before=JSON.stringify(s);
       if(req.method==='POST'&&['start','open'].includes(jsonBody(req)?.op)){

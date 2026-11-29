@@ -1,6 +1,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {companyChannels} from './company-channels.mjs';
 import {officialSupport} from './official-support.mjs';
+import {supervise} from './supervision.mjs';
 import {dirname,join} from 'node:path';
 import {mkdirSync} from 'node:fs';
 import {fault, transport} from '../lib/wa-transport.mjs';
@@ -28,14 +29,12 @@ const officeDraft=process.env.ATENDA_OFFICE_ENGINE==='local'
   ?(await import('./office-engine.mjs')).localConnectorDraft({stateDir})
   :undefined;
 const channels=companyChannels({db,gateway,legacySession:WA_AKG_SESSION,legacyEmail:WA_OWNER_EMAIL,official,officeDraft});
-setInterval(()=>channels.sync(),12000).unref();
-setInterval(()=>channels.tick(),5000).unref();
-setInterval(()=>{void official.tick()},12000).unref();
-setInterval(()=>{void official.tickReminders()},1000).unref();
-
-setInterval(()=>{channels.financeTick().catch(()=>console.error('Falha no processamento dos avisos financeiros.'))},5000).unref();
-
-setInterval(()=>{channels.agendaTick().catch(()=>console.error('Falha ao processar a agenda.'))},5000).unref();
+supervise(channels.sync,12000,'Falha ao sincronizar o atendimento.');
+supervise(channels.tick,5000,'Falha ao processar os agentes de atendimento.');
+supervise(official.tick,12000,'Falha ao processar o suporte oficial.');
+supervise(official.tickReminders,1000,'Falha ao processar os lembretes.');
+supervise(channels.financeTick,5000,'Falha no processamento dos avisos financeiros.');
+supervise(channels.agendaTick,5000,'Falha ao processar a agenda.');
 
 const bus=transport();
 bus.listen('request',async ({id,command})=>{

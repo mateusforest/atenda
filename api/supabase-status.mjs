@@ -15,21 +15,40 @@ async function checkStorage(signal) {
   return 'available';
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
-  if (req.method !== 'GET') {
-    res.setHeader('Allow', 'GET');
-    return res.status(405).end();
-  }
-
+async function probe(authCheck, storageCheck) {
   const signal = AbortSignal.timeout(7000);
   const [auth, storage] = await Promise.all([
-    checkAuth(signal).catch(() => 'unavailable'),
-    checkStorage(signal).catch(() => 'unavailable')
+    authCheck(signal).catch(() => 'unavailable'),
+    storageCheck(signal).catch(() => 'unavailable')
   ]);
-  const connected = auth === 'available' && storage === 'available';
-  return res.status(connected ? 200 : 503).json({
-    connected, auth: {provider: 'supabase', status: auth},
+  return {
+    connected: auth === 'available' && storage === 'available',
+    auth: {provider: 'supabase', status: auth},
     storage: {provider: 'vercel-blob', status: storage}
-  });
+  };
 }
+
+export function createStatusHandler({authCheck = checkAuth, storageCheck = checkStorage, now = Date.now} = {}) {
+  let report, expires = 0, pending;
+  return async function handler(req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return res.status(405).end();
+    }
+    if (!report || now() >= expires) {
+      pending ??= probe(authCheck, storageCheck).then(result => {
+        report = result;
+        expires = now() + (result.connected ? 20_000 : 3_000);
+      }).finally(() => { pending = undefined });
+      await pending;
+    }
+    if (report.connected) {
+      const seconds = Math.max(0, Math.floor((expires - now()) / 1000));
+      res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=' + seconds);
+    }
+    return res.status(report.connected ? 200 : 503).json(report);
+  };
+}
+
+export default createStatusHandler();

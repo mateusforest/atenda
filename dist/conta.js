@@ -149,6 +149,16 @@ const AtendaAuth = (() => {
     if(!res.ok)throw Object.assign(Error(messages[value.error_code]||'Não foi possível concluir. Confira seus dados e tente novamente.'),{status:res.status,code:value.error_code});
     return value;
   }
+  async function changePassword(password,token){
+    const response=await fetch('/api/admin?action=change-password',{
+      method:'POST',cache:'no-store',signal:AbortSignal.timeout(22000),
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({password})
+    });
+    if(!response.ok){
+      const result=await response.json().catch(()=>({}));
+      throw Object.assign(Error(result.error||'Não foi possível salvar a nova senha. Tente novamente.'),{status:response.status});
+    }
+  }
   async function access(){
     if(session?.device&&session.device!==deviceGroup())clear();
     if(!session?.access_token)throw Object.assign(Error('Entre para acessar o portal.'),{status:401});
@@ -188,5 +198,5 @@ const AtendaAuth = (() => {
   globalThis.addEventListener?.('storage',event=>{
     if(event.key===deviceKey&&session?.device&&session.device!==deviceGroup()){clear();location.replace('/login')}
   });
-  return {request,access,verify,save,clear,logout,accounts,selectAccount,remember,trust,restore,finishLogin,forgetDevice,get hasDevice(){return !!deviceGroup()&&!sessionStorage.getItem('atenda.convite.isolado')},get trusted(){return !!session?.device&&session.device===deviceGroup()},get session(){return session}, get user(){return user}};
+  return {request,changePassword,access,verify,save,clear,logout,accounts,selectAccount,remember,trust,restore,finishLogin,forgetDevice,get hasDevice(){return !!deviceGroup()&&!sessionStorage.getItem('atenda.convite.isolado')},get trusted(){return !!session?.device&&session.device===deviceGroup()},get session(){return session}, get user(){return user}};
 })();
