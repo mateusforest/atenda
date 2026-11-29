@@ -28,6 +28,7 @@ const channels=companyChannels({db,gateway,legacySession:WA_AKG_SESSION,legacyEm
 setInterval(()=>channels.sync(),12000).unref();
 setInterval(()=>channels.tick(),5000).unref();
 setInterval(()=>{void official.tick()},12000).unref();
+setInterval(()=>{void official.tickReminders()},1000).unref();
 
 setInterval(()=>{channels.financeTick().catch(()=>console.error('Falha no processamento dos avisos financeiros.'))},5000).unref();
 

@@ -100,6 +100,16 @@ export function officialSupport({db,gateway,clientSession,draft=cloudDraft,deliv
       if(response&&settings().enabled)await sendOnce(id,jid,response,'personal');
     }
   }
+  const dueReminder=db.prepare("select 1 from personal_reminder where state='pending' and due<=? limit 1");
+  let checkingReminders=false,reminderIssue='';
+  async function tickReminders(){
+    if(checkingReminders||!settings().enabled||!dueReminder.get(Date.now()))return;
+    checkingReminders=true;
+    try{
+      if((await state(false)).state==='connected')await personal.tick();
+      reminderIssue='';
+    }catch{reminderIssue='Lembrete pessoal pendente.'}finally{checkingReminders=false}
+  }
   let personalCursor='';
   async function reply(chat,since){
     if(personal.binding(chat.jid))return;
@@ -145,8 +155,6 @@ export function officialSupport({db,gateway,clientSession,draft=cloudDraft,deliv
     if(busy||!settings().enabled)return;busy=true;
     try{
       const channel=await state(false);if(channel.state!=='connected')return;
-      let reminderIssue='';
-      try{await personal.tick()}catch{reminderIssue='Lembrete pessoal pendente.'}
       const since=settings().since;
       const linked=personal.contacts(personalCursor);
       personalCursor=linked.length===8?linked.at(-1):'';
@@ -174,5 +182,5 @@ export function officialSupport({db,gateway,clientSession,draft=cloudDraft,deliv
       issue=partial;
     }catch(e){issue=e.status?e.message:'Não foi possível concluir o ciclo do suporte.'}finally{busy=false}
   }
-  return {command,tick,personalCommand};
+  return {command,tick,tickReminders,personalCommand};
 }
