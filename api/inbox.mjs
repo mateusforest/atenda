@@ -7,6 +7,20 @@ export default function inbox(req,res){
   return handleInbox(req,res,callWindows);
 }
 
+// Se a lista ou o histórico falham porque o número saiu do gateway (sessão apagada, aparelho
+// desconectado), a tela mostra a reconexão em vez do erro técnico do WA-AKG.
+export async function readWithConnectionHint(command,dispatch){
+  try{return await dispatch(command)}
+  catch(error){
+    if(['chats','history'].includes(command.op)&&error.status===502){
+      const state=await dispatch({op:'status',owner:command.owner}).then(s=>s?.state,()=>null);
+      if(state&&state!=='connected')
+        throw Object.assign(fault(409,'Este número não está conectado à Atenda. Gere um novo QR Code para voltar a receber as conversas.'),{code:'disconnected'});
+    }
+    throw error;
+  }
+}
+
 export async function handleInbox(req,res,relay) {
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -119,6 +133,6 @@ export async function handleInbox(req,res,relay) {
     } else throw fault(405,'Método inválido.');
     if(meta?.active && ['captureStatus','captureConfigure'].includes(command.op))throw fault(409,'Selecione um número conectado por QR para a captação.');
     if(meta?.active && ['pairing','connect'].includes(command.op))throw fault(409,'Este canal usa a API da Meta e não possui pareamento por QR.');
-    json(200,await dispatch(command));
-  } catch(error){json(error.status||503,{error:error.status?error.message:'O serviço de atendimento está indisponível.'})}
+    json(200,await readWithConnectionHint(command,dispatch));
+  } catch(error){json(error.status||503,{error:error.status?error.message:'O serviço de atendimento está indisponível.',...(error.status&&error.code==='disconnected'?{code:'disconnected'}:{})})}
 }
