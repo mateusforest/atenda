@@ -176,117 +176,59 @@ el('composer').onsubmit = (e) => {
 };
 paint();
 
-// Skin deformation is local to the face. Posture and the interface use independent timelines.
+// Keep the fur and headset in the native image. Only opaque areas of the face
+// are redrawn, so animation never composites the transparent silhouette.
 function createFace(img, canvas) {
-  const gl = canvas.getContext('webgl', {
-    alpha: true,
-    antialias: false,
-    premultipliedAlpha: false,
-  });
-  if (!gl) return null;
-  const vertex =
-    'attribute vec2 p;varying vec2 uv;void main(){uv=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
-  const fragment = `precision mediump float;
- varying vec2 uv;uniform sampler2D skin;uniform float gaze,blink,smile;
- vec2 eye(vec2 p,vec2 center){
-  vec2 d=p-center;float w=exp(-dot(d/vec2(.072,.065),d/vec2(.072,.065))*1.7);
-  return vec2(-gaze*.016*w,d.y*blink*4.5*w);
- }
- void main(){vec2 q=uv+eye(uv,vec2(.327,.545))+eye(uv,vec2(.64,.545));
- vec2 m=(uv-vec2(.49,.70))/vec2(.095,.06);
- q.y+=.015*smile*exp(-dot(m,m))*min(1.,abs(m.x)*2.);
- gl_FragColor=texture2D(skin,q);}`;
-  const prog = gl.createProgram();
-  for (const [type, src] of [
-    [gl.VERTEX_SHADER, vertex],
-    [gl.FRAGMENT_SHADER, fragment],
-  ]) {
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) return null;
-    gl.attachShader(prog, s);
-  }
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
-  gl.useProgram(prog);
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(
-    gl.ARRAY_BUFFER,
-    new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
-    gl.STATIC_DRAW,
-  );
-  const a = gl.getAttribLocation(prog, 'p');
-  gl.enableVertexAttribArray(a);
-  gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-  const tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
-    gl.texParameteri(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-  gl.viewport(0, 0, canvas.width, canvas.height);
-  const params = ['gaze', 'blink', 'smile'].map((n) =>
-    gl.getUniformLocation(prog, n),
-  );
-  canvas.hidden = false;
-  img.style.visibility = 'hidden';
-  canvas.addEventListener('webglcontextlost', () => {
-    img.style.visibility = '';
-    canvas.hidden = true;
-  });
-  return (g, b, s) => {
-    gl.uniform1f(params[0], g);
-    gl.uniform1f(params[1], b);
-    gl.uniform1f(params[2], s);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  };
-}
-
-function createCanvasFace(img, original) {
-  const canvas = document.createElement('canvas');
-  canvas.className = original.className;
-  canvas.setAttribute('aria-hidden', 'true');
-  canvas.width = canvas.height = 400;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
-  original.after(canvas);
-  ctx.drawImage(img, 0, 0, 400, 400);
-  const patches = [0.327, 0.64].map((x) => {
-    const left = Math.round(x * 400) - 25,
-      top = Math.round(0.545 * 400) - 22;
-    return {
-      left,
-      top,
-      src: ctx.getImageData(left, top, 50, 44),
-      out: ctx.createImageData(50, 44),
+  // Coordinates in the 640px hero artwork, relative to its top left.
+  const features = [
+    { x: 217, y: 296, rx: 44, ry: 41 },
+    { x: 403, y: 297, rx: 44, ry: 41 },
+    { x: 311, y: 363, rx: 57, ry: 30, mouth: true },
+  ];
+  const left = Math.min(...features.map(f => f.x - f.rx));
+  const top = Math.min(...features.map(f => f.y - f.ry));
+  canvas.width = Math.max(...features.map(f => f.x + f.rx)) - left;
+  canvas.height = Math.max(...features.map(f => f.y + f.ry)) - top;
+  canvas.style.left = left / img.naturalWidth * 100 + '%';
+  canvas.style.top = top / img.naturalHeight * 100 + '%';
+  canvas.style.width = canvas.width / img.naturalWidth * 100 + '%';
+  canvas.style.height = canvas.height / img.naturalHeight * 100 + '%';
+  const patches = features.map(({ x, y, rx, ry, mouth }) => {
+    const w = rx * 2, h = ry * 2, dx = x - rx - left, dy = y - ry - top;
+    ctx.drawImage(img, x - rx, y - ry, w, h, dx, dy, w, h);
+    const src = ctx.getImageData(dx, dy, w, h);
+    const out = ctx.createImageData(w, h);
+    const pixels = new Uint32Array(src.data.buffer);
+    const result = new Uint32Array(out.data.buffer);
+    const weights = new Float32Array(w * h);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const radius = ((i - rx) / rx) ** 2 + ((j - ry) / ry) ** 2;
+        weights[j * w + i] = Math.max(0, 1 - radius) ** 2;
+      }
+    }
+    return (gaze, blink, smile) => {
+      for (let j = 0; j < h; j++) {
+        for (let i = 0; i < w; i++) {
+          const index = j * w + i, weight = weights[index];
+          if (!weight) continue;
+          const shiftX = mouth ? 0 : -gaze * 9;
+          const shiftY = mouth ? smile * Math.abs(i - rx) * .33 : blink * (j - ry) * 4.5;
+          const sx = Math.min(w - 1, Math.max(0, Math.round(i + shiftX * weight)));
+          const sy = Math.min(h - 1, Math.max(0, Math.round(j + shiftY * weight)));
+          result[index] = pixels[sy * w + sx];
+        }
+      }
+      ctx.putImageData(out, dx, dy);
     };
   });
-  img.style.visibility = 'hidden';
-  return (gaze, blink) => {
-    for (const { left, top, src, out } of patches) {
-      for (let y = 0; y < 44; y++)
-        for (let x = 0; x < 50; x++) {
-          const dx = x - 25,
-            dy = y - 22;
-          const radius = (dx / 25) ** 2 + (dy / 22) ** 2;
-          const weight = Math.max(0, 1 - radius) ** 2;
-          const sx = Math.max(
-            0,
-            Math.min(49, Math.round(x - gaze * 6 * weight)),
-          );
-          const sy = Math.max(
-            0,
-            Math.min(43, Math.round(y + blink * 4.5 * dy * weight)),
-          );
-          const dest = (y * 50 + x) * 4,
-            sample = (sy * 50 + sx) * 4;
-          for (let channel = 0; channel < 4; channel++)
-            out.data[dest + channel] = src.data[sample + channel];
-        }
-      ctx.putImageData(out, left, top);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  return (gaze, blink, smile) => {
+    canvas.hidden = !gaze && !blink && !smile;
+    if (!canvas.hidden) {
+      for (const paint of patches) paint(gaze, blink, smile);
     }
   };
 }
@@ -309,7 +251,6 @@ skin.decode().then(() => {
   } catch {
     drawFace = null;
   }
-  if (!drawFace) drawFace = createCanvasFace(skin, canvas);
   const render = drawFace;
   if (render) {
     let lastGaze, lastBlink, lastSmile;

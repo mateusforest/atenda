@@ -933,8 +933,8 @@ textarea:focus-visible {
   transform: none;
   transition: none;
 }
-.portrait .dotSkin {
-  filter: drop-shadow(4px 12px 9px #21102466);
+.heroGrid .portrait .puppet img {
+  filter: none;
 }
 .portrait .presence {
   z-index: 2;
