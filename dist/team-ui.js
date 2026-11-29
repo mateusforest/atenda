@@ -89,7 +89,7 @@ function filterDots(value){showArchivedDots=value;render()}
 function chooseModel(){
   const premium=models.findIndex(m=>m.premium);
   const tile=i=>'<button type="button" class="dot-model '+(models[i].premium?'premium':'')+'" data-model="'+i+'">'+dotAvatar({model:i})+
-    '<span>'+(models[i].premium?'<small>Premium · sob consulta</small>':'')+'<strong>'+esc(modelLabel(i))+'</strong><span>'+esc(models[i].description)+'</span></span></button>';
+    '<span>'+(models[i].premium?'<small>Captação Ativa · + R$ 390/mês</small>':'')+'<strong>'+esc(modelLabel(i))+'</strong><span>'+esc(models[i].description)+'</span></span></button>';
   const groups=[['Atendimento e vendas',['atendimento','consultoria','comercial','vendas','suporte','duvidas','pos-venda']],
     ['Operação',[]]];
   const remaining=new Set(serviceRoles.map(r=>r.model));
@@ -181,7 +181,7 @@ async function openCapture(id){
     const status=await captureAccessRequest(id);
     if(!box.isConnected)return;
     if(status!=='approved'){
-      box.innerHTML=dotAvatar(dot)+'<h3>Premium sob consulta</h3><p>O Dot inicia conversas com leads que autorizaram contato e acompanha as respostas no WhatsApp.</p>'+
+      box.innerHTML=dotAvatar(dot)+'<h3>Captação Ativa · + R$ 390/mês</h3><p>Dot dedicado incluído. Uma campanha ativa e até 300 contatos únicos por mês. O planejamento de campanhas já faz parte do Empresa.</p><p>O Dot inicia conversas com leads que autorizaram contato e acompanha as respostas no WhatsApp.</p>'+
         (status==='requested'?'<p role="status">Consulta comercial registrada.</p>':'<button type="button" class="btn">Solicitar proposta</button>');
       const button=box.querySelector('button');
       if(button)button.onclick=async()=>{button.disabled=true;try{await captureAccessRequest(id,true);await openCapture(id)}catch(e){button.disabled=false;box.append(document.createTextNode(e.message))}};

@@ -2,6 +2,17 @@ const billingMoney=cents=>(cents/100).toLocaleString('pt-BR',{style:'currency',c
 const billingDate=seconds=>new Date(seconds*1000).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
 const billingStates={creating:'Preparando contratação',pending:'Aguardando autorização',authorized:'Recorrência autorizada',canceled:'Cancelada',expired:'Expirada',rejected:'Recusada',review:'Em conferência'};
 const invoiceStates={ATIVA:'Agendada',CRIADA:'Criada',CONCLUIDA:'Paga',REJEITADA:'Recusada',EXPIRADA:'Expirada',CANCELADA:'Cancelada',missed:'Prazo de agendamento encerrado',AUTHORISED:'Autorizada',CAPTURED:'Capturada',CANCELLED:'Cancelada',REFUNDED:'Estornada',REFUSED:'Recusada'};
+class AtendaPlans extends HTMLElement {
+  connectedCallback(){
+    this.innerHTML=`<section class="plan-grid" aria-label="Planos da Atenda">
+      <article class="plan-card"><h2>Pessoal básico</h2><strong>Grátis</strong><p>Agenda e registro manual de despesas.</p></article>
+      <article class="plan-card"><h2>Pessoal com Dot</h2><strong>R$ 89,90/mês</strong><p>Um assistente para agenda, despesas e lembretes. <b>Cada Dot extra custa R$ 39,90/mês.</b></p><p>Com dois Dots: R$ 129,80/mês.</p><small>Franquia prevista: 300 respostas, 60 minutos de áudio e 100 automações/mês. Cada Dot extra ou reforço avulso de R$ 19,90 acrescenta 150 respostas, 30 minutos e 50 automações.</small><p><b>Em preparação · sem cobrança</b></p></article>
+      <article class="plan-card"><h2>Empresa</h2><strong>R$ 490/mês</strong><p>Um Dot padrão e planejamento de campanhas de Marketing. <b>Cada Dot padrão extra custa R$ 190/mês.</b></p><p>Com dois Dots padrão: R$ 680/mês.</p><small>Franquia mensal: 3.000 respostas, 300 minutos de áudio e 1.000 automações. Cada Dot extra soma 1.000 respostas, 100 minutos e 300 automações.</small></article>
+      <article class="plan-card"><h2>Captação Ativa</h2><strong>+ R$ 390/mês</strong><p>Adicional do Empresa com um Dot dedicado, uma campanha ativa e até 300 contatos únicos autorizados por mês.</p><p>Empresa + Captação: R$ 880/mês. Solicite a ativação em Captação e Leads.</p></article>
+    </section>`;
+  }
+}
+customElements.define('atenda-plans',AtendaPlans);
 let stripeScript;
 function loadStripe(){
   if(window.Stripe)return Promise.resolve();
@@ -36,6 +47,7 @@ class AtendaSubscription extends HTMLElement {
       if(!res.ok)throw Error(result.error||'Cobrança indisponível.');
       if(!this.isConnected)return;
       this.output.textContent='';
+      if(result.accountType==='personal'){this.content.replaceChildren();return}
       if(result.invoiceUrl){location.assign(result.invoiceUrl);return}
       if(result.reduction){this.showReduction(payload.id,result.reduction);return}
       if(result.reduced){
@@ -176,7 +188,7 @@ class AtendaSubscription extends HTMLElement {
     }
     const form=add('form','');form.className='order';
     form.innerHTML=`
-      <section class="summary"><h2>Sua assinatura</h2><p>Portal Atenda, um número de WhatsApp e um agente de atendimento.</p>
+      <section class="summary"><h2>Contratar Empresa</h2><p>Portal Atenda, um número de WhatsApp e um agente de atendimento.</p>
         <div class="price-line"><span>Mensalidade base</span><strong data-base></strong></div>
         <div class="price-line"><label for="seats">Agentes adicionais</label><div class="seat-control"><button type="button" data-less aria-label="Diminuir agentes adicionais">−</button><input id="seats" name="extra" type="number" min="0" max="99" step="1" value="0" required><button type="button" data-more aria-label="Aumentar agentes adicionais">+</button></div></div>
         <small data-extra></small>
@@ -192,7 +204,7 @@ class AtendaSubscription extends HTMLElement {
     const previous=sessionStorage.getItem('atenda.checkout.extra');
     if(previous!==null&&/^\d{1,2}$/.test(previous))extra.value=previous;
     form.querySelector('[data-base]').textContent=billingMoney(basePrice);
-    form.querySelector('[data-extra]').textContent=billingMoney(extraPrice)+' por agente adicional ao mês';
+    form.querySelector('[data-extra]').textContent=billingMoney(extraPrice)+' por Dot padrão adicional ao mês';
     form.querySelector('[data-availability]').textContent=config.stripe?'Escolha o meio de pagamento no formulário seguro da Stripe.':'A contratação estará disponível após a ativação da Stripe pela Atenda.';
     consent.required=!this.guest&&config.stripe;
     form.querySelector('[data-consent]').hidden=!consent.required;
