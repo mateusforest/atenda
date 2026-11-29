@@ -181,7 +181,7 @@ const Empresa = (() => {
     try{
       if(op==='login'||op==='signup')return accountForm(op==='signup');
       if(op==='reload')return reload();
-      if(op==='logout'){document.body.classList.add('signing-out');try{await AtendaAuth.logout()}finally{location.replace('/login')}return}
+      if(op==='logout'){document.body.classList.add('signing-out');try{await AtendaAuth.logout();location.replace('/login')}catch(e){document.body.classList.remove('signing-out');throw e}return}
       if(op==='settingsTab'){settingsTab=id;return render()}
       if(op==='section'){section=id;searchText='';return render()}
       if(op==='payments'){section='payments';searchText='';return go('panel')}

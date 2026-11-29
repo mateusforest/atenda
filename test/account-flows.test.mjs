@@ -17,9 +17,9 @@ function page(url){
   const location=new URL(url);let destination;
   location.replace=value=>{destination=value};
   const result={access_token:'test-session',refresh_token:'test-refresh'};
-  const auth={request:async(...args)=>{calls.push(args);return result},save:value=>{auth.session=value},clear:()=>{auth.session=null}};
+  const auth={forgetDevice:async()=>{},restore:async()=>false,finishLogin:async value=>{auth.session=value},request:async(...args)=>{calls.push(args);return result},save:value=>{auth.session=value},clear:()=>{auth.session=null}};
   vm.runInNewContext(code,{location,URLSearchParams,history:{replaceState(){}},sessionStorage:{setItem(){}},
-    document:{getElementById:field,createElement:()=>({})},AtendaAuth:auth,fetch:async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({accepted:true})}}});
+    document:{getElementById:field,createElement:()=>({})},AtendaAuth:auth,AtendaEmail:{init:()=>false},fetch:async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({accepted:true})}}});
   return {field,calls,auth,submit:()=>form.onsubmit({preventDefault(){}}),destination:()=>destination};
 }
 test('cadastro solicita confirmação, login usa a senha e abre o destino',async()=>{

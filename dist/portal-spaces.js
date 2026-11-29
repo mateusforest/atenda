@@ -56,10 +56,16 @@ const PortalSpaces=(()=>{
     const list=AtendaAuth.accounts().map(a=>'<button class="ws-row" type="button" data-account="'+esc(a.id)+'" '+(a.id===AtendaAuth.user.id?'disabled':'')+'><span><b>'+esc(a.email)+'</b><small>'+esc(names[a.type]||'Conta Atenda')+'</small></span>'+(a.id===AtendaAuth.user.id?'Conta atual':'Entrar')+'</button>').join('');
     modal('Contas conectadas','<div class="stack" id="account-options">'+list+
       '<a class="btn" href="/login?conectar=1">Conectar outra conta</a>'+
+      (AtendaAuth.trusted?'<p>Contas lembradas neste navegador. Use Sair para desconectá-las.</p>':'<button class="btn light" data-trust>Manter contas conectadas neste navegador</button>')+
       (companies.length?'<h3>Equipes com acesso</h3>'+companies.map(c=>'<a class="btn light" href="/portal?empresa='+encodeURIComponent(c.id)+'">'+esc(c.name)+'</a>').join(''):'')+
       (prefs.state.space==='company'?'<details><summary>Áreas desta empresa</summary><form class="stack"><label><input type="checkbox" name="customer"> Atendimento a clientes</label><label><input type="checkbox" name="internal"> Rotinas da equipe</label><button class="btn">Salvar áreas</button></form></details>':'')+
       (prefs.hasArchive?'<button class="btn light" data-archive>Baixar meus registros pessoais anteriores</button>':'')+'<output role="status"></output></div>');
     const box=dc.querySelector('#account-options');
+    const trust=box.querySelector('[data-trust]');
+    if(trust)trust.onclick=async()=>{trust.disabled=true;try{
+      const missing=await AtendaAuth.trust();settings();
+      if(missing)dc.querySelector('output').textContent='Reconecte as contas cuja sessão já expirou.';
+    }catch(e){box.querySelector('output').textContent=e.message;trust.disabled=false}};
     const archive=box.querySelector('[data-archive]');
     if(archive)archive.onclick=async()=>{try{
       const data=await request('spaces','legacy-personal');
