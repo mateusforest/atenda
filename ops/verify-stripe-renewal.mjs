@@ -16,10 +16,11 @@ async function verify(){
   try{
     const user={id:randomUUID(),email:'qa@example.invalid'};
     const contract={id:'qa-'+randomUUID(),owner:user.id,method:'stripe'};
-    const customer=await api.customers.create({test_clock:clock.id,source:'tok_visa',name:'Teste de renovação Atenda'});
+    const customer=await api.customers.create({test_clock:clock.id,name:'Teste de renovação Atenda'});
+    const card=await api.paymentMethods.attach('pm_card_visa',{customer:customer.id});
     product=await api.products.create({name:'Teste de ciclo Atenda'});
     const items=[49000,19000].map(unit_amount=>({price_data:{product:product.id,currency:'brl',unit_amount,recurring:{interval:'month'}}}));
-    const subscription=await api.subscriptions.create({customer:customer.id,items,metadata:{app:'atenda',contract:contract.id},expand:['latest_invoice']});
+    const subscription=await api.subscriptions.create({customer:customer.id,default_payment_method:card.id,items,metadata:{app:'atenda',contract:contract.id},expand:['latest_invoice']});
     contract.providerId=subscription.id;
     assert.equal(subscription.livemode,false);assert.equal(subscription.latest_invoice.amount_paid,68000);
     const agent=randomUUID();
