@@ -141,6 +141,13 @@ export default async function billing(req,res){
     }
     send(200,{config:cfg,basePrice,extraPrice,subscription:await publicInfo(s),stripeCheckout});
   }catch(e){
+    if(e.type==='StripeInvalidRequestError'||e.type==='StripePermissionError'){
+      const requestId=/^req_[a-zA-Z0-9]+$/.test(e.requestId)?e.requestId:'';
+      const detail=String(e.message||'').replace(/(?:sk|rk|pk)_(?:test|live)_\S+|whsec_\S+|Bearer\s+\S+/gi,'[omitido]').slice(0,320);
+      console.warn('Stripe Billing',requestId,e.statusCode,detail);
+      return send(409,{error:'A Stripe não aceitou a operação. '+(requestId?'Referência '+requestId+'.':'Confira as permissões e os parâmetros da assinatura.')});
+    }
+    if(!e.status)console.warn('Billing indisponível',String(e.name),String(e.code||''),String(e.stack||'').split('\n').slice(1,3).map(line=>line.trim().replace(/\?.*/,'')).join(' '));
     const safe=Number.isInteger(e.status)&&e.status>=400&&e.status<=599;
     send(safe?e.status:503,{error:safe?e.message:'O serviço de assinaturas está indisponível. Consulte o estado da assinatura antes de repetir.'});
   }
