@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import Stripe from 'stripe';
 import webhook from '../api/stripe-webhook.mjs';
-import {billingConfig,prepare} from '../lib/subscriptions.mjs';
+import {billingConfig,prepare,stripePublishableKey} from '../lib/subscriptions.mjs';
 import {checkoutParams,openStripeCheckout,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
 
 const email='qa@example.invalid';
@@ -38,6 +38,14 @@ test('a fatura paga confirma o período e o reenvio não duplica o registro',asy
   assert.equal(s.status,'authorized');assert.equal(writes,1);assert.equal(s.invoices.length,1);
   assert.equal(s.invoices[0].periodEnd,1802600000);assert.equal(s.invoices[0].status,'CAPTURED');
   sub.status='canceled';await syncStripeContract(api,s,session);assert.equal(s.status,'canceled');
+});
+test('apenas o identificador público do ambiente pode chegar ao checkout',()=>{
+  for(const separator of [' ','\n','\r\n']){
+    assert.equal(stripePublishableKey({STRIPE_PUBLISHABLE_KEY:'pk_test_fixture'+separator+'STRIPE_SECRET_KEY: sk_test_fixture'}),'pk_test_fixture');
+  }
+  for(const value of ['pk_live_fixture','sk_test_fixture','pk_test_fixturesk_test_fixture','pk_test_fixture%20sk_test_fixture']){
+    assert.equal(stripePublishableKey({STRIPE_PUBLISHABLE_KEY:value}),null);
+  }
 });
 test('ambientes separados e webhook exige assinatura do corpo original',async()=>{
   const env={BILLING_ENV:'sandbox',STRIPE_SECRET_KEY:'sk_test_fixture',STRIPE_PUBLISHABLE_KEY:'pk_test_fixture',STRIPE_WEBHOOK_SECRET:'whsec_fixture'};

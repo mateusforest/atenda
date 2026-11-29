@@ -3,7 +3,7 @@ import {openStripeCheckout,syncStripeContract,cancelStripeContract,stripeClient}
 import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import QRCode from 'qrcode';
-import {basePrice,extraPrice,billingConfig,prepare,reconcilePix,problem,todayBR} from '../lib/subscriptions.mjs';
+import {basePrice,extraPrice,billingConfig,stripePublishableKey,prepare,reconcilePix,problem,todayBR} from '../lib/subscriptions.mjs';
 import {sicredi} from '../lib/sicredi.mjs';
 import {verifyNotice,cardNotice,cancelCard} from '../lib/lyra.mjs';
 
@@ -130,7 +130,7 @@ export default async function billing(req,res){
       const before=JSON.stringify(s);
       if(req.method==='POST'&&['start','open'].includes(jsonBody(req)?.op)){
         const secret=await openStripeCheckout(stripeClient(),s,user.email);
-        if(secret)stripeCheckout={clientSecret:secret,publishableKey:process.env.STRIPE_PUBLISHABLE_KEY};
+        if(secret)stripeCheckout={clientSecret:secret,publishableKey:stripePublishableKey()};
       }else if(s.checkoutId)await syncStripeContract(stripeClient(),s);
       else if(Date.now()>=Date.parse(s.acceptedAt)+7200000)s.status='expired';
       if(before!==JSON.stringify(s))await save();
