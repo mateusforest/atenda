@@ -108,6 +108,12 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
     }
     if(action==='auto-reply'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization,'atenda-luna-autoreply-v1'))throw fault(401,'Acesso restrito.');
+      if(body.owner!=null){
+        // Resposta de empresa: só com mensalidade vigente. Sem dono, é o suporte do número oficial da Atenda.
+        if(!uuid.test(body.owner))throw fault(400,'Conta inválida.');
+        const {requireServiceAccess}=await import('../lib/subscriber-access.mjs');
+        await requireServiceAccess(body.owner);
+      }
       if(body.profile?.office&&body.op==='station'){
         const {resolveOfficeTurn}=await import('../lib/office-publication.mjs');
         return send(200,await resolveOfficeTurn(body.owner,body.profile,body.history));

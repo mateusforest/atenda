@@ -4,6 +4,7 @@ import {localDotBudget} from '../lib/local-dot-budget.mjs';
 import {officeAnswer} from '../lib/office-publication.mjs';
 import {fault,uuid} from '../lib/wa-transport.mjs';
 import {cloudDraft} from './automatic.mjs';
+import {teamQueueText} from '../dist/agent-rules.mjs';
 
 // The account's office snapshot chooses the Dot. The worker owns inference and its monthly ledger.
 export function localConnectorDraft({stateDir,resolve=(owner,profile,history)=>cloudDraft(profile,history,owner,'station'),request,budgetFor}){
@@ -23,6 +24,6 @@ export function localConnectorDraft({stateDir,resolve=(owner,profile,history)=>c
     }catch(e){
       if(![422,429,503].includes(e.status)&&e.name!=='TimeoutError'&&!(e instanceof TypeError))throw e;
     }
-    return {station:turn.station,handoff:true,text:'Sua conversa está na fila da equipe. Quem assumir já vai receber o histórico.'};
+    return {station:turn.station,handoff:true,text:teamQueueText};
   };
 }

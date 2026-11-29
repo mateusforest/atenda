@@ -7,6 +7,7 @@ import {officeResource,officeReply} from '../lib/office-publication.mjs';
 import {automaticAgent} from '../gateway/automatic.mjs';
 import {receiver} from '../gateway/receiver.mjs';
 import {models} from '../dist/agent-models.mjs';
+import {teamQueueText} from '../dist/agent-rules.mjs';
 
 function storage(){
   const data=new Map();
@@ -107,7 +108,8 @@ test('mesa publicada roteia no mesmo número, conserva o assunto e pausa para a 
   await incoming('Preciso de um orçamento para a Itália');await incoming('Saída de Vacaria');
   await incoming('Posso pagar com Pix?');await automatic.tick();
   assert.deepEqual(sent,['Aqui é o Dot de Orçamento. '+team[1].name,team[1].name,'Aqui é o Dot de Financeiro. '+team[2].name]);assert.equal(automatic.responsible(jid),team[2].name);
-  await incoming('Quero falar com a equipe');await incoming('Oi');assert.equal(sent.length,3);
+  await incoming('Quero falar com a equipe');await incoming('Oi');
+  assert.equal(sent.length,4);assert.equal(sent.at(-1),teamQueueText);
   assert.equal((await execute({op:'history',owner:company,jid})).withTeam,true);
   await execute({op:'release',owner:company,jid,messageId:rows.at(-1).keyId});
   team[2].licensed=false;await incoming('Como pago com Pix?');assert.equal(sent.at(-1),'Aqui é Atendente, Dot de Recepção. '+team[0].name);
