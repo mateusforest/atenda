@@ -39,6 +39,7 @@ http.createServer(async(req,res)=>{
  pages.set('/billing.js','billing.js');
  pages.set('/checkout','checkout.html');
  pages.set('/checkout.css','checkout.css');
+ pages.set('/team-ui.js','team-ui.js');
  pages.set('/portal-ui.css','portal-ui.css');
  pages.set('/whatsapp-channel.js','whatsapp-channel.js');
  const localPortal=['/portal','/portal/','/portal.html'].includes(path) && !process.env.SUPABASE_URL;

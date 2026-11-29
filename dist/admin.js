@@ -45,6 +45,18 @@
         if(a.company&&a.email){identity.append(document.createElement('br'),document.createTextNode(a.email))}
         r.insertCell().textContent=a.confirmed==null?'Conta do portal':a.confirmed?'Confirmado':'Aguardando confirmação';
         r.insertCell().textContent=s?(contracts[s.status]||s.status)+' · '+s.seats+' agente(s)':'Sem assinatura';
+        for(const dot of a.capture||[]){
+          const premium=document.createElement('button');premium.type='button';
+          premium.textContent=dot.name+' · '+(dot.status==='approved'?'Suspender captação':'Liberar captação');
+          premium.onclick=async()=>{
+            const grant=dot.status!=='approved';
+            if(!confirm((grant?'Liberar':'Suspender')+' captação para '+(a.email||a.id)+'?'))return;
+            premium.disabled=true;
+            try{await api('capture',{account:a.id,agent:dot.agent,mode:grant?'grant':'revoke'});await accounts(position)}
+            catch(error){el('account-message').textContent=error.message;premium.disabled=false}
+          };
+          identity.append(document.createElement('br'),premium);
+        }
         r.insertCell().textContent=s?(s.amount/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'—';
       }
       el('previous').hidden=!offset;el('next').hidden=!d.more;return true;

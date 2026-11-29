@@ -33,25 +33,51 @@ export async function handleInbox(req,res,relay) {
     }
     const params=new URL(req.url,'https://atenda.local').searchParams;
     const owner={id:user.id,email:user.email.toLowerCase()};
-    const meta=process.env.ATENDA_META_SEED&&isOwner?(await (await import('../lib/meta-store.mjs')).read('config'))?.data:null;
-    const dispatch=async cmd=>meta?.active?(await import('../lib/meta-atendimento.mjs')).metaCommand(meta,cmd):relay(cmd);
+    const channel=params.get('channel')||'';
+    if(channel&&!uuid.test(channel))throw fault(400,'Identificador de número inválido.');
+    const meta=!channel&&process.env.ATENDA_META_SEED&&isOwner?(await (await import('../lib/meta-store.mjs')).read('config'))?.data:null;
+    const dispatch=async cmd=>meta?.active && cmd.op!=='numbers'?(await import('../lib/meta-atendimento.mjs')).metaCommand(meta,cmd):relay(channel?{...cmd,channel}:cmd);
     let command;
     if(req.method==='GET'){
       const op=params.get('view')||'chats', jid=params.get('jid');
-      if(!['status','pairing','profile','chats','history'].includes(op)||op==='history'&&!privateJid.test(jid))throw fault(400,'Conversa inválida.');
+      if(!['status','pairing','profile','chats','history','numbers','captureStatus'].includes(op)||op==='history'&&!privateJid.test(jid))throw fault(400,'Conversa inválida.');
       const scope=params.get('scope')||'all', page=Number(params.get('page')||1);
       if(!['all','waiting','answered','team'].includes(scope)||!Number.isSafeInteger(page)||page<1||page>100000)throw fault(400,'Filtro de conversas inválido.');
       command={op,jid,owner,scope,page};
     } else if(req.method==='POST'){
       const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
       if(body?.op==='connect'){
+        if(channel){
+          const {readWorkspace}=await import('../lib/workspace-blob.mjs');
+          const team=(await readWorkspace('empresas/'+user.id+'/agentes.json'))?.state.team||[];
+          if(!team.some(a=>a.id===channel&&!a.archived))throw fault(404,'Dot indisponível nesta equipe.');
+        }
         command={op:'connect',owner};
+      }else if(body?.op==='captureConfigure'){
+        if(!uuid.test(body.agent)||typeof body.enabled!=='boolean'||typeof body.message!=='string'||body.message.length>1200)throw fault(400,'Configuração de captação inválida.');
+        if(body.enabled){
+          const {captureContext}=await import('../lib/capture-access.mjs');
+          await captureContext(owner.id,body.agent);
+        }
+        command={op:'captureConfigure',owner,agent:body.agent,enabled:body.enabled,message:body.message};
       }else if(body?.op==='editProfile'){
         if(!['picture','name','status'].includes(body.field)||typeof body.value!=='string'||body.value.length>(body.field==='picture'?190000:139))throw fault(400,'Perfil inválido.');
         command={op:'editProfile',owner,field:body.field,value:body.value};
       }else if(body?.op==='automatic'){
         if(!['status','enable','pause'].includes(body.mode)||JSON.stringify(body).length>25000)throw fault(400,'Configuração automática inválida.');
-        if(body.mode==='enable'&&!await lunaKey())throw fault(409,'Cadastre a chave do Luna na administração da Atenda.');
+        if(body.mode==='enable'){
+          const {readWorkspace}=await import('../lib/workspace-blob.mjs');
+          const team=(await readWorkspace('empresas/'+user.id+'/agentes.json'))?.state.team||[];
+          const member=team.find(a=>a.id===body.agent&&!a.archived&&a.licensed&&!a.paused);
+          if(!member)throw fault(409,'Selecione um Dot ativo da sua equipe.');
+          if(channel&&channel!==member.id)throw fault(409,'Selecione o Dot vinculado a este número.');
+          const {models}=await import('../dist/agent-models.mjs');
+          if(models[member.model]?.premium){
+            const {captureAccess}=await import('../lib/capture-access.mjs');
+            if((await captureAccess(user.id,member.id)).status!=='approved')throw fault(403,'A captação aguarda liberação comercial.');
+          }
+          if(!await lunaKey())throw fault(409,'Cadastre a chave do Luna na administração da Atenda.');
+        }
         command={op:'automatic',owner,mode:body.mode,revision:body.revision,agent:body.agent,profile:body.profile};
       }else if(['review','release','suggest','trial','voice','audio'].includes(body?.op)){
         if(body.op!=='trial'&&!privateJid.test(body.jid))throw fault(400,'Conversa inválida.');
@@ -71,6 +97,7 @@ export async function handleInbox(req,res,relay) {
       command={op:'send',owner,jid:body.jid,requestId:body.requestId,text:body.text.trim()};
       }
     } else throw fault(405,'Método inválido.');
+    if(meta?.active && ['captureStatus','captureConfigure'].includes(command.op))throw fault(409,'Selecione um número conectado por QR para a captação.');
     if(meta?.active && ['pairing','connect'].includes(command.op))throw fault(409,'Este canal usa a API da Meta e não possui pareamento por QR.');
     json(200,await dispatch(command));
   } catch(error){json(error.status||503,{error:error.status?error.message:'O serviço de atendimento está indisponível.'})}
