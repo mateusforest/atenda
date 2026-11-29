@@ -102,19 +102,46 @@
     addEntry(kind,existing){
       if(!categories[this.mode]?.includes(kind))return;
       const job=work[kind];
+      const id=existing?.id||crypto.randomUUID();
+      let revision=this.doc.rev;
       const campaignFields=kind==='marketing'?[['Responsável','responsible','text',120],['Canal','channel','text',80],['Data prevista','plannedDate','date',10],['Próxima ação','nextAction','text',500]].map(([label,key,type,max])=>'<label class="field">'+label+'<input name="'+key+'" type="'+type+'" maxlength="'+max+'" value="'+esc(existing?.[key]||'')+'"></label>').join(''):'';
       modal(existing?'Editar campanha':job.action,'<form class="stack dh-form"><label class="field">'+job.field+'<input name="title" required maxlength="180" placeholder="Ex.: '+job.example+'"></label>'+
         campaignFields+(kind==='expense'?'<label class="field">Valor (R$)<input name="amount" inputmode="decimal" required maxlength="17" placeholder="0,00"></label>':'')+
         (job.scheduled?'<label class="field">Data e hora<input name="date" type="datetime-local" required></label>':'')+
         '<div><button class="btn">Salvar</button></div><output role="status"></output></form>');
       const form=dc.querySelector('form');
+      const button=form.querySelector('button'),status=form.querySelector('output');
+      const active=()=>this.isConnected&&form.isConnected&&dialog.open;
+      const refresh=async()=>{
+        if(button.disabled)return;
+        button.disabled=true;
+        try{
+          const refreshed=await this.request();
+          if(!active())return;
+          this.doc=refreshed;this.draw();
+          if(refreshed.canEdit===false||refreshed.allowed&&!refreshed.allowed.includes(kind)){
+            status.textContent='O acesso de edição a esta atividade foi removido.';return;
+          }
+          const latest=refreshed.state.records.find(row=>row.id===id);
+          if(existing){
+            if(!latest){status.textContent='Esta campanha já não está disponível.';return}
+            this.addEntry(kind,latest);return;
+          }
+          if(latest){status.textContent='Este registro já está salvo.';return}
+          revision=refreshed.rev;
+          button.onclick=null;button.type='submit';button.textContent='Salvar';
+          status.textContent='Registros atualizados. Confira os dados e salve.';
+        }catch(error){status.textContent=error.message}
+        button.disabled=false;
+      };
       if(existing)form.elements.title.value=existing.title;
       form.oninput=e=>e.target.setCustomValidity('');
       form.onsubmit=async e=>{
         e.preventDefault();
+        if(button.disabled||button.type==='button')return;
         const fields=form.elements,title=fields.title.value.trim();
         if(!title){fields.title.setCustomValidity('Informe uma descrição.');fields.title.reportValidity();return}
-        const row={id:crypto.randomUUID(),kind,title,created:Date.now(),done:false};
+        const row={id,kind,title,created:Date.now(),done:false};
         if(kind==='marketing')for(const key of ['responsible','channel','plannedDate','nextAction'])row[key]=fields[key].value;
         if(fields.amount){
           const raw=fields.amount.value.trim();
@@ -125,10 +152,21 @@
           row.amount=value;
         }
         if(fields.date)row.date=new Date(fields.date.value).toISOString();
-        const button=form.querySelector('button');button.disabled=true;
-        try{this.doc=await this.request(existing?{op:'edit',id:existing.id,value:row,rev:this.doc.rev}:{op:'append',rows:[row],rev:this.doc.rev})}
-        catch(error){form.querySelector('output').textContent=error.message;button.disabled=false;if(error.status===409){button.disabled=true;this.load()}return}
-        dialog.close();this.draw();this.querySelector('[data-kind="'+kind+'"]').focus();
+        button.disabled=true;
+        try{this.doc=await this.request(existing?{op:'edit',id,value:row,rev:revision}:{op:'append',rows:[row],rev:revision})}
+        catch(error){
+          status.textContent=error.message;button.disabled=false;
+          if(error.status===409){
+            button.type='button';button.textContent=existing?'Abrir versão atual da campanha':'Atualizar registros';
+            button.onclick=refresh;
+          }
+          return;
+        }
+        if(!this.isConnected)return;
+        const stillOpen=active();
+        if(stillOpen)dialog.close();
+        this.draw();
+        if(stillOpen)this.querySelector('[data-kind="'+kind+'"]')?.focus();
       };
     }
     async complete(id){
