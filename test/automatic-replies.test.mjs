@@ -26,7 +26,9 @@ test('o conector atende sem navegador, preserva a fila e cancela rascunhos ultra
   const active=await command('enable','');await automatic.tick();assert.equal(sent.length,0);
   await assert.rejects(command('pause',''),{status:409});
   rows.length=0;incoming('Oi');await automatic.tick();await automatic.tick();assert.deepEqual(sent,['Olá, sou Luna.']);
+  onDraft=()=>assert.deepEqual(automatic.activity(),{id:agent});
   incoming('Tenho uma dúvida');await automatic.tick();assert.equal(sent[1],'Orientação do agente.');
+  assert.equal(automatic.activity(),null);onDraft=()=>{};
   incoming('Quero devolução');incoming('Pedido 123');await automatic.tick();
   assert.equal((await execute({op:'history',owner,jid})).withTeam,true);
   assert.equal(sent.length,2);

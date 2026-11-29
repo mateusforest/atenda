@@ -105,7 +105,8 @@ class AtendaSubscription extends HTMLElement {
       const state=document.createElement('h2');state.textContent=s.status==='authorized'?'Assinatura ativa':billingStates[s.status]||'Em conferência';
       const amount=document.createElement('strong');amount.textContent=billingMoney(s.amount)+' por mês';
       const seats=document.createElement('p');seats.textContent=s.seats+(s.seats===1?' agente incluído':' agentes no plano')+' · 1 número de WhatsApp';
-      summary.append(state,amount,seats);
+      const plan=document.createElement('small');plan.className='plan-label';plan.textContent='Plano mensal';
+      summary.append(plan,state,amount,seats);
       if(s.cancelAt){
         state.textContent='Cancelamento agendado';
         amount.textContent='Próxima mensalidade: R$ 0,00';
@@ -150,7 +151,10 @@ class AtendaSubscription extends HTMLElement {
         }
       }
       if(stripeCheckout){
-        const mount=add('div','');
+        const secure=add('section','');secure.className='secure-payment';
+        const heading=document.createElement('h2');heading.textContent='Finalizar pagamento';
+        const description=document.createElement('p');description.textContent='Confirme os dados da mensalidade no formulário seguro da Stripe.';
+        const mount=document.createElement('div');secure.append(heading,description,mount);
         await loadStripe();
         const checkout=await Stripe(stripeCheckout.publishableKey).createEmbeddedCheckoutPage({
           fetchClientSecret:async()=>stripeCheckout.clientSecret
@@ -176,13 +180,17 @@ class AtendaSubscription extends HTMLElement {
         }
       }
       if(!['rejected','expired','canceled'].includes(s.status)){
-        if(s.method==='stripe'&&['creating','pending'].includes(s.status)&&config.stripe)button('Continuar pagamento',()=>this.run({op:'open',id:s.id}));
-        button('Atualizar situação',()=>this.run(s.method==='pix'?{op:'refresh',id:s.id}:undefined));
+        const actions=add('div','');actions.className='billing-actions';
+        if(s.method==='stripe'&&['creating','pending'].includes(s.status)&&config.stripe){
+          const hint=document.createElement('p');hint.textContent='Conclua o pagamento para solicitar a autorização da mensalidade.';actions.append(hint);
+          const pay=button('Continuar pagamento',()=>this.run({op:'open',id:s.id}));pay.className='btn';actions.append(pay);
+        }
+        actions.append(button('Atualizar situação',()=>this.run(s.method==='pix'?{op:'refresh',id:s.id}:undefined)));
         if(s.method==='stripe'&&s.status==='authorized'&&s.renewal){
-          if(!s.cancelAt)button('Cancelar assinatura',()=>this.confirmEnd(s));
-        }else if(!s.cancelAt&&(s.status==='authorized'||s.method==='stripe'&&['pending','review'].includes(s.status)||s.method==='pix'&&s.status==='pending'))button('Cancelar recorrência',()=>{
+          if(!s.cancelAt)actions.append(button('Cancelar assinatura',()=>this.confirmEnd(s)));
+        }else if(!s.cancelAt&&(s.status==='authorized'||s.method==='stripe'&&['pending','review'].includes(s.status)||s.method==='pix'&&s.status==='pending'))actions.append(button('Cancelar recorrência',()=>{
           if(confirm('Cancelar as próximas mensalidades desta assinatura?'))this.run({op:'cancel',id:s.id,confirmed:true});
-        });
+        }));
         return;
       }
     }

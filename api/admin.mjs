@@ -64,6 +64,10 @@ export default async function admin(req,res){
     }
     if(action==='auto-reply'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization,'atenda-luna-autoreply-v1'))throw fault(401,'Acesso restrito.');
+      if(body.profile?.office&&body.op==='station'){
+        const {resolveOfficeTurn}=await import('../lib/office-publication.mjs');
+        return send(200,await resolveOfficeTurn(body.owner,body.profile,body.history));
+      }
       const key=await lunaKey();
       if(body.profile?.office){
         const {officeReply}=await import('../lib/office-publication.mjs');
@@ -109,7 +113,7 @@ export default async function admin(req,res){
     if(action==='overview'&&req.method==='GET'){
       const offset=Number(params.get('offset')||0);
       if(!Number.isSafeInteger(offset)||offset<0)throw fault(400,'Página inválida.');
-      await registerAccount(user);return send(200,await dashboard(offset,user.id));
+      await registerAccount(user);return send(200,await dashboard(offset,user.id,params.get("finance")==="1"));
     }
     if(action==='channel'&&(req.method==='GET'||req.method==='POST'&&['connect','pause','resume','finance-on','finance-off'].includes(body.op))){
       return send(200,await callWindows({op:'official',action:req.method==='GET'?'status':body.op,owner:{id:user.id,email:user.email}}));

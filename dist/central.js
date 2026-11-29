@@ -104,10 +104,10 @@ function testAgentAI(id){
    if(!question||button.disabled||withTeam)return;
    button.disabled=true;input.disabled=true;output.textContent='Consultando o agente…';
    try{
-     const result=await agentRequest('trial',{profile:agentProfile(a),history:[...history,{fromMe:false,text:question}].slice(-12)});
+     const result=await agentRequest('trial',{agent:a.id,profile:agentProfile(a),history:[...history,{fromMe:false,text:question}].slice(-12)});
      if(!form.isConnected)return;
      add(false,question);add(true,result.text);input.value='';withTeam=!!result.handoff;
-     output.textContent=withTeam?'Com a equipe · teste encerrado.':result.model==='gpt-6-luna'?'Resposta do Luna':'Resposta do motor local';messages.scrollTop=messages.scrollHeight;
+     output.textContent=withTeam?'Com a equipe · teste encerrado.':result.model==='gpt-6-luna'?'Resposta do Luna':result.level==='boost'?'Motor local · Boost':result.level==='standard'?'Motor local · Padrão':'Resposta do motor local';messages.scrollTop=messages.scrollHeight;
    }catch(e){output.textContent=e.message}
    finally{input.disabled=withTeam;button.disabled=withTeam;if(form.isConnected&&!withTeam)input.focus()}
  };
@@ -120,13 +120,16 @@ function configure(id){
  const modelChoice=models[a.model].premium?'<p class="model-name">Captação e Leads · Premium</p>':a.model===customModel?'<div class="field">Modelo <strong>Personalizado</strong></div>':
    select('Modelo','model',[(models[a.model].label||models[a.model].name),models[customModel].name],(models[a.model].label||models[a.model].name));
  const modelSettings='<div data-model-settings '+(a.model===customModel?'':'hidden')+'>'+ (a.model===customModel?roleEditor(a):'')+'</div>';
+ const localBoost=document.documentElement.hasAttribute('data-local-dot-boost');
+ const boost=a.boost||{level:'standard',limit:512};
+ const boostFields=localBoost?'<fieldset class="dot-boost"><legend>Raciocínio e consumo</legend><div class="dot-columns"><label class="field">Nível de raciocínio<select name="boostLevel"><option value="standard">Padrão</option><option value="boost">Boost</option></select></label><label class="field">Tokens por resposta<input type="number" required min="64" max="2048" step="1" name="boostLimit"></label></div><small>De 64 a 2.048 tokens de geração, incluindo raciocínio. A comparação faz duas gerações com o mesmo limite.</small><label class="field">Caso de teste<textarea data-boost-case rows="3" maxlength="1500" placeholder="Descreva o pedido do cliente"></textarea></label><div class="actions"><button type="button" class="btn light" data-run="one">Testar nível escolhido</button><button type="button" class="btn" data-run="both">Comparar Padrão e Boost</button></div><div data-boost-results aria-live="polite"></div></fieldset>':'';
  modal('Configurar Dot','<form id="memberForm" class="dot-editor">'+
    '<div class="editor-identity">'+dotAvatar(a)+'<div><small>'+esc(models[a.model].name)+'</small><h3>'+esc(a.name)+'</h3></div></div>'+
    '<fieldset><legend>Identidade e objetivo</legend>'+modelChoice+
    field('Nome no portal','name',a.name)+
    '<label class="field">Objetivo do Dot<textarea name="goal" maxlength="4000" rows="3" required>'+esc(a.goal)+'</textarea></label>'+
    '<button type="button" data-goal class="link">Usar objetivo do modelo</button>'+modelSettings+'</fieldset>'+
-   officeIdentityFields(identity)+
+   boostFields+officeIdentityFields(identity)+
    '<fieldset><legend>Roteiro da conversa</legend>'+field('Mensagem de abertura','greeting',a.greeting,true)+
    '<output class="preview" id="sample" aria-label="Prévia da abertura"></output>'+
    field('Próximas perguntas · uma por linha','question',a.question,true)+'</fieldset>'+
@@ -136,6 +139,54 @@ function configure(id){
    field('Encaminhar para uma pessoa ao mencionar','handoff',a.handoff,true)+'<small>Separe os termos por vírgulas.</small></fieldset>'+
    '<div class="editor-save"><output role="status" data-error></output><button class="btn" type="submit">Salvar configuração</button></div></form>');
  const form=document.querySelector('#memberForm');
+ if(localBoost){
+   form.elements.boostLevel.value=boost.level;form.elements.boostLimit.value=boost.limit;
+   const input=form.querySelector('[data-boost-case]'),results=form.querySelector('[data-boost-results]');
+   const buttons=[...form.querySelectorAll('[data-run]')];
+   let refreshBudget=async()=>{};
+   if(document.documentElement.hasAttribute('data-local-monthly-budget')){
+     const panel=document.createElement('div');panel.className='dot-budget';
+     panel.innerHTML='<h4>Consumo mensal</h4><div class="dot-columns"><label class="field">Teto do Dot (tokens)<input data-dot-cap type="number" min="0" max="100000000" step="1" required></label><label class="field">Teto da conta (tokens)<input data-account-cap type="number" min="0" max="100000000" step="1" required></label></div><p data-meter></p><small>O saldo é compartilhado entre Padrão e Boost. Ao zerar, a geração para até o próximo mês ou o aumento do teto.</small><button class="btn light" type="button" data-apply>Aplicar limites mensais</button><output role="status"></output>';
+     form.querySelector('[data-boost-case]').closest('label').before(panel);
+     const dotCap=panel.querySelector('[data-dot-cap]'),acctCap=panel.querySelector('[data-account-cap]'),status=panel.querySelector('output'),apply=panel.querySelector('button');
+     let saved;
+     async function loadCaps(body){
+       const r=await fetch('/api/local-dot-budget?id='+encodeURIComponent(id),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
+       const v=await r.json();if(!r.ok)throw Error(v.error);
+       panel.querySelector('[data-meter]').textContent=v.month+' · Dot: '+v.dotUsed+' / '+v.dotLimit+' · Conta: '+v.accountUsed+' / '+v.accountLimit+' tokens utilizados ou reservados.';
+       if(!saved||body){saved=v;dotCap.value=v.dotLimit;acctCap.value=v.accountLimit}
+     }
+     refreshBudget=()=>loadCaps().catch(e=>status.textContent=e.message);
+     apply.disabled=true;refreshBudget().finally(()=>apply.disabled=false);
+     apply.onclick=async()=>{
+       if(!saved||!dotCap.reportValidity()||!acctCap.reportValidity())return;
+       apply.disabled=true;
+       try{await loadCaps({dotLimit:dotCap.valueAsNumber,accountLimit:acctCap.valueAsNumber,previousDot:saved.dotLimit,previousAccount:saved.accountLimit});status.textContent='Limites aplicados.'}
+       catch(e){status.textContent=e.message}finally{apply.disabled=false}
+     };
+   }
+   for(const button of buttons)button.onclick=async()=>{
+     if(!form.elements.boostLimit.reportValidity())return;
+     const prompt=input.value.trim();
+     if(!prompt){results.textContent='Escreva o caso que deseja testar.';input.focus();return}
+     const limit=Number(form.elements.boostLimit.value),levels=button.dataset.run==='both'?['standard','boost']:[form.elements.boostLevel.value];
+     const profile=[form.elements.name.value,form.elements.goal.value,form.elements.knowledge.value,form.elements.tone.value].join(' · ');
+     results.replaceChildren();buttons.forEach(b=>b.disabled=true);
+     try{
+       for(const level of levels){
+         if(!form.isConnected||!dialog.open)break;
+         const card=document.createElement('article'),title=document.createElement('strong'),reply=document.createElement('p');
+         title.textContent=level==='boost'?'Boost':'Padrão';reply.textContent='Gerando no computador…';card.append(title,reply);results.append(card);
+         try{
+           const response=await fetch('/api/local-dot-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,profile,prompt,limit,level})});
+           const value=await response.json();if(!response.ok)throw Error(value.error||'Teste indisponível.');
+           reply.textContent=value.answer||'Limite atingido durante o raciocínio, antes da resposta.';
+           const stats=document.createElement('small');stats.textContent=value.tokens+' tokens gerados · '+value.seconds+' s'+(value.limited?' · limite atingido':'');card.append(stats);
+         }catch(e){reply.textContent=e.message}
+       }
+     }finally{await refreshBudget();buttons.forEach(b=>b.disabled=false)}
+   };
+ }
  const saveIdentity=bindOfficeIdentity(form,identity);
  const memberValues=()=>JSON.stringify([...new FormData(form)].filter(([key])=>key!=='officeName'&&key!=='officeIntro'));
  const originalValues=memberValues();
@@ -169,6 +220,7 @@ function configure(id){
  form.onchange=e=>{if(e.target.name==='role')e.target.closest('.member-function').querySelector('.field').hidden=!e.target.checked};
  form.onsubmit=async e=>{e.preventDefault();const values=new FormData(form);
  const v=Object.fromEntries(['name','goal','greeting','question','tone','pace','knowledge','handoff'].map(k=>[k,values.get(k)]));
+ if(localBoost)v.boost={level:values.get('boostLevel'),limit:Number(values.get('boostLimit'))};
  if(['name','goal','greeting'].some(k=>!v[k].trim()))return;
  if(isCustom()){
    v.model=customModel;
@@ -290,27 +342,25 @@ function openWhatsAppInbox(scope='all',chat=null){
 }
 function home(){return '<dot-home></dot-home>'}
 function customerHome() {
-  const first = data.team.find(a=>!a.archived)||{name:'Sem Dot ativo'};
-  const active = data.team.filter(agent => agent.licensed && !agent.paused && !agent.archived).length;
   const metrics = [
     ['total', 'Conversas no WhatsApp', 'chat', 'all'],
     ['waiting', 'Aguardando resposta', 'clock', 'waiting'],
     ['answered', 'Respondidas', 'agent', 'answered']
   ];
   return `<whatsapp-overview>
-    <section class="mini-office"><div class="mini-office-head"><div><h2>Escritório dos Dots</h2><p>Quem atende no WhatsApp da empresa.</p></div><button type="button" class="btn light" onclick="go('office')">Abrir escritório <span aria-hidden="true">↗</span></button></div>
+    <section class="mini-office"><div class="mini-office-head"><div><h2>Escritório dos Dots</h2><p>Selecione um Dot para ver sua estação.</p></div><button type="button" class="btn light" onclick="go('office')">Abrir escritório <span aria-hidden="true">↗</span></button></div>
     <office-glimpse></office-glimpse>
     <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div></section>
-    <div class="grid home-columns">
-      <section class="card recent-section"><div class="cardhead"><h2>Conversas recentes</h2><button class="link" onclick="openWhatsAppInbox()">Ver todas <span aria-hidden="true">→</span></button></div>
-        <p class="wa-feedback" role="status">Consultando WhatsApp…</p><div class="wa-recent"></div></section>
-      <section class="card team-section"><div class="cardhead"><h2>Sua equipe</h2>${icon('agent')}</div>
-        <div class="team-first">${first.id?dotAvatar(first):''}<div><small>Atendimento inicial</small><strong>${esc(first.name)}</strong></div><span class="tag">${!first.id?'Sem agente':dotState(first)}</span></div>
-        <div class="listrow">Dots ativos<b>${active}</b></div>
-        <div class="listrow">WhatsApp<button class="link" onclick="go('channel')">Ver conexão</button></div>
-        <button class="btn light" onclick="go('agent')">Gerenciar equipe</button><button class="link" onclick="chooseModel()">Adicionar agente</button>
-      </section>
-    </div>
+    <section class="recent-desk">
+      <div class="cardhead"><h2>Conversas recentes</h2><button class="link" data-open-recent>Ver na caixa de entrada →</button></div>
+      <div class="recent-filters" role="group" aria-label="Filtrar conversas recentes">
+        <button data-scope="all" aria-pressed="true">Todas</button>
+        <button data-scope="waiting" aria-pressed="false">Aguardando resposta</button>
+        <button data-scope="answered" aria-pressed="false">Respondidas</button>
+      </div>
+      <p class="wa-feedback" role="status">Consultando WhatsApp…</p><div class="wa-recent"></div>
+    </section>
+    <nav class="operation-links" aria-label="Gerenciar atendimento"><button class="link" onclick="go('channel')">Conexão do WhatsApp ↗</button><button class="link" onclick="go('agent')">Gerenciar Dots ↗</button><button class="link" onclick="chooseModel()">Adicionar agente +</button></nav>
   </whatsapp-overview>`;
 }
 
@@ -354,7 +404,12 @@ document.addEventListener('atenda-reply-setup',replySetup);
 function render(){
  PortalSpaces.header();
  if(PortalSpaces.mode!=='customer'){
-   page='home';document.querySelector('#nav').innerHTML='';
+   page='home';document.querySelector('#nav').innerHTML='<button class="sidebtn on" aria-current="page" onclick="go(&quot;home&quot;)">'+icon('home')+' Visão geral</button><button type="button" class="sidebtn" id="show-space-records">'+icon('panel')+' '+(PortalSpaces.mode==='personal'?'Meus registros':'Atividades da equipe')+'</button>'+(PortalSpaces.mode==='internal'&&!PortalSpaces.shared&&PortalSpaces.areas.customer?
+     '<button class="sidebtn" onclick="PortalSpaces.switchTo(&quot;customer&quot;)">'+icon('home')+' Atendimento a clientes</button>':'');
+   document.getElementById('show-space-records').onclick=()=>{
+     setMenu(false);
+     document.getElementById('space-register')?.focus();
+   };
    document.querySelector('.bar > strong').textContent=PortalSpaces.shared?PortalSpaces.companyName||'Equipe':AtendaAuth.user.email;
    document.querySelector('#app').innerHTML=home();return;
  }

@@ -3,11 +3,11 @@ import {privateJid,uuid,fault} from '../lib/wa-transport.mjs';
 import {workerToken} from '../lib/official-channel.mjs';
 import {promisesHandoff} from '../dist/agent-rules.mjs';
 
-export async function cloudDraft(profile,history,owner){
+export async function cloudDraft(profile,history,owner,op){
   const r=await fetch('https://atenda-amber.vercel.app/api/admin?action=auto-reply',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(55000),
     headers:{Authorization:'Bearer '+workerToken('atenda-luna-autoreply-v1'),'Content-Type':'application/json'},
-    body:JSON.stringify({profile,history,owner})
+    body:JSON.stringify({profile,history,owner,op})
   });
   const data=await r.json();
   if(!r.ok)throw fault(r.status,data.error||'Luna indisponível.');
@@ -17,17 +17,19 @@ export function incomingTime(time){
   const n=Number(time);
   return time!=null&&Number.isFinite(n)?(n<1e11?n*1000:n):Date.parse(time);
 }
-export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,bookingProcessed,draft=cloudDraft}){
+export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,bookingProcessed,officeDraft,draft=cloudDraft}){
   const session=encodeURIComponent(sessionId);
   db.exec('create table if not exists automatic_agent(session text primary key,owner text,agent text,profile text,since integer,revision text)');
   db.exec('CREATE TABLE IF NOT EXISTS office_route(session TEXT,jid TEXT,revision TEXT,role TEXT,name TEXT,PRIMARY KEY(session,jid))');
-  const routeFor=(jid,revision)=>db.prepare('SELECT role,name FROM office_route WHERE session=? AND jid=? AND revision=?').get(sessionId,jid,revision||'');
+  if(!db.prepare('PRAGMA table_info(office_route)').all().some(c=>c.name==='station_index'))db.exec('ALTER TABLE office_route ADD COLUMN station_index INTEGER');
+  const routeFor=(jid,revision)=>db.prepare('SELECT role,name,station_index FROM office_route WHERE session=? AND jid=? AND revision=?').get(sessionId,jid,revision||'');
   const current=()=>db.prepare('select * from automatic_agent where session=?').get(sessionId);
-  let busy=false,page=1,issue='',retryAt=0;
+  let busy=false,page=1,issue='',retryAt=0,working=null;
+  function activity(){return working&&current()?.revision===working.revision?working.station:null}
   function status(){
     const row=current();
     const office=row?.agent?JSON.parse(row.profile).office:null;
-    return {officeSupported:true,officeVersion:office?.version||null,officeDraft:office?.draft||null,enabled:!!row?.agent,agent:row?.agent||null,name:row?.agent?JSON.parse(row.profile).name:'',revision:row?.revision||'',issue,host:process.platform==='win32'?'Windows':'Servidor'};
+    return {activity:working?.revision===row?.revision?working?.station||null:null,officeSupported:true,...(officeDraft?{officeEngine:'local'}:{}),officeVersion:office?.version||null,officeDraft:office?.draft||null,enabled:!!row?.agent,agent:row?.agent||null,name:row?.agent?JSON.parse(row.profile).name:'',revision:row?.revision||'',issue,host:process.platform==='win32'?'Windows':'Servidor'};
   }
   function activeProfile(){const row=current();return row?.agent?JSON.parse(row.profile):null}
   function configure(cmd){
@@ -73,19 +75,24 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,b
             return latest?.keyId===last.keyId&&!latest.fromMe&&current()?.revision===row.revision&&!db.prepare('SELECT active FROM team_handoffs WHERE session=? AND jid=?').get(sessionId,chat.jid)?.active;
           },owner,jid:chat.jid,phoneJid:[last.remoteJid,last.senderJid].find(id=>/^\d+@s\.whatsapp\.net$/.test(id)),request:requestId,text:context.context?.at(-1)?.text||last.content});
           if(booking?.handled)continue;
-          const answer=booking||(context.text?context:await draft({...profile,...(profile.office?{previousRole:routeFor(chat.jid,row.revision)?.role}:{}),needsName:!!context.needsName},context.context,owner.id));
-          const text=promisesHandoff(answer.text)?'Você quer que eu encaminhe seu atendimento para a equipe?':answer.text;
-          await execute({...args,op:'send',requestId,text,expectedMessageId:last.keyId,autoRevision:row.revision});
-          if(profile.office&&answer.station)db.prepare('INSERT OR REPLACE INTO office_route VALUES(?,?,?,?,?)').run(sessionId,chat.jid,row.revision,answer.station.role,answer.station.name);
+          if(!profile.office)working={revision:row.revision,station:{id:row.agent}};
+          const prior=profile.office&&routeFor(chat.jid,row.revision);
+          const engine=profile.office&&officeDraft?officeDraft:draft;
+          const turnProfile={...profile,needsName:!!context.needsName};
+          if(prior){turnProfile.previousRole=prior.role;turnProfile.previousIndex=prior.station_index}
+          const answer=booking||(context.text?context:await engine(turnProfile,context.context,owner.id));
+          if(answer.station?.id)working={revision:row.revision,station:{id:answer.station.id,role:answer.station.role}};
+          const text=!answer.handoff&&promisesHandoff(answer.text)?'Você quer que eu encaminhe seu atendimento para a equipe?':answer.text;
+          await execute({...args,op:'send',requestId,text,expectedMessageId:last.keyId,autoRevision:row.revision,station:answer.station,toTeam:answer.handoff===true});
         }catch(e){
           if(e.status===409)continue;
           failure=e.status?e.message:'Não foi possível preparar a resposta automática.';
           if([401,402,403,429,502,503,504].includes(e.status)){retryAt=Date.now()+60000;break}
-        }
+        }finally{working=null}
       }
       issue=failure;
     }catch(e){issue=e.status?e.message:'O gateway está indisponível.';retryAt=Date.now()+30000}
     finally{busy=false}
   }
-  return {configure,status,tick,activeProfile,responsible:jid=>routeFor(jid,current()?.revision)?.name};
+  return {configure,status,tick,activeProfile,activity,responsible:jid=>routeFor(jid,current()?.revision)?.name};
 }

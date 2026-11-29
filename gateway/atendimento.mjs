@@ -24,7 +24,10 @@ async function gateway(path,body,method=body?'POST':'GET'){
   return payload.data ?? payload;
 }
 const official=officialSupport({db,gateway,clientSession:WA_AKG_SESSION});
-const channels=companyChannels({db,gateway,legacySession:WA_AKG_SESSION,legacyEmail:WA_OWNER_EMAIL,official});
+const officeDraft=process.env.ATENDA_OFFICE_ENGINE==='local'
+  ?(await import('./office-engine.mjs')).localConnectorDraft({stateDir})
+  :undefined;
+const channels=companyChannels({db,gateway,legacySession:WA_AKG_SESSION,legacyEmail:WA_OWNER_EMAIL,official,officeDraft});
 setInterval(()=>channels.sync(),12000).unref();
 setInterval(()=>channels.tick(),5000).unref();
 setInterval(()=>{void official.tick()},12000).unref();

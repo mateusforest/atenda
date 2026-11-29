@@ -11,3 +11,6 @@ lib/*
 dist/*
 !dist/agent-rules.mjs
 !dist/agent-models.mjs
+
+!dist/office-reception.mjs
+!dist/office-room.mjs

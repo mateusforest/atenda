@@ -15,6 +15,8 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
   create table if not exists sends(id text primary key, digest text not null, key_id text);
   create table if not exists team_handoffs(session text,jid text,message text,active integer,primary key(session,jid));
   create table if not exists service_chat(session text,jid text,name text,preview text,time integer,fromMe integer,primary key(session,jid));`);
+  db.exec('CREATE TABLE IF NOT EXISTS office_speakers(session TEXT,jid TEXT,key_id TEXT,name TEXT NOT NULL,PRIMARY KEY(session,jid,key_id))');
+  const speaker=db.prepare('SELECT name FROM office_speakers WHERE session=? AND jid=? AND key_id=?');
   const teamState=jid=>db.prepare('select message,active from team_handoffs where session=? and jid=?').get(sessionId,jid);
   function verifyOwner(owner){
     if(!uuid.test(owner?.id)||(ownerId ? owner.id!==ownerId : owner.email!==ownerEmail.toLowerCase()))throw fault(403,'Conta sem acesso a este canal.');
@@ -114,7 +116,8 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
         jid:r.jid,name:excerpt(r.name||r.notify||r.jid.split('@')[0],120),photo:photo(r),
         responsible:automatic?.responsible?.(r.jid),preview:excerpt(r.preview||'[Mensagem de mídia]',160),time:r.time,fromMe:r.fromMe,withTeam:!!teamState(r.jid)?.active
       }));
-      return {chats,counts:result.counts,more:result.more};
+      const activity=automatic?.activity?.();
+      return {chats,counts:result.counts,more:result.more,...(activity?{activity}:{})};
     }
     if(!privateJid.test(cmd.jid))throw fault(400,'Contato inválido.');
     const contact=encodeURIComponent(cmd.jid);
@@ -161,7 +164,7 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
         if(latest.type!=='AUDIO'&&!latest.content?.trim())throw fault(409,'A última mensagem não contém texto para o agente.');
         const context=rows.slice(-12).map(row=>({fromMe:row.fromMe,text:excerpt((row.type==='AUDIO'?voice.state(cmd.jid,row).transcript:row.content)||'[Mídia]',1600)}));
         const greeting=!rows.some(row=>row.fromMe)&&openingForGreeting(cmd.profile,context);
-        if(greeting)return {text:greeting,model:'roteiro'};
+        if(greeting&&!(cmd.op==='suggestContext'&&cmd.profile?.office))return {text:greeting,model:'roteiro'};
         const needsName=!!cmd.autoSince&&!confirmedName(context)&&!rows.some(r=>r.fromMe&&/(?:seu nome|se chama|prefere ser chamad[oa])/i.test(r.content||''));
         return cmd.op==='suggestContext'?{context,...(needsName?{needsName:true}:{})}:draft(cmd.profile,context);
       }
@@ -169,6 +172,7 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
       let size=0;const messages=[];
       for(const row of rows.toReversed()){
         const message={id:row.keyId,fromMe:row.fromMe===true,text:excerpt(row.content||'[Mensagem de mídia]',12000),time:row.timestamp};
+        if(message.fromMe&&row.keyId){const author=speaker.get(sessionId,cmd.jid,row.keyId);if(author)message.speaker=author.name}
         if(row.type==='AUDIO'){
           message.voice=voice.state(cmd.jid,row);
           message.text=message.voice.transcript||'Mensagem de voz';
@@ -176,7 +180,9 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
         size+=Buffer.byteLength(JSON.stringify(message));if(size>115000)break;
         messages.unshift(message);
       }
-      return {messages,withTeam:!!team?.active,photo:photo({jid:cmd.jid})};
+      const contactName=db.prepare('SELECT name FROM service_chat WHERE session=? AND jid=?').get(sessionId,cmd.jid)?.name
+        ||rows.findLast(row=>!row.fromMe&&row.pushName)?.pushName;
+      return {messages,withTeam:!!team?.active,photo:photo({jid:cmd.jid}),...(contactName?{name:excerpt(contactName,120)}:{})};
     }
     if(cmd.op!=='send'||!uuid.test(cmd.requestId)||typeof cmd.text!=='string'||!cmd.text.trim()||cmd.text.length>4000)throw fault(400,'Resposta inválida.');
     const digest=createHash('sha256').update(JSON.stringify([session,cmd.owner.id,cmd.jid,cmd.text])).digest('hex');
@@ -188,7 +194,14 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
         throw fault(409,'O atendimento mudou antes do envio automático.');
     }
     const requestKey=ownerId?sessionId+'/'+cmd.requestId:cmd.requestId;
-    const inserted=db.prepare('insert or ignore into sends(id,digest) values (?,?)').run(requestKey,digest);
+    const toTeam=Boolean(cmd.autoRevision&&cmd.toTeam);
+    let inserted;
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      inserted=db.prepare('insert or ignore into sends(id,digest) values (?,?)').run(requestKey,digest);
+      if(inserted.changes&&toTeam)db.prepare('insert or replace into team_handoffs values(?,?,?,1)').run(sessionId,cmd.jid,cmd.expectedMessageId);
+      db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');throw error}
     if(!inserted.changes){
       const previous=db.prepare('select digest,key_id from sends where id=?').get(requestKey);
       if(previous.digest!==digest)throw fault(409,'Identificador de envio já utilizado.');
@@ -200,7 +213,15 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
     try{sent=await gateway('messages/'+session+'/'+contact+'/send',{message:{text:cmd.text}})}
     catch{throw fault(502,'Envio sem confirmação do WhatsApp. Confira o histórico antes de repetir.')}
     if(!sent?.key?.id)throw fault(502,'O WhatsApp ainda não confirmou o envio.');
-    db.prepare('update sends set key_id=? where id=?').run(sent.key.id,requestKey);
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      db.prepare('update sends set key_id=? where id=?').run(sent.key.id,requestKey);
+      if(cmd.autoRevision&&cmd.station){
+        db.prepare('INSERT OR REPLACE INTO office_speakers VALUES(?,?,?,?)').run(sessionId,cmd.jid,sent.key.id,cmd.station.name);
+        db.prepare('INSERT OR REPLACE INTO office_route(session,jid,revision,role,name,station_index) VALUES(?,?,?,?,?,?)').run(sessionId,cmd.jid,cmd.autoRevision,cmd.station.role,cmd.station.name,cmd.station.index??null);
+      }
+      db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');throw error}
     return {keyId:sent.key.id};
   }
 }

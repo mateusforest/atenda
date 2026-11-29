@@ -31,6 +31,10 @@ const PortalSpaces=(()=>{
       mode=prefs.state.space==='personal'?'personal':prefs.state.internal&&(!prefs.state.customer||!deep&&sessionStorage.getItem(selectionKey)==='internal')?'internal':'customer';
     }
     document.getElementById('space-settings').onclick=shared?()=>location.assign('/portal'):settings;
+    const menu=document.querySelector('.workspace-menu');
+    menu.addEventListener('click',event=>{if(event.target.closest('a,button'))menu.open=false});
+    document.addEventListener('pointerdown',event=>{if(!menu.contains(event.target))menu.open=false});
+    menu.onkeydown=event=>{if(event.key==='Escape'){menu.open=false;menu.querySelector('summary').focus()}};
     header();
   }
   function header(){

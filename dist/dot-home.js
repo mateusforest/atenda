@@ -45,8 +45,8 @@
     entries(){return this.doc.state.records.slice().sort((a,b)=>Number(a.done)-Number(b.done)||b.created-a.created)}
     draw(){
       this.innerHTML=this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
-        '<header class="dh-title"><h1>'+(this.mode==='personal'?'Pessoal':'Rotinas da equipe')+'</h1>'+
-        (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+'</header>'+(this.mode==='personal'?'<button class="btn" data-personal-connect>Conectar meu WhatsApp ao Dot</button>':'')+this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
+
+        (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+(this.mode==='personal'?'<button class="btn" data-personal-connect>Conectar meu WhatsApp ao Dot</button>':'')+this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
     }
     async personalWhatsApp(button){
       const modal=document.createElement('dialog');modal.className='dialog';
@@ -79,10 +79,18 @@
       };await run();
     }
     organizer(){
-      const personal=this.mode==='personal',rows=this.entries();
+      const personal=this.mode==='personal',rows=this.entries(),now=new Date();
+      const upcoming=rows.filter(row=>!row.done&&work[row.kind]?.scheduled&&Date.parse(row.date)>=now.getTime())
+        .sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))[0];
+      const monthly=rows.filter(row=>row.kind==='expense'&&new Date(row.created).getMonth()===now.getMonth()&&new Date(row.created).getFullYear()===now.getFullYear());
+      const primary=personal?money.format(monthly.reduce((sum,row)=>sum+row.amount,0)):rows.filter(row=>!row.done).length;
+      const summary='<header class="workspace-hero '+(personal?'personal-hero':'internal-hero')+'"><div class="workspace-intro"><h1>'+(personal?'Meu espaço pessoal':'Rotinas internas')+'</h1><p>'+
+        (personal?'Suas despesas e seus compromissos.':'Campanhas, pendências e encontros da equipe.')+'</p></div><div class="workspace-art" aria-hidden="true"></div>'+
+        '<dl class="workspace-pulse"><div><dt>'+(personal?'Despesas neste mês':'Atividades em aberto')+'</dt><dd>'+esc(String(primary))+'</dd></div>'+
+        '<div><dt>'+(personal?'Próximo compromisso':'Próxima reunião')+'</dt><dd class="pulse-detail">'+(upcoming?esc(upcoming.title)+'<small>'+esc(when.format(new Date(upcoming.date)))+'</small>':(personal?'Nenhum agendado':'Nenhuma agendada'))+'</dd></div></dl></header>';
       const cards=this.doc.canEdit===false?'':(this.doc.allowed||categories[this.mode]).map(kind=>{
         const job=work[kind],model=models.findIndex(m=>m.key===job.model);
-        return '<button class="dh-job" type="button" data-kind="'+kind+'">'+dotAvatar({model:Math.max(0,model)})+'<span><b>'+job.name+'</b><small>'+job.action+' →</small></span></button>';
+        return '<button class="dh-job" type="button" data-kind="'+kind+'">'+dotAvatar({model:Math.max(0,model)})+'<span><b>'+job.action+'</b><small>'+job.name+'</small></span><i aria-hidden="true">↗</i></button>';
       }).join('');
       const list=rows.map(row=>{
         const job=work[row.kind],detail=row.kind==='expense'?money.format(row.amount):row.date?when.format(new Date(row.date)):'';
@@ -95,7 +103,7 @@
       const actions=cards?'<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
         (personal?'Registre seus gastos e organize seus compromissos.':'Organize campanhas, pendências contábeis e reuniões da equipe.')+'</p></div></div>'+
         '<div class="dh-jobs">'+cards+'</div></section>':'';
-      return actions+'<section class="dh-agenda"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
+      return summary+actions+'<section class="dh-agenda space-register" id="space-register" tabindex="-1"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
         '<p>'+(personal?'Visível apenas para você.':this.doc.canEdit===false?'Acesso de consulta · '+this.doc.allowed.map(kind=>work[kind].name).join(', '):'Visível para quem tem acesso às rotinas desta empresa.')+'</p>'+(rows.length?'<ul>'+list+'</ul>':'<p class="dh-empty">'+
         (personal?'Sua lista começa com uma despesa ou um compromisso.':this.doc.canEdit===false?'Nenhuma atividade nas suas áreas.':'Escolha um setor para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>';
     }
