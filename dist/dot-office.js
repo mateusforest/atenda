@@ -1,5 +1,8 @@
+import {receptionIntent,specialistGreeting} from './office-reception.mjs';
+
 (() => {
   const flows = {
+    recepcao: {name:'Recepção automática',roles:['atendimento','orcamento','suporte']},
     venda: {name:'Venda de produto', roles:['atendimento','orcamento','financeiro','pos-venda'],
       lead:'Queria um tênis para caminhada. Vocês têm o número 39?', context:'Tênis de caminhada · nº 39',
       lines:{
@@ -33,6 +36,14 @@
     return [m.name,m.description,m.greeting,(models.indexOf(m)*53)%360];
   }
   function defaultSteps(key){
+    if(key==='recepcao'){
+      const s=session;
+      return flows.recepcao.roles.map(role=>{
+        const base=role==='suporte'?'suporte':'venda';
+        const existing=s?.orders[base]?.find(step=>step.role===role);
+        return {role,id:existing?.id||''};
+      });
+    }
     if(key==='equipe'){
       const rank=dot=>ranks.indexOf(models[dot.model].key);
       return active().sort((a,b)=>rank(a)-rank(b)).map(dot=>({role:models[dot.model].key,id:dot.id}));
@@ -63,24 +74,43 @@
       const steps=saved.orders?.[name];
       if(Array.isArray(steps)&&steps.length&&steps.every(s=>s&&modelOf(s.role)&&typeof s.id==='string'))orders[name]=steps;
     }
-    session={key,flow:Object.hasOwn(flows,saved.flow)?saved.flow:'venda',orders,selected:0,turn:-1,done:false,note:''};
+    // Older saved offices retain their custom sequences when reception first appears.
+    const flow=saved.receptionVersion===1&&Object.hasOwn(flows,saved.flow)?saved.flow:'recepcao';
+    if(orders.recepcao?.map(step=>step.role).join(',')!==flows.recepcao.roles.join(','))delete orders.recepcao;
+    session={key,flow,orders,selected:0,turn:-1,done:false,note:'',reception:newConversation()};
     return session;
   }
-  function resetRun(s){s.turn=-1;s.done=false;s.selected=0;s.note=''}
+  function newConversation(){return {messages:[],draft:'',pending:null,destination:null}}
+  function resetRun(s){s.turn=-1;s.done=false;s.selected=0;s.note='';s.reception=newConversation()}
   function save(s){
-    try{localStorage.setItem(s.key,JSON.stringify({flow:s.flow,orders:s.orders}))}
+    try{localStorage.setItem(s.key,JSON.stringify({receptionVersion:1,flow:s.flow,orders:s.orders}))}
     catch{s.note='A alteração vale nesta sessão. O navegador não conseguiu salvar a mesa.'}
   }
   class DotOffice extends HTMLElement{
     connectedCallback(){
       this.state=workspace();
       this.onclick=e=>this.clickAction(e);
+      this.oninput=e=>{
+        if(e.target.name==='customer-message'){e.target.setCustomValidity('');this.state.reception.draft=e.target.value}
+      };
+      this.onkeydown=e=>{
+        if(e.target.name==='customer-message'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+          e.preventDefault();if(!e.repeat)e.target.form.requestSubmit();
+        }
+      };
+      this.onsubmit=e=>{
+        if(!e.target.matches('.of-reception-form'))return;
+        e.preventDefault();this.receive(e.target.elements['customer-message'].value);
+      };
       this.onchange=e=>{
         if(e.target.name!=='office-flow')return;
         const s=this.state;resetRun(s);s.flow=e.target.value;save(s);this.paint('office-flow');
       };
       this.paint();
+      this.scheduleReception();
     }
+    disconnectedCallback(){clearTimeout(this.receptionTimer)}
+    get automatic(){return this.state.flow==='recepcao'}
     get steps(){return this.state.orders[this.state.flow]||defaultSteps(this.state.flow)}
     get flow(){return flows[this.state.flow]}
     message(step){
@@ -92,6 +122,11 @@
       const s=this.state,steps=this.steps;
       switch(button.dataset.act){
         case 'edit':return this.edit();
+        case 'example-price':
+        case 'example-defect':return this.receive(button.textContent);
+        case 'clear-reception':resetRun(s);this.paint('customer-message');return;
+        case 'open-reception':
+          resetRun(s);s.flow='recepcao';save(s);this.paint('customer-message');return;
         case 'seat':s.selected=Number(button.dataset.index);this.paint('seat',s.selected);return;
         case 'restart':resetRun(s);this.paint('next');return;
         case 'next-map':
@@ -106,6 +141,73 @@
           return;
         }
       }
+    }
+    receive(value){
+      const text=value.trim(),s=this.state;
+      if(!this.automatic||s.reception.pending)return;
+      if(!text){
+        const input=this.querySelector('[name="customer-message"]');
+        input.setCustomValidity('Escreva uma mensagem para a recepção.');input.reportValidity();return;
+      }
+      if(s.reception.destination)s.reception=newConversation();
+      const r=s.reception;
+      r.draft='';r.messages.push({from:'Você',text});
+      if(this.steps[0].id&&!assignment(this.steps[0])){
+        r.messages.push({from:'Recepção',text:'O Dot escolhido está indisponível. Escolha um responsável para a recepção antes de testar.'});
+        this.paint();return;
+      }
+      r.pending={text,readyAt:Date.now()+850};
+      s.turn=s.selected=0;
+      this.paint();this.passMessage(-1,0);this.scheduleReception();
+    }
+    scheduleReception(){
+      clearTimeout(this.receptionTimer);
+      const s=this.state,r=s.reception,pending=r.pending;
+      if(!this.automatic||!pending)return;
+      this.receptionTimer=setTimeout(()=>{
+        if(!this.isConnected||s.reception!==r||r.pending!==pending)return;
+        const intent=pending.destination||receptionIntent(pending.text);
+        r.pending=null;
+        if(intent==='both'||intent==='unclear'){
+          const text=intent==='both'
+            ? 'Vi duas coisas no seu pedido. Você quer começar pelo orçamento ou pelo suporte?'
+            : 'Você quer consultar um preço ou resolver um problema com um produto?';
+          r.messages.push({from:'Recepção',text});
+          s.turn=s.selected=0;this.paint();return;
+        }
+        const steps=this.steps,i=steps.findIndex(step=>step.role===intent);
+        const step=steps[i],destination=roleOf(intent)[0];
+        if(!step||(step.id&&!assignment(step))){
+          r.messages.push({from:'Recepção',text:'Identifiquei um pedido para '+destination+', mas o Dot dessa estação está indisponível. Use Escolher responsáveis para ajustar a mesa.'});
+          s.turn=s.selected=0;this.paint();return;
+        }
+        if(!pending.destination){
+          const text=intent==='orcamento'?'Você quer consultar um preço. Vou passar sua conversa para Orçamento.':
+            'Você precisa de ajuda com um produto. Vou passar seu relato para Suporte.';
+          r.messages.push({from:'Recepção',text});
+          r.pending={destination:intent,readyAt:Date.now()+760};
+          this.paint();this.passMessage(0,i);this.scheduleReception();return;
+        }
+        const requests=r.messages.filter(m=>m.from==='Você').map(m=>m.text);
+        r.destination=intent;r.messages.push({from:destination,text:specialistGreeting(intent,requests)});
+        s.turn=s.selected=i;this.paint();
+      },Math.max(0,pending.readyAt-Date.now()));
+    }
+    receptionPanel(){
+      const r=this.state.reception,busy=!!r.pending;
+      const progress=r.pending?.destination?'Encaminhando para '+roleOf(r.pending.destination)[0]+'…':'O Dot da recepção está lendo…';
+      const heading=r.destination?'Com '+roleOf(r.destination)[0]:'Fale com a recepção';
+      const last=r.messages.at(-1);
+      const prompt=r.destination?'Novo pedido à recepção':last?.from==='Recepção'?'Sua resposta à recepção':'Sua mensagem';
+      const transcript=r.messages.map(m=>'<p class="of-line '+(m.from==='Você'?'customer':'')+'"><b>'+esc(m.from)+'</b><span>'+esc(m.text)+'</span></p>').join('');
+      return '<section class="of-sim of-intake" aria-label="Conversa com a recepção"><div class="of-simhead"><span>'+glyph('chat')+' Conversa de teste</span>'+
+        (r.messages.length?'<button data-act="clear-reception" aria-label="Limpar conversa" title="Limpar conversa">'+glyph('reset')+'</button>':'')+'</div>'+
+        '<h3>'+esc(heading)+'</h3>'+
+        '<div class="of-transcript" role="log" aria-label="Histórico da conversa">'+transcript+
+          (busy?'<p class="of-reading" role="status">'+esc(progress)+'</p>':'')+'</div>'+
+        '<form class="of-reception-form"><label>'+prompt+'<textarea name="customer-message" enterkeyhint="send" rows="2" maxlength="800" placeholder="Escreva como cliente…" required '+(busy?'readonly':'')+'>'+esc(r.draft)+'</textarea></label>'+
+          '<button type="submit" class="btn of-main-action" '+(busy?'disabled':'')+'>'+glyph('arrow')+' Enviar mensagem</button></form>'+
+        (!r.messages.length||(!busy&&!r.destination)?'<div class="of-examples" aria-label="Mensagens de exemplo"><button data-act="example-price">Quanto custa o tênis?</button><button data-act="example-defect">Meu tênis veio com defeito</button></div>':'')+'</section>';
     }
     passMessage(from,to){
       const floor=this.querySelector('.of-floor'),target=this.querySelectorAll('.of-scene')[to];
@@ -124,18 +226,19 @@
     station(step,i,steps){
       const s=this.state,dot=assignment(step),[name,,,tone]=roleOf(step.role);
       const hue=dot?avatarHue(dot):tone;
-      const current=!s.done&&s.turn===i,passed=s.done||i<s.turn,selected=i===s.selected;
+      const current=!s.done&&s.turn===i,passed=this.automatic?i===0&&!!s.reception.destination:s.done||i<s.turn,selected=i===s.selected;
+      const stationName=this.automatic&&i===0?'Recepção':name;
       const column=Math.floor(i/2)%2?2-i%2:1+i%2;
       const row=Math.floor(i/2)+1;
-      const exit=i===steps.length-1?'end':(i%2?'below':column===1?'right':'left');
+      const exit=this.automatic?'branch':i===steps.length-1?'end':(i%2?'below':column===1?'right':'left');
       const who=dot?dot.name:step.id?'Dot indisponível':'Modelo de exemplo';
       return '<li class="of-seat '+(current?'is-current ':'')+(passed?'is-passed ':'')+(selected?'is-selected':'')+'" data-role="'+step.role+'" data-exit="'+exit+'" style="--col:'+column+';--row:'+row+';--dot-hue:'+hue+'deg">'+
-        '<button data-act="seat" data-index="'+i+'" aria-pressed="'+selected+'" aria-label="'+esc('Etapa '+(i+1)+', '+name+', '+who+(current?', com a conversa':passed?', concluída':''))+'">'+
+        '<button data-act="seat" data-index="'+i+'" aria-pressed="'+selected+'" aria-label="'+esc((this.automatic?'Estação ':'Etapa ')+(i+1)+', '+stationName+', '+who+(current?', com a conversa':passed?', concluída':''))+'">'+
           '<span class="of-scene" aria-hidden="true"><i class="of-rug"></i><i class="of-chair"></i>'+
           '<img class="of-mascot" src="/dot-landing.webp" alt="" width="104" height="104">'+
           '<i class="of-desk"><i class="of-foot left"></i><i class="of-foot right"></i><i class="of-surface"></i><i class="of-fascia"></i></i>'+
           '<i class="of-monitor"></i><i class="of-notebook"></i><i class="of-plant"></i></span>'+
-          '<span class="of-plaque"><b>'+ (passed?glyph('check'):label(i))+'</b><strong>'+esc(name)+'</strong></span>'+
+          '<span class="of-plaque"><b>'+ (passed?glyph('check'):this.automatic?glyph(i===0?'chat':'arrow'):label(i))+'</b><strong>'+esc(stationName)+'</strong></span>'+
           '<span class="of-occupant">'+esc(current?'Com a conversa':who)+'</span></button></li>';
     }
     inspect(steps){
@@ -143,9 +246,11 @@
       if(!steps.length)return '<h3>Nenhum Dot na mesa</h3><p>Edite o fluxo para incluir um modelo de exemplo ou use os Dots ativos da equipe.</p>';
       const i=s.selected,step=steps[i],dot=assignment(step),[name,goal]=roleOf(step.role);
       const next=steps[i+1];
-      return '<div class="of-inspect"><span class="of-overline">Estação '+label(i)+'</span><h3>'+esc(name)+'</h3><p>'+esc(dot?.goal||goal)+'</p>'+
+      const stationName=this.automatic&&i===0?'Recepção':name;
+      const neighbor=this.automatic?(i===0?'Orçamento ou Suporte':'Recepção'):(next?roleOf(next.role)[0]:'Encerrar atendimento');
+      return '<div class="of-inspect"><span class="of-overline">Estação '+label(i)+'</span><h3>'+esc(stationName)+'</h3><p>'+esc(dot?.goal||goal)+'</p>'+
         '<dl><div><dt>Responsável</dt><dd>'+esc(dot?dot.name:step.id?'Dot indisponível':'Modelo de exemplo')+'</dd></div>'+
-        '<div><dt>Depois</dt><dd>'+esc(next?roleOf(next.role)[0]:'Encerrar atendimento')+'</dd></div></dl></div>';
+        '<div><dt>'+(this.automatic?(i===0?'Encaminha para':'Recebe de'):'Depois')+'</dt><dd>'+esc(neighbor)+'</dd></div></dl></div>';
     }
     simulate(steps){
       const s=this.state,turn=s.turn,completed=s.done,run=turn>=0;
@@ -165,22 +270,44 @@
       const s=this.state,steps=this.steps;
       if(s.turn>=steps.length)resetRun(s);
       if(s.selected>=steps.length)s.selected=0;
-      this.innerHTML='<header class="of-title"><div><h1>Escritório dos <em>Dots</em></h1><p>Monte o caminho que cada conversa percorre na sua equipe.</p></div>'+
-        '<button class="btn light" data-act="edit">'+glyph('edit')+' Editar fluxo</button></header>'+
+      this.classList.toggle('of-automatic',this.automatic);
+      this.innerHTML='<header class="of-title"><div><h1>Escritório dos <em>Dots</em></h1><p>'+(this.automatic?'Escreva como cliente e acompanhe a conversa até o Dot responsável.':'Monte o caminho que cada conversa percorre na sua equipe.')+'</p></div>'+
+        '<button class="btn light" data-act="edit">'+glyph('edit')+(this.automatic?' Escolher responsáveis':' Editar fluxo')+'</button></header>'+
         '<div class="of-layout"><section class="of-floor" aria-label="Mesa de organização">'+
         '<div class="of-toolbar"><label><span>Fluxo de atendimento</span><select name="office-flow">'+Object.entries(flows).map(([key,f])=>'<option value="'+key+'" '+(key===s.flow?'selected':'')+'>'+esc(f.name)+'</option>').join('')+'</select></label>'+
         '<span class="of-channel">'+glyph('chat')+' WhatsApp</span></div>'+
-        (steps.length?'<ol class="of-map" aria-label="Ordem das estações">'+steps.map((step,i)=>this.station(step,i,steps)).join('')+'</ol>':
+        (steps.length?'<ol class="of-map '+(this.automatic?'of-branches':'')+'" aria-label="'+(this.automatic?'Destinos da recepção':'Ordem das estações')+'">'+steps.map((step,i)=>this.station(step,i,steps)).join('')+'</ol>':
           '<div class="of-empty"><img src="/dot-landing.webp" alt="" width="95" height="95"><p>Seu escritório está pronto para receber os Dots.</p><button class="btn light" data-act="edit">Adicionar estação</button></div>')+
-        (s.turn>=0&&!s.done?'<div class="of-mapquote"><b>'+esc(roleOf(steps[s.turn].role)[0])+'</b> '+esc(this.message(steps[s.turn]))+'</div>':'')+
-        '<footer class="of-floorfoot"><span>'+glyph('route')+steps.length+' '+(steps.length===1?'estação':'estações')+'</span><span>'+(s.done?'Simulação concluída':s.turn>=0?'Em atendimento · etapa '+(s.turn+1):'Selecione uma estação')+'</span><button class="of-mapnext" data-act="next-map" '+(!steps.length?'disabled':'')+'>'+glyph(s.turn<0||s.done?'play':'arrow')+(s.done?'Simular novamente':s.turn<0?'Simular atendimento':s.turn+1===steps.length?'Encerrar':'Próxima estação')+'</button></footer></section>'+
-        '<div class="of-rail">'+this.simulate(steps)+this.inspect(steps)+'</div></div><p class="of-notice" role="status">'+esc(s.note)+'</p>';
+        (!this.automatic&&s.turn>=0&&!s.done?'<div class="of-mapquote"><b>'+esc(roleOf(steps[s.turn].role)[0])+'</b> '+esc(this.message(steps[s.turn]))+'</div>':'')+
+        (this.automatic?'<footer class="of-floorfoot of-route-status"><span>'+glyph('route')+esc(s.reception.destination?'Recepção → '+roleOf(s.reception.destination)[0]:s.turn===0?'Conversa na recepção':'Aguardando mensagem')+'</span></footer>':'<footer class="of-floorfoot"><span>'+glyph('route')+steps.length+' '+(steps.length===1?'estação':'estações')+'</span><span>'+(s.done?'Simulação concluída':s.turn>=0?'Em atendimento · etapa '+(s.turn+1):'Selecione uma estação')+'</span><button class="of-mapnext" data-act="next-map" '+(!steps.length?'disabled':'')+'>'+glyph(s.turn<0||s.done?'play':'arrow')+(s.done?'Simular novamente':s.turn<0?'Simular atendimento':s.turn+1===steps.length?'Encerrar':'Próxima estação')+'</button></footer>')+'</section>'+
+        '<div class="of-rail">'+(this.automatic?this.receptionPanel():this.simulate(steps)+'<button class="btn light" data-act="open-reception">Falar com a recepção</button>')+this.inspect(steps)+'</div></div><p class="of-notice" role="status">'+esc(s.note)+'</p>';
+      const transcript=this.querySelector('.of-transcript');
+      if(transcript)transcript.scrollTop=transcript.scrollHeight;
       if(focus){
-        const selector=focus==='office-flow'?'[name="office-flow"]':focus==='seat'?'[data-act="seat"][data-index="'+index+'"]':'[data-act="'+focus+'"]';
+        const selector=focus==='customer-message'?'[name="customer-message"]':focus==='office-flow'?'[name="office-flow"]':focus==='seat'?'[data-act="seat"][data-index="'+index+'"]':'[data-act="'+focus+'"]';
         this.querySelector(selector)?.focus({preventScroll:true});
       }
     }
+    editReception(){
+      const steps=this.steps;
+      modal('Responsáveis pela recepção','<form id="office-editor"><p>Escolha quem recebe a mensagem e quem assume cada tipo de pedido.</p><div class="of-assignees">'+
+        steps.map((step,i)=>{
+          const choices=active().map(d=>'<option value="'+esc(d.id)+'" '+(step.id===d.id?'selected':'')+'>'+esc(numberLabel(d))+'</option>').join('');
+          return '<label class="field">'+esc(i===0?'Recepção':roleOf(step.role)[0])+'<select name="'+step.role+'"><option value="">Automático por função</option>'+
+            (step.id&&!assignment(step)?'<option selected value="'+esc(step.id)+'">Dot indisponível</option>':'')+choices+'</select></label>';
+        }).join('')+'</div><p class="of-edithint">No modo automático, a mesa usa o Dot ativo da função ou um modelo local de exemplo.</p>'+
+        '<div class="of-editsave"><button type="button" class="btn light">Cancelar</button><button type="submit" class="btn">Salvar responsáveis</button></div></form>');
+      const form=dc.querySelector('form');
+      form.querySelector('[type="button"]').onclick=()=>dialog.close();
+      form.onsubmit=e=>{
+        e.preventDefault();const s=this.state;
+        s.orders.recepcao=steps.map(step=>({role:step.role,id:form.elements[step.role].value}));
+        resetRun(s);s.note='Responsáveis salvos neste navegador.';save(s);
+        dialog.close();document.querySelector('dot-office')?.paint('edit');
+      };
+    }
     edit(){
+      if(this.automatic)return this.editReception();
       const s=this.state,flowKey=s.flow,draft=this.steps.map(step=>({...step}));
       modal('Editar fluxo','<form id="office-editor"></form>');
       const form=dc.querySelector('#office-editor');
