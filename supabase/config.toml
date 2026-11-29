@@ -1,0 +1,5 @@
+project_id = "atenda"
+
+[auth.email.template.magic_link]
+subject = "Seu acesso à Atenda"
+content_path = "./supabase/templates/magic-link.html"
