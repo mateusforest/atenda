@@ -12,7 +12,8 @@ function page(url){
     return elements.get(name);
   }
   const form=field('account');
-  form.elements=Object.fromEntries(['email','password','confirmation','consent','phone'].map(n=>[n,field(n)]));
+  form.elements=Object.fromEntries(['email','password','confirmation','consent','phone','startSpace','customer','internal'].map(n=>[n,field(n)]));
+  field('startSpace').value='company';field('customer').checked=field('internal').checked=true;
   const location=new URL(url);let destination;
   location.replace=value=>{destination=value};
   const result={access_token:'test-session',refresh_token:'test-refresh'};
@@ -28,6 +29,16 @@ test('cadastro solicita confirmação, login usa a senha e abre o destino',async
     await p.submit();
     if(signup){assert.equal(p.calls[0][0],'/api/admin?action=signup');assert.match(p.field('notice').textContent,/Confirme o cadastro/)}
     else{assert.equal(p.calls[0][0],'token?grant_type=password');assert.equal(p.destination(),'/checkout')}
+  }
+});
+test('cadastro pessoal e empresa com rotinas internas enviam a escolha ao servidor',async()=>{
+  for(const space of ['personal','company']){
+    const p=page('https://atendadot.com/cadastro');
+    p.field('startSpace').value=space;p.field('customer').checked=false;
+    await p.submit();
+    assert.equal(p.calls[0][1].spaces.space,space);
+    assert.equal(p.calls[0][1].spaces.customer,space==='personal');
+    assert.equal(p.calls[0][1].spaces.internal,true);
   }
 });
 test('recuperação envia link e usa somente a sessão recebida no link para trocar a senha',async()=>{

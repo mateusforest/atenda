@@ -65,6 +65,7 @@ export async function handleInbox(req,res,relay) {
         command={op:'editProfile',owner,field:body.field,value:body.value};
       }else if(body?.op==='automatic'){
         if(!['status','enable','pause'].includes(body.mode)||JSON.stringify(body).length>25000)throw fault(400,'Configuração automática inválida.');
+        if(body.profile?.office)throw fault(400,'Publique a mesa pelo escritório.');
         if(body.mode==='enable'){
           const {settleTerms}=await import('../lib/seat-term.mjs');
           const state=(await settleTerms(user.id))?.state;

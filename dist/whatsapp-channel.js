@@ -103,7 +103,7 @@ class AutomaticReplies extends HTMLElement {
       this.status=result;
       if(Array.from(select.options).some(o=>o.value===result.agent))select.value=result.agent;
       data.publishedAgent=result.agent;save();
-      enable.textContent=result.enabled?'Publicar configuração do agente':'Ativar respostas automáticas';
+      enable.textContent=result.officeVersion?'Substituir mesa por agente único':result.enabled?'Publicar configuração do agente':'Ativar respostas automáticas';
       pause.hidden=!result.enabled;enable.disabled=!select.value;
       message.textContent=(result.enabled?result.name+' responde às novas mensagens.':'O envio automático está pausado.')+' '+(result.host==='Windows'?'O número está conectado neste Windows e precisa dele ligado.':(result.host==='Meta / Vercel'?'O atendimento usa a API da Meta na Vercel. Você pode desligar o computador.':'O conector roda no servidor.'))+(result.issue?' '+result.issue:'');
     };
@@ -116,7 +116,7 @@ class AutomaticReplies extends HTMLElement {
       }catch(e){message.textContent=e.message;if(this.status)enable.disabled=!select.value}
       finally{pause.disabled=false}
     };
-    enable.onclick=()=>change('enable');pause.onclick=()=>change('pause');
+    enable.onclick=()=>{if(!this.status?.officeVersion||confirm('Substituir a mesa publicada por um único agente neste número?'))change('enable')};pause.onclick=()=>change('pause');
     await change('status');
   }
 }
@@ -128,6 +128,7 @@ async function syncPublishedAgent(agent){
     const state=await request({mode:'status'});
     if(state.agent!==agent.id)continue;
     const enabled=agent.licensed&&!agent.paused&&!agent.archived;
+    if(enabled&&state.officeVersion)continue;
     await request({mode:enabled?'enable':'pause',revision:state.revision,agent:agent.id,profile:agentProfile(agent)});
   }
 }

@@ -243,3 +243,5 @@ dot-home .stat:first-child {padding-left:0}
   office-glimpse {gap:8px 14px}.mini-station {font-size:13px}.mini-office .team-avatar {width:31px;height:31px}
   .mini-office-head .btn {min-height:44px}
 }
+
+.office-publish{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;padding:1rem 1.25rem;margin:1rem 0;border:1px solid #d8cdda;border-radius:16px}.office-publish>div{margin-right:auto}.office-publish small{display:block}

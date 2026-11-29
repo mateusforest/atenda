@@ -11,10 +11,12 @@ async function signup(body){
   const phone=body.consent===true?phoneNumber(body.phone):'';
   if(!email||email.length>254||typeof password!=='string'||password.length<8||password.length>1024||body.consent===true&&!phone)
     throw fault(400,'Confira o e-mail, a senha e o número com DDD.');
+  const {preferences}=await import('../lib/portal-spaces.mjs');
+  const spaces=preferences(body.spaces);
   const target=new URL('/auth/v1/signup',process.env.SUPABASE_URL);
   target.searchParams.set('redirect_to',new URL('/login',process.env.ATENDA_PUBLIC_URL).href);
   const r=await fetch(target,{method:'POST',redirect:'error',signal:AbortSignal.timeout(14000),headers:{apikey:process.env.SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
-    body:JSON.stringify({email,password,data:{atenda_contact:!!phone,atenda_phone:phone}})});
+    body:JSON.stringify({email,password,data:{atenda_contact:!!phone,atenda_phone:phone,atenda_spaces:spaces}})});
   const result=await r.json();
   if(!r.ok)throw fault(r.status===429?429:400,r.status===429?'Aguarde antes de tentar outro cadastro.':'O serviço de contas recusou o cadastro. Confira o e-mail e a senha.');
   const user=result.user||result;
@@ -43,7 +45,12 @@ export default async function admin(req,res){
     }
     if(action==='auto-reply'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization,'atenda-luna-autoreply-v1'))throw fault(401,'Acesso restrito.');
-      return send(200,await lunaReply(body.profile,body.history,{key:await lunaKey()}));
+      const key=await lunaKey();
+      if(body.profile?.office){
+        const {officeReply}=await import('../lib/office-publication.mjs');
+        return send(200,await officeReply(body.owner,body.profile,body.history,(p,h)=>lunaReply(p,h,{key})));
+      }
+      return send(200,await lunaReply(body.profile,body.history,{key}));
     }
     if(action==='auto-voice'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization,'atenda-luna-autoreply-v1'))throw fault(401,'Acesso restrito.');
