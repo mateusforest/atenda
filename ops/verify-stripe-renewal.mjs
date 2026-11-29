@@ -71,15 +71,37 @@ async function verify(){
         const active=()=>state.team.filter(a=>a.licensed&&!a.paused).length;
         assert.equal(active(),2);assert.equal(pauses,0);
         if(exhaust){
+          const {DatabaseSync}=await import('node:sqlite');
+          const {automaticAgent}=await import('../gateway/automatic.mjs');
+          const db=new DatabaseSync(':memory:');
+          let polls=0;
+          const channel=automaticAgent({db,sessionId:'qa',ownerId:user.id,gateway:async()=>{
+            polls++;return [];
+          }});
+          channel.configure({mode:'enable',revision:'',owner:user,agent,profile:{name:'Luna',goal:'Orientar',greeting:'Olá'}});
+          const verifySync={settle:(owner,params)=>settleTerms(owner,{...params,...store,now,pause:async company=>{
+            await pause(company);
+            const current=channel.status();
+            if(current.enabled)channel.configure({owner:company,mode:'pause',revision:current.revision});
+          }})};
           let bill=await api.invoices.retrieve(debt.invoice);
           for(let i=0;i<15;i++){
             const sub=await api.subscriptions.retrieve(subscription.id);
             console.log('ATENDA_RETRY',JSON.stringify({hours:(now-end)/3600,attempts:bill.attempt_count,nextHours:bill.next_payment_attempt?(bill.next_payment_attempt-end)/3600:null,status:sub.status,endedHours:sub.ended_at?(sub.ended_at-end)/3600:null,active:active(),pauses}));
-            if(!bill.next_payment_attempt||sub.status!=='past_due'||now>end+45*86400)break;
+            if(sub.status==='canceled')break;
+            assert.equal(sub.status,'past_due');assert.equal(active(),2);assert(channel.status().enabled);
+            assert(bill.next_payment_attempt&&now<=end+45*86400,'A Stripe não encerrou nem agendou nova tentativa.');
             now=await advance(Math.max(now+60,bill.next_payment_attempt+60));
-            await syncStripeContract(clockApi,contract,session,undefined,sync);
+            await syncStripeContract(clockApi,contract,session,undefined,verifySync);
             bill=await api.invoices.retrieve(debt.invoice);
           }
+          assert.equal(contract.status,'canceled');assert.equal(bill.amount_paid,0);
+          assert.equal(active(),0);assert.equal(channel.status().enabled,false);
+          await syncStripeContract(clockApi,contract,session,undefined,verifySync);
+          await channel.tick();
+          assert.equal(pauses,1);assert.equal(polls,0);
+          const gatewayEnabled=channel.status().enabled;db.close();
+          console.log('ATENDA_EXHAUST_OK',JSON.stringify({livemode:bill.livemode,attempts:bill.attempt_count,activeAgents:active(),gatewayEnabled,postExpiryPolls:polls,paid:bill.amount_paid}));
           return;
         }
         const link=await openRenewalInvoice(api,contract,debt.invoice);
