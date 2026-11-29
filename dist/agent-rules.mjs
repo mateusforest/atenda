@@ -46,6 +46,8 @@ export function requestsTeam(text,terms){
       || request.test(phrase);
   });
 }
+// Mensagem única enviada ao cliente sempre que a conversa passa para a equipe.
+export const teamQueueText='Sua conversa está na fila da equipe. Quem assumir já vai receber o histórico.';
 export function promisesHandoff(text){
   const phrase=fold(text);
   return /\b(?:vou (?:te |lhe |me )?(?:encaminhar|transferir|passar)|encaminhei|transferi)\b.{0,85}\b(?:equipe|atendente|consultor|humano)\b/.test(phrase)

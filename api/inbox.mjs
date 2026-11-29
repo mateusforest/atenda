@@ -26,13 +26,7 @@ export async function handleInbox(req,res,relay) {
     const {requireCompany}=await import('../lib/account-type.mjs');
     await requireCompany(user);
     const isOwner=user.email?.toLowerCase()===WA_OWNER_EMAIL.toLowerCase();
-    if(!isOwner){
-      const b=req.method==='POST'&&(typeof req.body==='string'?JSON.parse(req.body):req.body);
-      if(b?.op==='trial'){
-        const {hasCurrentPayment}=await import('../lib/subscriber-access.mjs');
-        if(!await hasCurrentPayment(user.id))throw fault(403,'O teste do Luna requer uma mensalidade vigente.');
-      }
-    }
+    const paidService=async()=>(await import('../lib/subscriber-access.mjs')).requireServiceAccess(user.id,{email:user.email});
     const params=new URL(req.url,'https://atenda.local').searchParams;
     const owner={id:user.id,email:user.email.toLowerCase()};
     if(params.get('view')==='budget'&&['GET','POST'].includes(req.method)){
@@ -80,6 +74,7 @@ export async function handleInbox(req,res,relay) {
         if(!['status','enable','pause'].includes(body.mode)||JSON.stringify(body).length>25000)throw fault(400,'Configuração automática inválida.');
         if(body.profile?.office)throw fault(400,'Publique a mesa pelo escritório.');
         if(body.mode==='enable'){
+          await paidService();
           const {settleTerms}=await import('../lib/seat-term.mjs');
           const state=(await settleTerms(user.id))?.state;
           if(state?.subscriptionEnd?.closed)throw fault(409,'A assinatura foi encerrada.');
@@ -98,6 +93,7 @@ export async function handleInbox(req,res,relay) {
         if(body.op!=='trial'&&!privateJid.test(body.jid))throw fault(400,'Conversa inválida.');
         if(!['trial','review'].includes(body.op)&&(typeof body.messageId!=='string'||!body.messageId||body.messageId.length>200))throw fault(400,'Mensagem inválida.');
         if(JSON.stringify(body).length>40000)throw fault(413,'Contexto muito longo.');
+        if(['trial','suggest'].includes(body.op))await paidService();
         const key=['trial','suggest'].includes(body.op)?await lunaKey():'';
         if(['trial','suggest'].includes(body.op)&&!key)throw fault(503,'O Luna ainda precisa de uma chave na administração.');
         const draft=async(profile,history)=>{

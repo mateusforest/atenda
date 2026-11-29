@@ -161,7 +161,7 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
       if(suggesting){
         if(team?.active)return {handoff:true};
         if(latest.type==='AUDIO'&&!voice.state(cmd.jid,latest).transcript)throw fault(409,'Aguarde a transcrição ou confira o áudio.');
-        if(latest.type!=='AUDIO'&&!latest.content?.trim())throw fault(409,'A última mensagem não contém texto para o agente.');
+        if(latest.type!=='AUDIO'&&!latest.content?.trim())throw fault(422,'A última mensagem não contém texto para o agente.');
         const history=rows.map(row=>({fromMe:row.fromMe,text:(row.type==='AUDIO'?voice.state(cmd.jid,row).transcript:row.content)||'[Mídia]'}));
         const context=history.slice(-12).map(row=>({...row,text:excerpt(row.text,1600)}));
         const greeting=!rows.some(row=>row.fromMe)&&openingForGreeting(cmd.profile,context);
@@ -191,7 +191,9 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
     if(!history.length)throw fault(409,'A conversa ainda não possui mensagens.');
     if(cmd.autoRevision){
       const last=history.at(-1),mark=teamState(cmd.jid);
-      if(!automatic||automatic.status().revision!==cmd.autoRevision||last.fromMe||last.keyId!==cmd.expectedMessageId||mark?.active||mark?.message===last.keyId)
+      // O aviso de fila (toTeam) é a única mensagem automática permitida numa conversa já marcada para a equipe.
+      const blocked=mark?.active?!cmd.toTeam:mark?.message===last.keyId;
+      if(!automatic||automatic.status().revision!==cmd.autoRevision||last.fromMe||last.keyId!==cmd.expectedMessageId||blocked)
         throw fault(409,'O atendimento mudou antes do envio automático.');
     }
     const requestKey=ownerId?sessionId+'/'+cmd.requestId:cmd.requestId;
