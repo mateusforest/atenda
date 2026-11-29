@@ -40,7 +40,7 @@ async function notice(root,req){
 async function publicInfo(s){
   if(!s)return null;
   const {id,amount,seats,method,status,first,invoices,code}=s;
-  return {id,amount,seats,method,status,first,invoices:invoices.slice(-24),code,
+  return {id,amount,seats,method,status,first,renewal:s.renewal,invoices:invoices.slice(-24),code,
     qr:code?await QRCode.toDataURL(code,{margin:3,width:280}):undefined,cardForm:method==='card'&&status==='pending'?s.cardForm:undefined};
 }
 function cronAuthorized(req){
@@ -96,6 +96,10 @@ export default async function billing(req,res){
     }
     if(req.method==='POST'){
       const order=jsonBody(req);
+      if(['seat-preview','seat-confirm'].includes(order?.op)){
+        const {activateSeat}=await import('../lib/stripe-seats.mjs');
+        return send(200,await activateSeat(stripeClient(),user,s,order,cfg.environment));
+      }
       if(order?.op==='start'){
         if(order.method!=='stripe'||!cfg.stripe)throw problem(503,'Este meio de pagamento aguarda habilitação.');
         if(s&&!['canceled','expired','rejected'].includes(s.status))throw problem(409,'Já existe uma contratação em andamento nesta conta.');

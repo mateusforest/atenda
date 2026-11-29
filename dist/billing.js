@@ -46,8 +46,17 @@ class AtendaSubscription extends HTMLElement {
     const button=(text,fn)=>{const b=add('button',text);b.type='button';b.className='btn light';b.onclick=fn;return b};
     if(config.environment==='sandbox'&&(config.stripe))add('p','Ambiente de homologação');
     if(s){
-      add('strong',billingStates[s.status]||'Em conferência');
-      add('p',billingMoney(s.amount)+' por mês · '+s.seats+' agente(s) · '+(s.method==='pix'?'Pix Automático':s.method==='stripe'?'Stripe':'Cartão de crédito'));
+      const summary=add('section','');summary.className='summary subscription-summary';
+      const state=document.createElement('h2');state.textContent=s.status==='authorized'?'Assinatura ativa':billingStates[s.status]||'Em conferência';
+      const amount=document.createElement('strong');amount.textContent=billingMoney(s.amount)+' por mês';
+      const seats=document.createElement('p');seats.textContent=s.seats+(s.seats===1?' agente incluído':' agentes no plano')+' · 1 número de WhatsApp';
+      summary.append(state,amount,seats);
+      if(s.renewal&&s.status==='authorized'){
+        const next=document.createElement('p');next.textContent='Próxima cobrança em '+new Date(s.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});summary.append(next);
+      }
+      if(s.status==='authorized'){
+        const manage=document.createElement('a');manage.href='/portal#agentes';manage.className='manage-agents';manage.textContent='Gerenciar agentes';summary.append(manage);
+      }
       if(stripeCheckout){
         const mount=add('div','');
         await loadStripe();
@@ -69,7 +78,10 @@ class AtendaSubscription extends HTMLElement {
       });
       if(s.invoices.length){
         add('h3','Últimas cobranças');
-        for(const bill of s.invoices.slice(-6).reverse())add('p',String(bill.date).slice(0,10).split('-').reverse().join('/')+' · '+(invoiceStates[bill.status]||bill.status));
+        for(const bill of s.invoices.slice(-6).reverse()){
+          const status=bill.status==='CAPTURED'?'Fatura paga':invoiceStates[bill.status]||bill.status;
+          add('p',String(bill.date).slice(0,10).split('-').reverse().join('/')+' · '+status+(Number.isInteger(bill.amount)?' · '+billingMoney(bill.amount):'')).className='invoice-row';
+        }
       }
       if(!['rejected','expired','canceled'].includes(s.status)){
         if(s.method==='stripe'&&['creating','pending'].includes(s.status)&&config.stripe)button('Continuar pagamento',()=>this.run({op:'open',id:s.id}));
@@ -84,8 +96,9 @@ class AtendaSubscription extends HTMLElement {
     form.innerHTML=`
       <section class="summary"><h2>Sua assinatura</h2><p>Portal Atenda, um número de WhatsApp e um agente de atendimento.</p>
         <div class="price-line"><span>Mensalidade base</span><strong data-base></strong></div>
-        <label class="price-line" for="seats">Agentes adicionais<input id="seats" name="extra" type="number" min="0" max="99" step="1" value="0" required></label>
+        <div class="price-line"><label for="seats">Agentes adicionais</label><div class="seat-control"><button type="button" data-less aria-label="Diminuir agentes adicionais">−</button><input id="seats" name="extra" type="number" min="0" max="99" step="1" value="0" required><button type="button" data-more aria-label="Aumentar agentes adicionais">+</button></div></div>
         <small data-extra></small>
+        <p class="seat-count" data-count aria-live="polite"></p>
         <div class="total"><span>Total por mês</span><strong data-total></strong></div>
       </section>
       <section class="payment"><h2>Pagamento</h2><p>A assinatura é mensal. Você pode cancelar as próximas cobranças pelo portal.</p>
@@ -108,8 +121,13 @@ class AtendaSubscription extends HTMLElement {
       const valid=Number.isInteger(n)&&n>=0&&n<=99;
       submit.disabled=!valid||(!this.guest&&!config.stripe);
       form.querySelector('[data-total]').textContent=valid?billingMoney(basePrice+extraPrice*n):'—';
+      form.querySelector('[data-count]').textContent=valid?(n===0?'1 agente no total · incluído':(n+1)+' agentes no total · 1 incluído + '+n+(n===1?' adicional':' adicionais')):'';
+      form.querySelector('[data-less]').disabled=valid&&n===0;
+      form.querySelector('[data-more]').disabled=valid&&n===99;
     };
     extra.oninput=update;update();
+    form.querySelector('[data-less]').onclick=()=>{extra.stepDown();update()};
+    form.querySelector('[data-more]').onclick=()=>{extra.stepUp();update()};
     form.onsubmit=e=>{
       e.preventDefault();
       if(submit.disabled)return;

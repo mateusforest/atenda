@@ -115,7 +115,7 @@ function testAgentAI(id){
  };
 }
 function teamPage(){
- return '<div class="heading"><div>'+title('Minha equipe','Os agentes compartilham o número da empresa. Em WhatsApp, escolha quem responde automaticamente. Em Conversas, a equipe acompanha e assume os atendimentos.')+'</div>'+action('Adicionar agente','chooseModel()','')+'</div><div class="catalog pane">'+data.team.map(a=>'<article class="special"><div class="row"><span class="tile">'+icon('agent')+'</span><span class="tag '+(a.licensed&&!a.paused?'bot':'')+'">'+(a.licensed?(a.paused?'Pausado':'Ativo em teste'):'Rascunho')+'</span></div><small>'+(models[a.model].label||models[a.model].name)+'</small><h2>'+esc(a.name)+'</h2><p>'+esc(a.goal)+'</p>'+(memberRoles(a).length?'<p class="member-role-summary">'+memberRoles(a).map(r=>r.label).join(' · ')+'</p>':'')+'<div class="actions">'+action('Configurar',cmd('configure',a.id))+action('Testar roteiro',cmd('tryMember',a.id))+action('Testar IA',cmd('testAgentAI',a.id))+(a.licensed?action(a.paused?'Retomar':'Pausar',cmd('toggleMember',a.id)):action('Ativar',cmd('activateDialog',a.id),''))+'</div></article>').join('')+'</div>';
+ return '<div class="heading"><div>'+title('Minha equipe','Os agentes compartilham o número da empresa. Em WhatsApp, escolha quem responde automaticamente. Em Conversas, a equipe acompanha e assume os atendimentos.')+'</div>'+action('Adicionar agente','chooseModel()','')+'</div><div class="catalog pane">'+data.team.map(a=>'<article class="special"><div class="row"><span class="tile">'+icon('agent')+'</span><span class="tag '+(a.licensed&&!a.paused?'bot':'')+'">'+(a.licensed?(a.paused?'Pausado':a.seatContract?'Ativo no plano':'Ativo em teste'):'Rascunho')+'</span></div><small>'+(models[a.model].label||models[a.model].name)+'</small><h2>'+esc(a.name)+'</h2><p>'+esc(a.goal)+'</p>'+(memberRoles(a).length?'<p class="member-role-summary">'+memberRoles(a).map(r=>r.label).join(' · ')+'</p>':'')+'<div class="actions">'+action('Configurar',cmd('configure',a.id))+action('Testar roteiro',cmd('tryMember',a.id))+action('Testar IA',cmd('testAgentAI',a.id))+(a.licensed?action(a.paused?'Retomar':'Pausar',cmd('toggleMember',a.id))+(a!==data.team[0]&&!a.seatContract?action('Vincular ao plano',cmd('activateDialog',a.id),''):''):action('Ativar',cmd('activateDialog',a.id),''))+'</div></article>').join('')+'</div>';
 }
 function chooseModel(){modal('Adicionar agente','<div class="options">'+[...serviceRoles.map(role=>role.model),customModel].map(i=>'<button class="option" onclick="newDraft('+i+')"><b>'+(models[i].label||models[i].name)+'</b><small>'+models[i].description+'</small></button>').join('')+'</div>')}
 async function newDraft(i){const a=makeAgent(i);if(i===customModel)a.functions=Object.fromEntries(serviceRoles.filter(r=>['atendimento','suporte','consultoria'].includes(r.key)).map(r=>[r.key,models[r.model].questions[0]]));try{await saveTeam([...data.team,a]);dialog.close();go('agent');configure(a.id)}catch(e){modal('Não foi possível adicionar o agente',esc(e.message))}}
@@ -171,8 +171,35 @@ function configure(id){
  finally{submit.disabled=false}};
 }
 async function toggleMember(id){const a=findMember(id);if(a.licensed){try{await updateMember({...a,paused:!a.paused});render()}catch(e){modal('Não foi possível atualizar o agente',esc(e.message))}}}
-function activateDialog(id){const a=findMember(id);if(a.licensed)return;modal('Ativar '+a.name,'<div class="stack"><p>Agente adicional no mesmo WhatsApp · R$ 190/mês</p><div class="listrow">Mensalidade atual<b>'+money(monthly())+'</b></div><div class="listrow">Após a ativação<b>'+money(monthly(data.team.filter(x=>x.licensed).length+1))+'/mês</b></div><p class="muted">Simulação local de assinatura. Nenhum pagamento será processado.</p>'+action('Confirmar ativação de teste',cmd('licenseMember',id),'')+'</div>')}
-async function licenseMember(id){try{await updateMember({...findMember(id),licensed:true,paused:false});dialog.close();go('agent')}catch(e){modal('Não foi possível ativar o agente',esc(e.message))}}
+async function requestSeat(op,agent,offer){
+ const res=await fetch('/api/billing',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await AtendaAuth.access()},body:JSON.stringify({op,agent,offer})});
+ const result=await res.json();
+ if(!res.ok)throw Error(result.error||'Não foi possível consultar a vaga.');
+ return result;
+}
+const seatMoney=cents=>(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+async function activateDialog(id){
+ const a=findMember(id);modal('Ativar '+a.name,'<p role="status">Consultando as vagas da assinatura…</p>');
+ try{
+   const result=await requestSeat('seat-preview',id);
+   if(result.activated){data.team=await teamStore.refresh();save();dialog.close();go('agent');return}
+   const q=result.offer;
+   const date=new Date(q.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+   modal('Ativar '+a.name,'<div class="stack">'+(q.environment==='sandbox'?'<small>Ambiente de teste · sem cobrança real</small>':'')+
+     '<p>'+(q.upgrade?'Adicionar uma vaga para este agente até a próxima renovação.':'Este agente vai usar uma vaga já paga da sua assinatura.')+'</p>'+
+     '<div class="listrow">Cobrança hoje<b>'+seatMoney(q.due)+'</b></div>'+
+     '<div class="listrow">Mensalidade a partir de '+date+'<b>'+seatMoney(q.monthly)+'</b></div>'+
+     '<p>'+q.target+' agentes no plano, no mesmo WhatsApp.</p><button class="btn" type="button" id="confirm-seat">'+
+     (q.processing?'Concluir ativação':q.upgrade?'Confirmar valor e ativar':'Usar vaga e ativar')+'</button></div>');
+   dc.querySelector('#confirm-seat').onclick=async e=>{
+     const button=e.currentTarget;button.disabled=true;
+     try{
+       await requestSeat('seat-confirm',id,q.id);
+       data.team=await teamStore.refresh();save();dialog.close();go('agent');
+     }catch(error){modal('Confira a ativação',esc(error.message)+'<p>'+action('Consultar novamente',cmd('activateDialog',id))+'</p>')}
+   };
+ }catch(e){modal('Ativação do agente',esc(e.message)+'<p><a href="/checkout">Ver assinatura</a></p>')}
+}
 function tryMember(id,roleKey){
  const a=findMember(id),roles=memberRoles(a),role=roles.find(r=>r.key===roleKey);
  if(roles.length&&!role){
@@ -198,8 +225,8 @@ function tryMember(id,roleKey){
  draw();
 }
 function subscription(){const n=data.team.filter(a=>a.licensed).length;
- return '<section class="card stack pane"><h2>Mensalidade da Atenda</h2><a class="btn" href="/checkout">Abrir tela de pagamento</a></section>'+ '<div class="grid pane"><section class="card stack"><h2>Simulador de equipe</h2><div class="price">'+money(monthly())+'<small> / mês</small></div><div class="listrow">Portal, 1 número e 1 agente<b>R$ 490</b></div><div class="listrow">'+(n-1)+' adicionais × R$ 190<b>'+money((n-1)*190)+'</b></div><p class="muted">Várias funções no mesmo agente contam uma vez. Pausar mantém o agente na assinatura simulada. Rascunhos são gratuitos.</p>'+action('Gerenciar agentes',"go(&quot;agent&quot;)")+data.team.filter((a,i)=>i&&a.licensed).map(a=>action('Remover '+esc(a.name)+' do plano',cmd('removeDialog',a.id))).join('')+'</section><section class="card stack"><span class="tile">'+icon('support')+'</span><h2>Projeto personalizado</h2><p>Implantação a partir de <b>R$ 3.900</b> para até dois agentes, além da mensalidade.</p><p class="muted">Inclui configuração, testes, treinamento e 30 dias de acompanhamento. Equipes maiores e integrações recebem orçamento por escopo.</p>'+action(data.project?'Ver solicitação':'Solicitar implantação','projectDialog()','')+'</section></div>'}
-function removeDialog(id){const a=findMember(id);if(a===data.team[0]||!a.licensed)return;modal('Remover agente do plano','<div class="stack"><p>'+esc(a.name)+' voltará para rascunho. Próxima mensalidade simulada: <b>'+money(monthly()-190)+'</b>.</p>'+action('Confirmar remoção',cmd('removeLicense',id),'')+'</div>')}
+ return '<section class="card stack pane"><h2>Mensalidade da Atenda</h2><a class="btn" href="/checkout">Abrir tela de pagamento</a></section>'+ '<div class="grid pane"><section class="card stack"><h2>Vagas da equipe</h2><p>O primeiro agente está incluído. Cada vaga adicional custa R$ 190 por mês. Ao liberar uma vaga, outro agente pode usá-la.</p>'+action('Gerenciar agentes',"go(&quot;agent&quot;)")+data.team.filter((a,i)=>i&&a.seatContract).map(a=>action('Liberar vaga de '+esc(a.name)+'',cmd('removeDialog',a.id))).join('')+'</section><section class="card stack"><span class="tile">'+icon('support')+'</span><h2>Projeto personalizado</h2><p>Implantação a partir de <b>R$ 3.900</b> para até dois agentes, além da mensalidade.</p><p class="muted">Inclui configuração, testes, treinamento e 30 dias de acompanhamento. Equipes maiores e integrações recebem orçamento por escopo.</p>'+action(data.project?'Ver solicitação':'Solicitar implantação','projectDialog()','')+'</section></div>'}
+function removeDialog(id){const a=findMember(id);if(a===data.team[0]||!a.licensed)return;modal('Liberar vaga','<div class="stack"><p>'+esc(a.name)+' voltará para rascunho. A vaga continuará paga e poderá ser usada por outro agente.</p>'+action('Liberar vaga',cmd('removeLicense',id),'')+'</div>')}
 async function removeLicense(id){const a=findMember(id);if(a!==data.team[0]){try{await updateMember({...a,licensed:false,paused:true})}catch(e){dialog.close();modal('Não foi possível pausar o agente',esc(e.message));return}}dialog.close();go('billing')}
 function projectDialog(){const p=data.project||{};modal('Projeto personalizado','<form id="projectForm" class="stack">'+field('Empresa','company',p.company||data.workspace)+field('Quantidade de agentes','size',p.size||'2').replace('maxlength="240"','type="number" min="1" max="999"')+field('O que sua equipe precisa automatizar?','scope',p.scope||'',true)+'<p class="muted">Solicitação de demonstração salva neste navegador. O orçamento depende do escopo.</p><button class="btn">Salvar solicitação</button></form>');document.querySelector('#projectForm').onsubmit=e=>{e.preventDefault();data.project=Object.fromEntries(new FormData(e.target));data.workspace=data.project.company;save();dialog.close();go('billing')}}
 
@@ -330,7 +357,7 @@ window.startCompanyPortal=async ()=>{
  const {connectTeam}=await import('/company-team.mjs');
  teamStore=await connectTeam(data.team,importSavedTeam);
  data.team=teamStore.team;data.teamOnServer=true;save();
- if(location.hash==='#assinatura')go('billing');else render();
+ if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else render();
 Empresa.init().then(()=>{
   if(linkedChat && page==='home') openWhatsAppInbox('team',{jid:linkedChat[1]+'@'+linkedChat[2],name:linkedChat[1]});
 });
