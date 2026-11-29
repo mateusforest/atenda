@@ -1,4 +1,5 @@
 const billingMoney=cents=>(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const billingDate=seconds=>new Date(seconds*1000).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
 const billingStates={creating:'Preparando contratação',pending:'Aguardando autorização',authorized:'Recorrência autorizada',canceled:'Cancelada',expired:'Expirada',rejected:'Recusada',review:'Em conferência'};
 const invoiceStates={ATIVA:'Agendada',CRIADA:'Criada',CONCLUIDA:'Paga',REJEITADA:'Recusada',EXPIRADA:'Expirada',CANCELADA:'Cancelada',missed:'Prazo de agendamento encerrado',AUTHORISED:'Autorizada',CAPTURED:'Capturada',CANCELLED:'Cancelada',REFUNDED:'Estornada',REFUSED:'Recusada'};
 let stripeScript;
@@ -62,6 +63,13 @@ class AtendaSubscription extends HTMLElement {
     this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:undo?'undo-confirm':'reduce-confirm',id:contract,offer:q.id,term:q.term});
     this.content.querySelector('[data-back]').onclick=()=>this.run();
   }
+  confirmEnd(s){
+    this.content.innerHTML='<section class="payment stack"><h2>Cancelar a assinatura inteira?</h2><p data-access></p><strong>Próxima mensalidade: R$ 0,00</strong><button type="button" class="btn" data-confirm>Confirmar cancelamento no fim do ciclo</button><button type="button" class="btn light" data-back>Voltar à assinatura</button></section>';
+    const heading=this.content.querySelector('h2');heading.tabIndex=-1;heading.focus();
+    this.content.querySelector('[data-access]').textContent='Seus agentes continuam disponíveis até '+billingDate(s.renewal)+' (horário de Brasília). Nesse momento, o atendimento automático será pausado.';
+    this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:'cancel',id:s.id,confirmed:true});
+    this.content.querySelector('[data-back]').onclick=()=>this.run();
+  }
   async show({subscription:s,config,basePrice,extraPrice,stripeCheckout,capacity}){
     this.checkout?.destroy();this.checkout=null;
     this.content.replaceChildren();
@@ -74,7 +82,15 @@ class AtendaSubscription extends HTMLElement {
       const amount=document.createElement('strong');amount.textContent=billingMoney(s.amount)+' por mês';
       const seats=document.createElement('p');seats.textContent=s.seats+(s.seats===1?' agente incluído':' agentes no plano')+' · 1 número de WhatsApp';
       summary.append(state,amount,seats);
-      if(capacity?.ending?.length){
+      if(s.cancelAt){
+        state.textContent='Cancelamento agendado';
+        amount.textContent='Próxima mensalidade: R$ 0,00';
+        seats.textContent='Seus agentes continuam disponíveis até '+billingDate(s.cancelAt)+' (horário de Brasília).';
+      }else if(s.status==='canceled'&&s.endedAt){
+        state.textContent='Assinatura encerrada';amount.textContent='Sem próxima mensalidade';
+        seats.textContent='Acesso dos agentes encerrado em '+billingDate(s.endedAt)+' (horário de Brasília).';
+      }
+      if(!s.cancelAt&&capacity?.ending?.length){
         const count=s.seats+capacity.ending.length;
         amount.textContent='Na renovação: '+billingMoney(s.amount)+' por mês';
         seats.textContent=count+' vagas no ciclo atual · '+s.seats+' na renovação';
@@ -84,12 +100,12 @@ class AtendaSubscription extends HTMLElement {
           undo.setAttribute('aria-label','Desfazer redução · '+term.name);summary.append(undo);
         }
       }
-      if(s.renewal&&s.status==='authorized'){
+      if(!s.cancelAt&&s.renewal&&s.status==='authorized'){
         const next=document.createElement('p');next.textContent='Próxima cobrança em '+new Date(s.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});summary.append(next);
       }
       if(s.status==='authorized'){
         const manage=document.createElement('a');manage.href='/portal#agentes';manage.className='manage-agents';manage.textContent='Gerenciar agentes';summary.append(manage);
-        if(capacity&&(s.seats>1||capacity.reducing)){
+        if(!s.cancelAt&&capacity&&(s.seats>1||capacity.reducing)){
           if(capacity.reducing)button('Concluir redução',()=>this.run({op:'reduce-preview',id:s.id}));
           else{
             const label=add('label','Vaga a retirar na renovação');
@@ -129,7 +145,9 @@ class AtendaSubscription extends HTMLElement {
       if(!['rejected','expired','canceled'].includes(s.status)){
         if(s.method==='stripe'&&['creating','pending'].includes(s.status)&&config.stripe)button('Continuar pagamento',()=>this.run({op:'open',id:s.id}));
         button('Atualizar situação',()=>this.run(s.method==='pix'?{op:'refresh',id:s.id}:undefined));
-        if(s.status==='authorized'||s.method==='stripe'&&['pending','review'].includes(s.status)||s.method==='pix'&&s.status==='pending')button('Cancelar recorrência',()=>{
+        if(s.method==='stripe'&&s.status==='authorized'&&s.renewal){
+          if(!s.cancelAt)button('Cancelar assinatura',()=>this.confirmEnd(s));
+        }else if(!s.cancelAt&&(s.status==='authorized'||s.method==='stripe'&&['pending','review'].includes(s.status)||s.method==='pix'&&s.status==='pending'))button('Cancelar recorrência',()=>{
           if(confirm('Cancelar as próximas mensalidades desta assinatura?'))this.run({op:'cancel',id:s.id,confirmed:true});
         });
         return;

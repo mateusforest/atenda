@@ -41,7 +41,7 @@ async function notice(root,req){
 async function publicInfo(s){
   if(!s)return null;
   const {id,amount,seats,method,status,first,invoices,code}=s;
-  return {id,amount,seats,method,status,first,renewal:s.renewal,invoices:invoices.slice(-24),code,
+  return {id,amount,seats,method,status,first,renewal:s.renewal,cancelAt:s.cancelAt,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
     qr:code?await QRCode.toDataURL(code,{margin:3,width:280}):undefined,cardForm:method==='card'&&status==='pending'?s.cardForm:undefined};
 }
 function cronAuthorized(req){
@@ -107,7 +107,7 @@ export default async function billing(req,res){
         if(order.method!=='stripe'||!cfg.stripe)throw problem(503,'Este meio de pagamento aguarda habilitação.');
         if(s&&!['canceled','expired','rejected'].includes(s.status))throw problem(409,'Já existe uma contratação em andamento nesta conta.');
         const request=prepare(order,user.email);
-        s={...request.subscription,owner:user.id,enrolled:false};
+        s={...request.subscription,owner:user.id,ownerEmail:user.email,enrolled:false};
         path=root+'contracts/'+s.id+'.json';etag=undefined;
         await save();
         await write(account,{id:s.id},pointer?.etag);
@@ -120,7 +120,7 @@ export default async function billing(req,res){
         await reconcilePix(sicredi(),s);await save();
       }else if(order.op==='cancel'){
         if(order.confirmed!==true)throw problem(400,'Confirme o cancelamento.');
-        if(s.method==='stripe'){await cancelStripeContract(stripeClient(),s)}
+        if(s.method==='stripe'){s.ownerEmail=user.email;await cancelStripeContract(stripeClient(),s)}
         else if(s.method==='card'){await cancelCard(s)}
         else{
           if(!cfg.pix||!s.providerId)throw problem(409,'Aguarde a identificação da autorização no Sicredi.');
@@ -128,8 +128,16 @@ export default async function billing(req,res){
           await reconcilePix(sicredi(),s);
         }
         try{await save()}catch(error){
-          if(error.status!==409||s.method!=='card'||s.status!=='canceled')throw error;
-          const latest=await read(path);s=latest.data;etag=latest.etag;s.status='canceled';await save();
+          if(error.status!==409)throw error;
+          const latest=await read(path);
+          if(s.method==='stripe'&&latest?.data.owner===user.id){
+            s=latest.data;etag=latest.etag;
+            const before=JSON.stringify(s);
+            await syncStripeContract(stripeClient(),s);
+            if(before!==JSON.stringify(s))await save();
+          }else if(s.method==='card'&&s.status==='canceled'){
+            s=latest.data;etag=latest.etag;s.status='canceled';await save();
+          }else throw error;
         }
       }else throw problem(400,'Operação desconhecida.');
     }else if(req.method!=='GET')throw problem(405,'Método inválido.');

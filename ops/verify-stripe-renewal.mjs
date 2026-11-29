@@ -2,16 +2,18 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import Stripe from 'stripe';
+import {cancelStripeContract,syncStripeContract} from '../lib/stripe-billing.mjs';
 import {reduceSeat} from '../lib/stripe-seats.mjs';
 import {settleTerms} from '../lib/seat-term.mjs';
 
 async function verify(){
+  const cancelAll=process.argv.includes('--cancel');
   const keepSeat=process.argv.includes('--undo');
   const key=process.env.STRIPE_SECRET_KEY;
   if(!/^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(key||'')||process.env.BILLING_ENV==='production')throw Error('Requer chave de teste.');
   const api=new Stripe(key,{timeout:20000,maxNetworkRetries:1});
   const start=Math.floor(Date.now()/1000);
-  const clock=await api.testHelpers.testClocks.create({frozen_time:start,name:'Atenda · redução na renovação'});
+  const clock=await api.testHelpers.testClocks.create({frozen_time:start,name:cancelAll?'Atenda · cancelamento da assinatura':'Atenda · redução na renovação'});
   assert.equal(clock.livemode,false);
   let product;
   try{
@@ -29,6 +31,35 @@ async function verify(){
     const store={read:async()=>({state:structuredClone(state),rev}),write:async(path,next,expected)=>{
       assert.equal(expected,rev);state=structuredClone(next);return ++rev;
     }};
+    const invoices=()=>api.invoices.list({subscription:subscription.id,limit:10});
+    if(cancelAll){
+      contract.checkoutId='isolated-clock';contract.invoices=[];
+      const session={status:'complete',client_reference_id:contract.id,customer_email:user.email,metadata:{app:'atenda'},subscription:subscription.id};
+      // The clock supplies the real subscription, invoice and payment. Checkout itself does not create the clock.
+      const clockApi={subscriptions:api.subscriptions,checkout:{sessions:{retrieve:async()=>session}}};
+      let now=start,pauses=0;
+      const pause=async owner=>{assert.deepEqual(owner,user);pauses++};
+      const sync={settle:(owner,params)=>settleTerms(owner,{...params,...store,pause,now})};
+      const end=subscription.items.data[0].current_period_end;
+      await cancelStripeContract(clockApi,contract,sync);
+      await cancelStripeContract(clockApi,contract,sync);
+      assert.equal(contract.cancelAt,end);assert.equal(contract.status,'authorized');
+      assert.equal((await invoices()).data.length,1);
+      now=await advance(end-1);
+      await syncStripeContract(clockApi,contract,session,undefined,sync);
+      assert.equal(contract.status,'authorized');assert(state.team.every(a=>a.licensed));assert.equal(pauses,0);
+      now=await advance(end+60);
+      await syncStripeContract(clockApi,contract,session,undefined,sync);
+      assert.equal(contract.status,'canceled');assert.equal(contract.endedAt,end);
+      assert(state.team.every(a=>!a.licensed&&a.paused));
+      now=await advance(end+86400);
+      await syncStripeContract(clockApi,contract,session,undefined,sync);
+      assert.equal(pauses,1);
+      const bills=(await invoices()).data;
+      assert.equal(bills.length,1);assert.equal(bills[0].id,subscription.latest_invoice.id);assert.equal(bills[0].amount_paid,68000);
+      console.log('ATENDA_CANCEL_OK',JSON.stringify({livemode:false,activeAgentsBeforeEnd:2,activeAgentsAfterEnd:0,status:contract.status,originalPaid:bills[0].amount_paid,newInvoices:0,nextCharge:0}));
+      return;
+    }
     const run=(op,offer)=>reduceSeat(api,user,contract,{op,id:contract.id,agent,offer},'sandbox',store);
     const {reduction}=await run('reduce-preview');assert.equal(reduction.monthly,49000);
     await run('reduce-confirm',reduction.id);
@@ -41,7 +72,6 @@ async function verify(){
       await undo('undo-confirm',result.reduction.id);
       assert.equal(state.endingSeats.length,0);assert.equal(state.team[1].licensed,true);
     }
-    const invoices=()=>api.invoices.list({subscription:subscription.id,limit:10});
     assert.equal((await invoices()).data.length,1);
     const pause=async(owner,id)=>{assert.equal(owner.id,user.id);assert.equal(id,agent)};
     async function advance(time){

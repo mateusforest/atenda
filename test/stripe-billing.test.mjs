@@ -4,7 +4,8 @@ import {Readable} from 'node:stream';
 import Stripe from 'stripe';
 import webhook from '../api/stripe-webhook.mjs';
 import {billingConfig,prepare,stripePublishableKey} from '../lib/subscriptions.mjs';
-import {checkoutParams,openStripeCheckout,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
+import {settleTerms} from '../lib/seat-term.mjs';
+import {cancelStripeContract,checkoutParams,openStripeCheckout,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
 
 const email='qa@example.invalid';
 function contract(){
@@ -49,6 +50,28 @@ test('a fatura paga confirma o período e o reenvio não duplica o registro',asy
   assert.equal(s.status,'authorized');assert.equal(writes,1);assert.equal(s.invoices.length,1);
   assert.equal(s.invoices[0].periodEnd,1802600000);assert.equal(s.invoices[0].status,'CAPTURED');
   sub.status='canceled';await syncStripeContract(api,s,session);assert.equal(s.status,'canceled');
+});
+test('o fim do ciclo pausa a equipe vinculada e uma falha no canal pode ser repetida',async()=>{
+  const s=contract();s.owner='empresa';s.checkoutId='cs_test';
+  const session={status:'complete',subscription:'sub',metadata:{app:'atenda'},client_reference_id:s.id,customer_email:email};
+  const sub={id:'sub',status:'active',livemode:false,metadata:{app:'atenda',contract:s.id},
+    items:{data:[{price:{unit_amount:49000},current_period_end:100}]}};
+  let now=50,updates=0,attempts=0;
+  let state={team:[{id:'base',licensed:true},{id:'extra',licensed:true,seatContract:s.id}]};
+  const read=async path=>{assert.equal(path,'empresas/empresa/agentes.json');return {state:structuredClone(state),rev:'v'}};
+  const write=async(path,data)=>{state=structuredClone(data);return 'v'};
+  const pause=async owner=>{assert.deepEqual(owner,{id:s.owner,email});if(++attempts===1)throw Error('Canal indisponível')};
+  const options={settle:(id,args)=>settleTerms(id,{...args,now,read,write,pause})};
+  const api={checkout:{sessions:{retrieve:async()=>session}},subscriptions:{retrieve:async()=>sub,
+    update:async(id,params)=>{assert.deepEqual(params,{cancel_at_period_end:true,proration_behavior:'none'});updates++;sub.cancel_at_period_end=true;return sub}}};
+  await cancelStripeContract(api,s,options);
+  await cancelStripeContract(api,s,options);
+  assert.equal(updates,1);assert.equal(s.cancelAt,100);assert(state.team.every(a=>a.licensed));
+  now=100;sub.status='canceled';sub.ended_at=100;
+  await assert.rejects(syncStripeContract(api,s,session,undefined,options),/Canal indisponível/);
+  await syncStripeContract(api,s,session,undefined,options);
+  await syncStripeContract(api,s,session,undefined,options);
+  assert.equal(attempts,2);assert.equal(s.status,'canceled');assert(state.team.every(a=>!a.licensed&&a.paused));
 });
 test('apenas o identificador público do ambiente pode chegar ao checkout',()=>{
   for(const separator of [' ','\n','\r\n']){
