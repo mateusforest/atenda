@@ -182,7 +182,8 @@ async function activateDialog(id){
  const a=findMember(id);modal('Ativar '+a.name,'<p role="status">Consultando as vagas da assinatura…</p>');
  try{
    const result=await requestSeat('seat-preview',id);
-   if(result.activated){data.team=await teamStore.refresh();save();dialog.close();go('agent');return}
+   data.team=await teamStore.refresh();save();
+   if(result.activated){dialog.close();go('agent');return}
    const q=result.offer;
    const date=new Date(q.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
    modal('Ativar '+a.name,'<div class="stack">'+(q.environment==='sandbox'?'<small>Ambiente de teste · sem cobrança real</small>':'')+
@@ -224,7 +225,7 @@ function tryMember(id,roleKey){
  if(role)specialist.questions=[role.question,...specialist.questions.filter(q=>q!==role.question)];
  draw();
 }
-function subscription(){const n=data.team.filter(a=>a.licensed).length;
+function subscription(){
  return '<section class="card stack pane"><h2>Mensalidade da Atenda</h2><a class="btn" href="/checkout">Abrir tela de pagamento</a></section>'+ '<div class="grid pane"><section class="card stack"><h2>Vagas da equipe</h2><p>O primeiro agente está incluído. Cada vaga adicional custa R$ 190 por mês. Ao liberar uma vaga, outro agente pode usá-la.</p>'+action('Gerenciar agentes',"go(&quot;agent&quot;)")+data.team.filter((a,i)=>i&&a.seatContract).map(a=>action('Liberar vaga de '+esc(a.name)+'',cmd('removeDialog',a.id))).join('')+'</section><section class="card stack"><span class="tile">'+icon('support')+'</span><h2>Projeto personalizado</h2><p>Implantação a partir de <b>R$ 3.900</b> para até dois agentes, além da mensalidade.</p><p class="muted">Inclui configuração, testes, treinamento e 30 dias de acompanhamento. Equipes maiores e integrações recebem orçamento por escopo.</p>'+action(data.project?'Ver solicitação':'Solicitar implantação','projectDialog()','')+'</section></div>'}
 function removeDialog(id){const a=findMember(id);if(a===data.team[0]||!a.licensed)return;modal('Liberar vaga','<div class="stack"><p>'+esc(a.name)+' voltará para rascunho. A vaga continuará paga e poderá ser usada por outro agente.</p>'+action('Liberar vaga',cmd('removeLicense',id),'')+'</div>')}
 async function removeLicense(id){const a=findMember(id);if(a!==data.team[0]){try{await updateMember({...a,licensed:false,paused:true})}catch(e){dialog.close();modal('Não foi possível pausar o agente',esc(e.message));return}}dialog.close();go('billing')}
