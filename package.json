@@ -8,5 +8,10 @@
     "nodemailer": "10.6.1",
     "qrcode": "1.5.4",
     "stripe": "23.2.0"
+  },
+  "overrides": {
+    "@vercel/cli-config": {
+      "zod": "4.6.6"
+    }
   }
 }
