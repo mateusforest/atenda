@@ -51,6 +51,11 @@ export async function handleInbox(req,res,relay) {
         command={op:'editProfile',owner,field:body.field,value:body.value};
       }else if(body?.op==='automatic'){
         if(!['status','enable','pause'].includes(body.mode)||JSON.stringify(body).length>25000)throw fault(400,'Configuração automática inválida.');
+        if(body.mode==='enable'){
+          const {settleTerms}=await import('../lib/seat-term.mjs');
+          const team=(await settleTerms(user.id))?.state.team;
+          if(team?.length&&!team.some(a=>a.id===body.agent&&a.licensed&&!a.paused))throw fault(409,'Escolha um agente ativo da equipe.');
+        }
         if(body.mode==='enable'&&!await lunaKey())throw fault(409,'Cadastre a chave do Luna na administração da Atenda.');
         command={op:'automatic',owner,mode:body.mode,revision:body.revision,agent:body.agent,profile:body.profile};
       }else if(['review','release','suggest','trial','voice','audio'].includes(body?.op)){

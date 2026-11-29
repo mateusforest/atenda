@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import Stripe from 'stripe';
+import {reduceSeat} from '../lib/stripe-seats.mjs';
+import {settleTerms} from '../lib/seat-term.mjs';
+
+async function verify(){
+  const key=process.env.STRIPE_SECRET_KEY;
+  if(!/^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(key||'')||process.env.BILLING_ENV==='production')throw Error('Requer chave de teste.');
+  const api=new Stripe(key,{timeout:20000,maxNetworkRetries:1});
+  const start=Math.floor(Date.now()/1000);
+  const clock=await api.testHelpers.testClocks.create({frozen_time:start,name:'Atenda · redução na renovação'});
+  assert.equal(clock.livemode,false);
+  let product;
+  try{
+    const user={id:randomUUID(),email:'qa@example.invalid'};
+    const contract={id:'qa-'+randomUUID(),owner:user.id,method:'stripe'};
+    const customer=await api.customers.create({test_clock:clock.id,source:'tok_visa',name:'Teste de renovação Atenda'});
+    product=await api.products.create({name:'Teste de ciclo Atenda'});
+    const items=[49000,19000].map(unit_amount=>({price_data:{product:product.id,currency:'brl',unit_amount,recurring:{interval:'month'}}}));
+    const subscription=await api.subscriptions.create({customer:customer.id,items,metadata:{app:'atenda',contract:contract.id},expand:['latest_invoice']});
+    contract.providerId=subscription.id;
+    assert.equal(subscription.livemode,false);assert.equal(subscription.latest_invoice.amount_paid,68000);
+    const agent=randomUUID();
+    let state={team:[{id:'base',licensed:true},{id:agent,name:'Orçamento',licensed:true,seatContract:contract.id}]},rev=1;
+    const store={read:async()=>({state:structuredClone(state),rev}),write:async(path,next,expected)=>{
+      assert.equal(expected,rev);state=structuredClone(next);return ++rev;
+    }};
+    const run=(op,offer)=>reduceSeat(api,user,contract,{op,id:contract.id,agent,offer},'sandbox',store);
+    const {reduction}=await run('reduce-preview');assert.equal(reduction.monthly,49000);
+    await run('reduce-confirm',reduction.id);
+    const invoices=()=>api.invoices.list({subscription:subscription.id,limit:10});
+    assert.equal((await invoices()).data.length,1);
+    const pause=async(owner,id)=>{assert.equal(owner.id,user.id);assert.equal(id,agent)};
+    async function advance(time){
+      await api.testHelpers.testClocks.advance(clock.id,{frozen_time:time});
+      for(let i=0;i<80;i++){
+        const current=await api.testHelpers.testClocks.retrieve(clock.id);
+        if(current.status==='ready')return current.frozen_time;
+        assert.notEqual(current.status,'internal_failure');await delay(1500);
+      }
+      throw Error('Tempo esgotado ao avançar o relógio.');
+    }
+    await settleTerms(user.id,{...store,pause,now:await advance(reduction.renewal-1)});
+    assert.equal(state.team[1].licensed,true);assert.equal((await invoices()).data.length,1);
+    const renewedAt=await advance(reduction.renewal+60);
+    const renewed=await api.subscriptions.retrieve(subscription.id);
+    await settleTerms(user.id,{...store,pause,contract:contract.id,now:renewedAt,periodStart:renewed.items.data[0].current_period_start});
+    assert.equal(state.team[1].licensed,false);assert.equal(state.team[0].licensed,true);
+    await advance(reduction.renewal+86400);
+    const bills=(await invoices()).data;
+    assert.equal(bills.length,2);
+    const bill=bills.find(row=>row.id!==subscription.latest_invoice.id);
+    assert.equal(bill.status,'paid');assert.equal(bill.amount_paid,49000);
+    console.log('ATENDA_RENEWAL_OK initial_paid=68000 reduction_due=0 active_before=true active_after=false renewal_paid=49000 invoices=2');
+  }finally{
+    await api.testHelpers.testClocks.del(clock.id);
+    if(product)await api.products.update(product.id,{active:false});
+  }
+}
+verify().catch(error=>{
+  console.error('ATENDA_RENEWAL_ERROR',String(error.code||error.name),String(error.message).replace(/(?:sk|rk|pk)_(?:test|live)_\S+/g,'[omitido]').slice(0,320));
+  process.exitCode=1;
+});

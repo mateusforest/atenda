@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {activateSeat,reduceSeat} from '../lib/stripe-seats.mjs';
+import {settleTerms} from '../lib/seat-term.mjs';
 
 function scenario({prepaid=false,declined=false}={}){
   const user={id:'owner'},contract={id:'contract',method:'stripe',providerId:'sub',owner:user.id};
@@ -79,16 +80,21 @@ test('redução retira apenas vaga livre, preserva a base e repete confirmação
     const n=details?(details.items[0].deleted?0:details.items[0].quantity):sub.items.data[1]?.quantity||0;
     return {currency:'brl',amount_due:49000+n*19000};
   }}};
-  const run=(op,offer,owner=user)=>reduceSeat(api,owner,contract,{op,offer,id:contract.id},'sandbox',storage);
+  const run=(op,offer,owner=user,agent)=>reduceSeat(api,owner,contract,{op,offer,id:contract.id,agent},'sandbox',storage);
   await assert.rejects(run('reduce-preview',null,{id:'outra'}),{status:409});
   const first=(await run('reduce-preview')).reduction;assert.equal(first.monthly,68000);assert.equal(first.due,0);
   await assert.rejects(run('reduce-confirm',first.id),/resposta perdida/);
   assert.equal((await run('reduce-confirm',first.id)).nextAmount,68000);
   await run('reduce-confirm',first.id);assert.equal(updates,1);
   await assert.rejects(run('reduce-preview'),{status:409});
-  state.team.pop();
-  const last=(await run('reduce-preview')).reduction;assert.equal(last.monthly,49000);
+  const last=(await run('reduce-preview',null,user,'b')).reduction;assert.equal(last.monthly,49000);
   await assert.rejects(run('reduce-confirm','outra-previa'),{status:409});
   assert.equal((await run('reduce-confirm',last.id)).nextAmount,49000);
   assert.equal(updates,2);await assert.rejects(run('reduce-preview'),{status:409});
+  assert.equal(state.team[1].licensed,true);
+  const calls=[];
+  const settle=now=>settleTerms(user.id,{...storage,now,pause:async(owner,id)=>calls.push(id)});
+  await settle(last.renewal-1);assert.deepEqual(calls,[]);assert.equal(state.team[1].licensed,true);
+  await settle(last.renewal);await settle(last.renewal+1);
+  assert.deepEqual(calls,['b']);assert.equal(state.team[1].licensed,false);assert.equal(state.team[1].paused,true);
 });

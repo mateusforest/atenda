@@ -48,7 +48,8 @@ class AtendaSubscription extends HTMLElement {
     }finally{this.busy=false;this.content.inert=false}
   }
   showReduction(contract,q){
-    this.content.innerHTML='<section class="payment stack"><h2>Retirar uma vaga do plano</h2><p>A vaga livre será retirada na confirmação. O ciclo já pago permanece pelo valor original, sem estorno ou cobrança adicional.</p><strong data-total></strong><span data-renewal></span><span data-mode></span><button type="button" class="btn" data-confirm>Confirmar redução</button><button type="button" class="btn light" data-back>Voltar à assinatura</button></section>';
+    this.content.innerHTML='<section class="payment stack"><h2>Reduzir na renovação</h2><p data-term></p><strong data-total></strong><span data-renewal></span><span data-mode></span><button type="button" class="btn" data-confirm>Confirmar redução na renovação</button><button type="button" class="btn light" data-back>Voltar à assinatura</button></section>';
+    this.content.querySelector('[data-term]').textContent=q.name?q.name+' continua disponível até a renovação. Nessa data, volta para rascunho.':'A vaga continua disponível para uso até a renovação.';
     this.content.querySelector('[data-total]').textContent=q.target+(q.target===1?' agente':' agentes')+' · '+billingMoney(q.monthly)+' por mês';
     this.content.querySelector('[data-renewal]').textContent='Hoje: '+billingMoney(q.due)+' · Próxima cobrança em '+new Date(q.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
     this.content.querySelector('[data-mode]').textContent=q.environment==='sandbox'?'Ambiente de homologação':'';
@@ -67,15 +68,27 @@ class AtendaSubscription extends HTMLElement {
       const amount=document.createElement('strong');amount.textContent=billingMoney(s.amount)+' por mês';
       const seats=document.createElement('p');seats.textContent=s.seats+(s.seats===1?' agente incluído':' agentes no plano')+' · 1 número de WhatsApp';
       summary.append(state,amount,seats);
+      if(capacity?.ending?.length){
+        const count=s.seats+capacity.ending.length;
+        amount.textContent='Na renovação: '+billingMoney(s.amount)+' por mês';
+        seats.textContent=count+' vagas no ciclo atual · '+s.seats+' na renovação';
+        for(const term of capacity.ending){
+          const note=document.createElement('p');note.textContent=term.name+' disponível até '+new Date(term.until*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})+'.';summary.append(note);
+        }
+      }
       if(s.renewal&&s.status==='authorized'){
         const next=document.createElement('p');next.textContent='Próxima cobrança em '+new Date(s.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});summary.append(next);
       }
       if(s.status==='authorized'){
         const manage=document.createElement('a');manage.href='/portal#agentes';manage.className='manage-agents';manage.textContent='Gerenciar agentes';summary.append(manage);
         if(capacity&&(s.seats>1||capacity.reducing)){
-          if(capacity.free||capacity.reducing)button(capacity.reducing?'Concluir redução':'Retirar uma vaga do plano',()=>this.run({op:'reduce-preview',id:s.id}));
+          if(capacity.reducing)button('Concluir redução',()=>this.run({op:'reduce-preview',id:s.id}));
           else{
-            const release=add('a','Liberar um agente para reduzir o plano');release.href='/portal#assinatura';
+            const label=add('label','Vaga a retirar na renovação');
+            const select=document.createElement('select');label.append(select);
+            if(capacity.free)select.add(new Option('Vaga livre',''));
+            for(const a of capacity.candidates)select.add(new Option(a.name,a.id));
+            button('Reduzir na renovação',()=>this.run({op:'reduce-preview',id:s.id,agent:select.value}));
           }
         }
       }
