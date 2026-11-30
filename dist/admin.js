@@ -586,7 +586,8 @@
       if(!res.ok)throw Object.assign(Error(data.error||'Falha ao consultar a administração.'),{status:res.status});
       return data;
     }catch(error){
-      if(action!=='access')denial(error);
+      const channelDenied=error.status===403&&(action==='meta'||action==='channel');
+      if(action!=='access'&&!channelDenied)denial(error);
       throw error;
     }
   }
