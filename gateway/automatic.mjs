@@ -99,7 +99,8 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,b
           if(!profile.office)working={revision:row.revision,station:{id:row.agent}};
           const prior=profile.office&&routeFor(chat.jid,row.revision);
           const engine=profile.office&&officeDraft?officeDraft:draft;
-          const turnProfile={...profile,needsName:!!context.needsName};
+          const contactJid=[chat.jid,last.remoteJid,last.senderJid].find(id=>/^\d{8,15}@s\.whatsapp\.net$/.test(id));
+          const turnProfile={...profile,needsName:!!context.needsName,...(contactJid?{contactJid}:{})};
           if(prior){turnProfile.previousRole=prior.role;turnProfile.previousIndex=prior.station_index}
           const answer=booking||(context.text?context:await engine(turnProfile,context.context,owner.id,undefined,{agent:row.agent,event:requestId}));
           if(answer.station?.id)working={revision:row.revision,station:{id:answer.station.id,role:answer.station.role}};

@@ -188,6 +188,13 @@ async function openCapture(id){
   const dot=findMember(id);
   modal('Captação e Leads','<div class="capture-body stack"><p role="status">Consultando acesso…</p></div>');
   const box=dc.querySelector('.capture-body');
+  const contacts=document.createElement('button');contacts.type='button';contacts.className='btn light';contacts.textContent='Adicionar ou importar leads';
+  box.before(contacts);contacts.onclick=async()=>{
+    try{
+      const {openLeadImport}=await import('/lead-import.mjs');
+      openLeadImport(modal,rows=>PortalSpaces.request('lead-import',null,{rows}),()=>openCapture(id));
+    }catch(e){box.textContent=e.message}
+  };
   try{
     const status=await captureAccessRequest(id);
     if(!box.isConnected)return;

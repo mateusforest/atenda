@@ -132,6 +132,7 @@ http.createServer(async(req,res)=>{
  pages.set('/agent-models.mjs','agent-models.mjs');
  pages.set('/billing.js','billing.js');
  pages.set('/checkout','checkout.html');
+ for(const name of ['interesse.html','interesse.mjs','lead-import.mjs'])pages.set('/'+name,name);
  pages.set('/checkout.css','checkout.css');
  pages.set('/plans.css','plans.css');
  pages.set('/team-ui.js','team-ui.js');
