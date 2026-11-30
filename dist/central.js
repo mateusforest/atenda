@@ -423,10 +423,10 @@ function render(){
      setMenu(false);
      document.getElementById('space-register')?.focus();
    };
-   document.querySelector('.bar > strong').textContent=PortalSpaces.shared?PortalSpaces.companyName||'Equipe':AtendaAuth.user.email;
+   document.querySelector('.portal-name').textContent=PortalSpaces.shared?PortalSpaces.companyName||'Equipe':AtendaAuth.user.email;
    document.querySelector('#app').innerHTML=home();return;
  }
- document.querySelector(".bar strong").textContent=Empresa.company||data.workspace;document.querySelector(".bar .badge").textContent=Empresa.privatePage?(Empresa.logged?"Área privada":"Acesso por conta"):(["home","chat","channel","agent"].includes(page)?"Atendimento":"Demonstração");nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
+ document.querySelector(".portal-name").textContent=Empresa.company||data.workspace;nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
 function modal(title,html){dt.textContent=title;dc.innerHTML=html;if(!dialog.open)dialog.showModal();const b=dc.querySelector('.bubbles');if(b)b.scrollTop=b.scrollHeight}
 function bubbles(t){return '<div class="bubbles">'+t.messages.map(([out,msg])=>'<div class="bubble '+(out?'out':'')+'">'+esc(msg)+'</div>').join('')+'</div>'}
 function openThread(id){current=id;const t=data.threads.find(x=>x.id===id);modal(t.name,badge(t.status)+(t.agentName?' <span class="badge">'+esc(t.agentName)+'</span>':'')+(t.trip?'<button class="link" onclick="editQuote('+id+')">Ficha da viagem</button>':'')+bubbles(t)+(t.status===2?'<form class="compose" id="compose"><input name="text" maxlength="2000" required aria-label="Sua resposta" placeholder="Escreva uma resposta…"><button class="btn">Enviar</button></form><p style="margin-top:12px"><button class="link" onclick="statusTo(3)">Concluir atendimento</button></p>':'<button class="btn" onclick="statusTo(2)">'+(t.status===3?'Reabrir conversa':'Assumir atendimento')+'</button>'));const form=dc.querySelector('form');if(form)form.onsubmit=e=>{e.preventDefault();const v=form.elements.text.value.trim();if(v){t.messages.push([1,v]);save();render();openThread(id)}}}
@@ -506,7 +506,18 @@ function route(q){
 }
 async function ask(message){const value=message.trim();if(!value)return;line(value,true);input.value='';previous=route(fold(value));try{const [text,action]=await Empresa.dotContact(value)||await answer(previous);line(text,false,action)}catch(error){line(error.message,false)}}
 form.onsubmit=e=>{e.preventDefault();ask(input.value)};
-toggle.onclick=()=>{const open=toggle.getAttribute('aria-expanded')!=='true';toggle.setAttribute('aria-expanded',String(open));document.getElementById('dot-body').hidden=!open;document.body.classList.toggle('dot-expanded',open);toggle.querySelector('.dot-sign').textContent=open?'−':'+'};
+function setDot(open){
+  toggle.setAttribute('aria-expanded',String(open));
+  document.getElementById('dot-body').hidden=!open;
+  document.body.classList.toggle('dot-expanded',open);
+  toggle.querySelector('.dot-sign').textContent=open?'−':'+';
+  if(open)document.querySelector('.workspace-menu').open=false;
+}
+toggle.onclick=()=>setDot(toggle.getAttribute('aria-expanded')!=='true');
+const closeDot=()=>{setDot(false);toggle.focus()};
+dock.querySelector('.dot-close').onclick=closeDot;
+dock.onkeydown=event=>{if(event.key==='Escape')closeDot()};
+document.addEventListener('pointerdown',event=>{if(toggle.getAttribute('aria-expanded')==='true'&&!dock.contains(event.target)&&!toggle.contains(event.target)&&!event.target.closest('[data-open-dot]'))setDot(false)});
 document.addEventListener('click', event => {
   if (!event.target.closest('[data-open-dot]')) return;
   if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();

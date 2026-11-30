@@ -20,6 +20,7 @@
         else if(button.dataset.campaign)this.addEntry('marketing',this.doc.state.records.find(r=>r.id===button.dataset.campaign));
         else if(button.dataset.complete)this.complete(button.dataset.complete);
         else if(button.hasAttribute('data-members'))PortalSpaces.members();
+        else if(button.hasAttribute('data-marketing-integrations'))this.marketingIntegrations();
         else if(button.hasAttribute('data-reload'))this.load();
       };
       if(this.mode==='customer')this.draw();else this.load();
@@ -46,7 +47,48 @@
     draw(){
       this.innerHTML=this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
 
-        (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+(this.mode==='personal'?'<button class="btn" data-personal-connect>Conectar meu WhatsApp ao Dot</button>':'')+this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
+        (this.mode==='personal'?'<button class="btn" data-personal-connect>Conectar meu WhatsApp ao Dot</button>':'')+this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
+    }
+    async marketingIntegrations(){
+      modal('Integrações de Marketing','<div class="stack" data-marketing-panel><output role="status">Consultando integrações…</output></div>');
+      const panel=dc.querySelector('[data-marketing-panel]');
+      const active=()=>panel.isConnected&&dialog.open;
+      const request=body=>PortalSpaces.request('spaces','marketing-integrations',body,PortalSpaces.owner);
+      let current,busy=false;
+      const fields=[['openai','OpenAI','Chave de um projeto de IA.'],['editor','Editor MF','Chave da área de Marketing do Editor MF.']];
+      try{current=await request()}catch(error){if(active())panel.querySelector('output').textContent=error.message;return}
+      if(!active())return;
+      panel.innerHTML=fields.map(([id,name,detail])=>`<form class="stack marketing-connection" data-provider="${id}">
+        <header><h3>${name}</h3><span data-state></span></header><p>${detail}</p>
+        <label class="field">Chave ${name}<input name="key" type="password" autocomplete="off" spellcheck="false" maxlength="520"></label>
+        <div class="actions"><button class="btn" type="submit">Salvar chave</button><button class="btn light" type="button" data-op="test">Testar conexão</button><button class="link" type="button" data-op="remove">Remover chave</button></div>
+        <output role="status"></output></form>`).join('');
+      const paint=()=>{
+        for(const form of panel.querySelectorAll('form')){
+          const saved=current.connections[form.dataset.provider];
+          form.querySelector('[data-state]').textContent=saved?'Chave salva':'Sem chave';
+          for(const button of form.querySelectorAll('[data-op]'))button.disabled=!saved;
+        }
+      };
+      async function update(form,op){
+        if(busy)return;
+        busy=true;
+        panel.setAttribute('aria-busy','true');
+        const out=form.querySelector('output');out.textContent='Aguarde…';
+        try{
+          current=await request({op,provider:form.dataset.provider,rev:current.rev,...(op==='save'?{key:form.elements.key.value}:{})});
+          form.reset();
+          out.textContent={save:'Chave salva com segurança.',test:'Conexão verificada.',remove:'Chave removida.'}[op];
+        }catch(error){
+          out.textContent=error.message;
+          if(error.status===409)try{current=await request()}catch{}
+        }finally{if(active()){busy=false;panel.removeAttribute('aria-busy');paint()}}
+      }
+      for(const form of panel.querySelectorAll('form')){
+        form.onsubmit=event=>{event.preventDefault();update(form,'save')};
+        form.onclick=event=>{const button=event.target.closest('[data-op]');if(button)update(form,button.dataset.op)};
+      }
+      paint();
     }
     async personalWhatsApp(button){
       const modal=document.createElement('dialog');modal.className='dialog';
@@ -103,9 +145,10 @@
       const actions=cards?'<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
         (personal?'Registre seus gastos e organize seus compromissos.':'Organize campanhas, pendências contábeis e reuniões da equipe.')+'</p></div></div>'+
         '<div class="dh-jobs">'+cards+'</div></section>':'';
+      const management=!personal&&!PortalSpaces.shared?'<section class="card workspace-management" aria-label="Configuração das rotinas"><div><h2>Integrações de Marketing</h2><p>Configure e teste as chaves da IA e do Editor MF.</p><button class="btn light" data-marketing-integrations>Gerenciar integrações</button></div><div><h2>Acesso da equipe</h2><p>Veja os acessos e defina quem pode consultar ou editar cada área.</p><button class="btn light" data-members>Gerenciar acessos</button></div></section>':'';
       return summary+actions+'<section class="dh-agenda space-register" id="space-register" tabindex="-1"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
         '<p>'+(personal?'Visível apenas para você.':this.doc.canEdit===false?'Acesso de consulta · '+this.doc.allowed.map(kind=>work[kind].name).join(', '):'Visível para quem tem acesso às rotinas desta empresa.')+'</p>'+(rows.length?'<ul>'+list+'</ul>':'<p class="dh-empty">'+
-        (personal?'Sua lista começa com uma despesa ou um compromisso.':this.doc.canEdit===false?'Nenhuma atividade nas suas áreas.':'Escolha um setor para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>';
+        (personal?'Sua lista começa com uma despesa ou um compromisso.':this.doc.canEdit===false?'Nenhuma atividade nas suas áreas.':'Escolha um setor para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>'+management;
     }
     addEntry(kind,existing){
       if(!categories[this.mode]?.includes(kind))return;

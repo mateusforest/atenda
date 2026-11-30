@@ -60,10 +60,6 @@ input::placeholder, textarea::placeholder { color: #716c7e; }
 .dot-heading { margin-bottom: 12px; font-size: 15px; }
 .dot-chip, .dot-line, .dot-form { font-size: 14px; }
 .dot-form button { min-height: 38px; }
-@media (min-width: 1450px) {
-  .dot-expanded .dot-box { top: 80px; width: 300px; padding: 0; }
-  body.dot-expanded main { margin-right: 332px; }
-}
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 wa-session-indicator { --state-bg: #f1eff5; --state-fg: #605861; display: grid; justify-items: start; gap: 14px; }
@@ -305,6 +301,7 @@ whatsapp-overview .stat strong { font: 400 clamp(33px,3.3vw,52px)/1 var(--serif)
 .team-first > div { flex: 1; min-width: 0; }
 .team-first .tag { background: #fff8fb; color: #57455e; font-size: 12px; }
 .wa-profile{display:flex;align-items:center;gap:1.25rem}.wa-profile img{width:76px;height:76px;border-radius:50%;object-fit:cover}.wa-profile p{margin:.25em 0}.wa-profile strong{display:block;margin-top:.5rem}
+.wa-auto-issue:not([hidden]){margin:0;padding:10px 12px;border-radius:10px;background:#faf0e4;color:#633919;overflow-wrap:anywhere}
 
 /* Team and agent editor */
 .team-heading,.team-dot header,.number-bar,.editor-identity {display:flex;align-items:center;justify-content:space-between;gap:16px}
@@ -368,12 +365,33 @@ dialog:has(.dot-library) .cardhead,dialog:has(.dot-editor) .cardhead {margin-bot
  .number-bar .field {width:100%}
 }
 
-#company-area{display:flex;flex-wrap:wrap;gap:.25rem}
-#company-area button{font:inherit;border-radius:.6rem;border:1px solid #d5c8d7;background:transparent;color:inherit;padding:.45rem .65rem;cursor:pointer}
-#company-area button[aria-pressed=true]{background:#38203e;color:white;border-color:#38203e}
-#portal-space{font:inherit;max-width:min(36vw,21rem);padding:.55rem;border:1px solid #cdbdd0;border-radius:.65rem;background:var(--surface,#fff);color:inherit}
-.organizer-space .bar .badge,.organizer-space .dot-box,.organizer-space .dot-toggle,.organizer-space #nav{display:none}
-#portal-account-tools{display:contents}
+.client-space main{position:relative}
+.client-space .bar{height:auto;padding:9px var(--inset);display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+.portal-identity{display:grid;min-width:0;gap:1px}
+#portal-space{font-size:12px;line-height:1.25;color:var(--secondary)}
+.bar .portal-name{font-size:16px;line-height:1.35;margin:0}
+#company-area,#portal-account-tools{display:flex;align-items:center;gap:4px;min-width:0}
+#company-area{padding:2px;border-radius:12px;background:#f1ebf1}
+#company-area button{border-radius:9px;padding:6px 10px;font-size:13px;line-height:1.2;color:var(--plum);text-align:center}
+#company-area button[aria-pressed=true]{background:#fffdfb;box-shadow:0 1px 3px #402b441a;font-weight:650}
+#portal-account-tools{grid-column:-2/-1;gap:6px}
+.client-space .bar .dot-toggle{padding:4px 9px 4px 6px;background:transparent;border-color:transparent;flex:none}
+.client-space .bar .dot-toggle:is(:hover,[aria-expanded=true]){background:#f1ebf1;border-color:#ddcde2}
+.dot-toggle .dot-sign{font-weight:400;margin:0;color:var(--secondary)}
+.organizer-space .dot-box,.organizer-space .dot-toggle,.organizer-space #nav{display:none}
+.client-space.dot-expanded .dot-box{position:absolute;z-index:11;inset-inline-end:var(--inset);margin-top:8px;padding:0;width:min(380px,calc(100% - 2 * var(--inset)))}
+.dot-box .dot-shell{background:#fffdfb;border-color:#ded2e1;box-shadow:0 12px 30px #38203b25}
+.dot-box .dot-body{padding:12px}
+.dot-panel-head{display:flex;align-items:center;gap:8px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid #e8dfe7}
+.dot-panel-head img{object-fit:contain}
+.dot-panel-head .dot-heading{margin:0;flex:1;font-size:16px;font-weight:650;line-height:1.2}
+.dot-panel-head small{display:block;font-size:12px;font-weight:400;color:var(--secondary)}
+.dot-close{width:44px;height:44px;border-radius:10px;font-size:24px;line-height:1}
+.dot-close:hover,.dot-chips button:hover{background:#f1ebf1}
+.dot-box .dot-log{max-height:min(280px,32dvh)}
+.dot-box .dot-line{background:#f5eff6}
+.dot-box .dot-user{background:#eadbef}
+.dot-box :is(.dot-chips button,.dot-form input,.dot-form button){min-height:44px}
 .first-conversation:not([hidden]){display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px;padding:clamp(14px,3vw,22px);background:#f4edf6;border:1px solid #d9c8df;border-radius:16px;color:#39263f}
 .first-conversation img{object-fit:contain}
 .first-conversation div{flex:1 1 220px}
@@ -381,14 +399,9 @@ dialog:has(.dot-library) .cardhead,dialog:has(.dot-editor) .cardhead {margin-bot
 .first-conversation p{margin:.3em 0 0;color:#5b475f}
 .first-conversation button{min-height:44px}
 #company-area:empty{display:none}
-@media(max-width:760px){.bar:has(#portal-space){height:auto;flex-wrap:wrap;gap:8px}.bar #portal-space{max-width:70vw}.bar #space-settings{min-height:40px}}
-@media(max-width:720px){
-  .bar:has(#portal-space){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
-  .bar #portal-space{justify-self:end;padding:3px 8px;font-size:13px}
-  #company-area{grid-column:1/-1;display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column}
-  #company-area button{min-height:44px;line-height:1.2;font-size:14px}
-  #portal-account-tools{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
-  body:has(.mobile-menu[aria-expanded="false"]) #portal-account-tools{display:none}
-  .mobile-menu,#portal-account-tools :is(a,button),aside .sidebtn{min-height:44px}
+@media(max-width:900px){
+  .client-space .bar{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}
+  #company-area{grid-column:1/-1;grid-row:2;display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column}
+  #portal-account-tools{grid-row:1}
 }
 .wa-reconnect{display:flex;margin-top:12px}

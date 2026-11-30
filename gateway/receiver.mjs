@@ -147,7 +147,10 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
           if(row.fromMe||row.keyId===team?.message||cmd.autoSince&&incomingTime(row.timestamp)<cmd.autoSince)break;
           const note=row.type==='AUDIO'?voice.state(cmd.jid,row):null;
           if(cmd.autoSince&&note&&!note.transcript){
-            if(note.issue)throw fault(422,note.issue);
+            if(note.issue){
+              if(row===latest)throw fault(422,note.issue);
+              continue;
+            }
             voice.start(cmd.jid,row);
             throw fault(409,'Aguarde a transcrição antes da resposta automática.');
           }

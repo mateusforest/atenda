@@ -96,8 +96,8 @@ customElements.define('atenda-whatsapp', AtendaWhatsApp);
 
 class AutomaticReplies extends HTMLElement {
   async connectedCallback(){
-    this.innerHTML='<h2>Respostas automáticas com Luna</h2><p role="status">Consultando o agente do número…</p><label class="field">Agente do WhatsApp<select></select></label><div class="actions"><button class="btn" data-enable disabled>Ativar respostas automáticas</button><button class="btn light" data-pause hidden>Pausar respostas</button></div>';
-    const select=this.querySelector('select'),enable=this.querySelector('[data-enable]'),pause=this.querySelector('[data-pause]'),message=this.querySelector('p');
+    this.innerHTML='<h2>Respostas automáticas com Luna</h2><p role="status">Consultando o agente do número…</p><p class="wa-auto-issue" role="status" hidden></p><label class="field">Agente do WhatsApp<select></select></label><div class="actions"><button class="btn" data-enable disabled>Ativar respostas automáticas</button><button class="btn light" data-pause hidden>Pausar respostas</button></div>';
+    const select=this.querySelector('select'),enable=this.querySelector('[data-enable]'),pause=this.querySelector('[data-pause]'),message=this.querySelector('p'),issue=this.querySelector('.wa-auto-issue');
     for(const a of data.team.filter(a=>a.licensed&&!a.paused&&!a.archived&&(!selectedWhatsApp||selectedWhatsApp===a.id)))select.add(new Option(a.name,a.id));
     const paint=result=>{
       this.status=result;
@@ -105,7 +105,10 @@ class AutomaticReplies extends HTMLElement {
       data.publishedAgent=result.agent;save();
       enable.textContent=result.officeVersion?'Substituir mesa por agente único':result.enabled?'Publicar configuração do agente':'Ativar respostas automáticas';
       pause.hidden=!result.enabled;enable.disabled=!select.value;
-      message.textContent=(result.enabled?result.name+' responde às novas mensagens.':'O envio automático está pausado.')+' '+(result.host==='Windows'?'O número está conectado neste Windows e precisa dele ligado.':(result.host==='Meta / Vercel'?'O atendimento usa a API da Meta na Vercel. Você pode desligar o computador.':'O conector roda no servidor.'))+(result.issue?' '+result.issue:'');
+      const status=result.enabled?(result.issue?'Atendimento automático ligado com pendência.':result.name+' responde às novas mensagens.'):'O envio automático está pausado.';
+      message.textContent=status+' '+(result.host==='Windows'?'O número está conectado neste Windows e precisa dele ligado.':(result.host==='Meta / Vercel'?'O atendimento usa a API da Meta na Vercel. Você pode desligar o computador.':'O conector roda no servidor.'));
+      issue.hidden=!result.issue;
+      issue.textContent=result.issue||'';
     };
     const change=async mode=>{
       enable.disabled=pause.disabled=true;

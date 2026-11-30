@@ -12,11 +12,11 @@ export async function localCompanyConnector({dir,user,team,contacts,config,notif
   const session='empresa-'+user.id.toLowerCase(),owner={id:user.id,email:user.email};
   const names=new Map(contacts.map(c=>[c.jid,c.name]));
   db.exec(`PRAGMA journal_mode=WAL;
-    CREATE TABLE IF NOT EXISTS wire(session TEXT,jid TEXT,keyId TEXT,content TEXT,fromMe INTEGER,timestamp INTEGER,PRIMARY KEY(session,jid,keyId));
+    CREATE TABLE IF NOT EXISTS wire(session TEXT,jid TEXT,keyId TEXT,content TEXT,fromMe INTEGER,timestamp INTEGER,type TEXT,mediaUrl TEXT,PRIMARY KEY(session,jid,keyId));
     CREATE TABLE IF NOT EXISTS office_docs(path TEXT PRIMARY KEY,data TEXT,rev TEXT);`);
-  function insert(jid,keyId,content,fromMe){
+  function insert(jid,keyId,content,fromMe,type='TEXT',mediaUrl=null){
     if(!names.has(jid))throw fault(404,'Contato indisponível no teste.');
-    const added=db.prepare('INSERT OR IGNORE INTO wire VALUES(?,?,?,?,?,?)').run(session,jid,keyId,content,Number(fromMe),Date.now());
+    const added=db.prepare('INSERT OR IGNORE INTO wire VALUES(?,?,?,?,?,?,?,?)').run(session,jid,keyId,content,Number(fromMe),Date.now(),type,mediaUrl);
     if(added.changes)setImmediate(()=>notify(jid));
   }
   async function gateway(path,body){
@@ -29,7 +29,7 @@ export async function localCompanyConnector({dir,user,team,contacts,config,notif
     }
     if(kind==='chat'&&action==='profile-picture')return {};
     if(kind==='chat'&&jid)return db.prepare('SELECT * FROM wire WHERE session=? AND jid=? ORDER BY rowid').all(session,jid)
-      .map(row=>({...row,type:'TEXT',fromMe:!!row.fromMe,pushName:row.fromMe?undefined:names.get(jid)}));
+      .map(row=>({...row,fromMe:!!row.fromMe,pushName:row.fromMe?undefined:names.get(jid)}));
     if(kind==='chat'&&u.searchParams.has('inbox')){
       const all=db.prepare('SELECT w.* FROM wire w JOIN (SELECT MAX(rowid) AS last FROM wire WHERE session=? GROUP BY jid) ON w.rowid=last ORDER BY w.timestamp DESC').all(session)
         .map(row=>({jid:row.jid,fromMe:!!row.fromMe,time:row.timestamp,preview:row.content,name:names.get(row.jid)}));
@@ -59,5 +59,6 @@ export async function localCompanyConnector({dir,user,team,contacts,config,notif
     return officeResource(user,'POST',{op:'publish',rev:saved.rev,channelRev:status.revision},deps);
   }
   await activate(config);
-  return {activate,execute,tick:()=>channels.tick(),incoming:(jid,id,text)=>insert(jid,id,text,false),close:()=>db.close()};
+  return {activate,execute,tick:()=>channels.tick(),incoming:(jid,id,text)=>insert(jid,id,text,false),
+    incomingVoice:(jid,id,filename)=>insert(jid,id,null,false,'AUDIO','/api/media/'+filename),close:()=>db.close()};
 }
