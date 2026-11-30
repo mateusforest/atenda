@@ -15,7 +15,7 @@ test('checkout embutido calcula os itens em BRL e preserva a sessão ao retomar'
   const s=contract(),params=checkoutParams(s,email);
   assert.equal(params.ui_mode,'embedded_page');assert.equal(params.mode,'subscription');
   assert.deepEqual(params.allowed_payment_method_types,['card','pix']);
-  assert.deepEqual(params.branding_settings.logo,{type:'url',url:'https://atendadot.com/assets/grupo-mf.png'});
+  assert.equal(params.branding_settings,undefined);
   const legacy={...s};delete legacy.stripeCheckoutVersion;
   assert.equal(checkoutParams(legacy,email).branding_settings,undefined);
   assert.equal(checkoutParams(legacy,email).payment_method_options,undefined);
@@ -23,18 +23,33 @@ test('checkout embutido calcula os itens em BRL e preserva a sessão ao retomar'
   assert.ok(params.line_items.every(l=>l.price_data.currency==='brl'&&l.price_data.recurring.interval==='month'));
   let created=0;
   const session={id:'cs_test_stub',status:'open',mode:'subscription',client_reference_id:s.id,client_secret:'test'};
-  const api={checkout:{sessions:{create:async(body,opts)=>{created++;assert.equal(opts.idempotencyKey,'atenda-checkout-'+s.id);return session},retrieve:async()=>session}}};
+  const api={checkout:{sessions:{create:async(body,opts)=>{created++;assert.equal(opts.idempotencyKey,'atenda-checkout-'+s.id+'-v3');return session},retrieve:async()=>session}}};
   assert.equal(await openStripeCheckout(api,s,email),'test');
   assert.equal(await openStripeCheckout(api,s,email),'test');assert.equal(created,1);
   assert.throws(()=>checkoutParams({...s,amount:1},email),{status:409});
   await assert.rejects(openStripeCheckout(api,{...s,id:'another'},email),{status:409});
+});
+test('retoma a tentativa antiga com o contrato aceito após rejeição dos parâmetros Pix',async()=>{
+  const s={...contract(),stripeCheckoutVersion:2},keys=[];
+  const session={id:'cs_test_retry',status:'open',mode:'subscription',client_reference_id:s.id,client_secret:'test'};
+  const api={checkout:{sessions:{create:async(params,options)=>{
+    keys.push(options.idempotencyKey);
+    if(params.payment_method_options.pix.mandate_options.amount_type)throw Object.assign(
+      Error('You can not pass payment_method_options[pix][mandate_options][amount_type] in subscription mode.'),
+      {type:'StripeInvalidRequestError',statusCode:400});
+    return session;
+  },retrieve:async()=>session}}};
+  assert.equal(await openStripeCheckout(api,s,email),'test');
+  assert.equal(await openStripeCheckout(api,s,email),'test');
+  assert.deepEqual(keys,['atenda-checkout-'+s.id,'atenda-checkout-'+s.id+'-v3']);
+  assert.equal(s.stripeCheckoutVersion,3);
 });
 test('o teto mensal do Pix é o total aceito para o plano e os agentes adicionais',()=>{
   for(const [seats,amount] of [[1,49000],[2,68000],[3,87000]]){
     const {subscription}=prepare({method:'stripe',seats,amount,accepted:true},email);
     const params=checkoutParams(subscription,email);
     assert.deepEqual(params.payment_method_options.pix.mandate_options,{
-      amount,amount_type:'maximum',currency:'brl',payment_schedule:'monthly'
+      amount
     });
   }
 });

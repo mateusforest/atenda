@@ -411,14 +411,19 @@ function replySetup(){
 }
 function channel(){
  return title('WhatsApp','Conecte o número e escolha o Dot que responde por ele.')+numberPicker(true)+
-   '<section class="card stack pane"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack pane"></wa-account-profile><wa-automatic-replies class="card stack pane"></wa-automatic-replies>';
+   '<div class="company-channel-grid"><section class="card stack"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack"></wa-account-profile><wa-automatic-replies class="card stack"></wa-automatic-replies></div>';
 }
 document.addEventListener('atenda-reply-setup',replySetup);
 function render(){
  PortalSpaces.header();
  if(PortalSpaces.mode!=='customer'){
-   page='home';document.querySelector('#nav').innerHTML='<button class="sidebtn on" aria-current="page" onclick="go(&quot;home&quot;)">'+icon('home')+' Visão geral</button><button type="button" class="sidebtn" id="show-space-records">'+icon('panel')+' '+(PortalSpaces.mode==='personal'?'Meus registros':'Atividades da equipe')+'</button>'+(PortalSpaces.mode==='internal'&&!PortalSpaces.shared&&PortalSpaces.areas.customer?
+   page='home';document.querySelector('#nav').innerHTML='<button class="sidebtn on" aria-current="page" onclick="go(&quot;home&quot;)">'+icon('home')+' Visão geral</button><button type="button" class="sidebtn" id="show-space-records">'+icon('panel')+' '+(PortalSpaces.mode==='personal'?'Meus registros':'Atividades da equipe')+'</button>'+(PortalSpaces.mode==='personal'?'<button type="button" class="sidebtn" id="space-channel">'+icon('channel')+' WhatsApp pessoal</button>':
+     !PortalSpaces.shared?'<button type="button" class="sidebtn" id="space-team-access">'+icon('office')+' Acesso da equipe</button>':'')+(PortalSpaces.mode==='internal'&&!PortalSpaces.shared&&PortalSpaces.areas.customer?
      '<button class="sidebtn" onclick="PortalSpaces.switchTo(&quot;customer&quot;)">'+icon('home')+' Atendimento a clientes</button>':'');
+   const channelButton=document.getElementById('space-channel');
+   if(channelButton)channelButton.onclick=()=>{setMenu(false);document.querySelector('dot-home').personalWhatsApp(channelButton)};
+   const teamButton=document.getElementById('space-team-access');
+   if(teamButton)teamButton.onclick=()=>{setMenu(false);PortalSpaces.members()};
    document.getElementById('show-space-records').onclick=()=>{
      setMenu(false);
      document.getElementById('space-register')?.focus();

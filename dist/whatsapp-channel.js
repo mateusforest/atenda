@@ -112,10 +112,14 @@ class AutomaticReplies extends HTMLElement {
     };
     const change=async mode=>{
       enable.disabled=pause.disabled=true;
+      if(mode!=='status')message.textContent=mode==='pause'?'Pausando respostas…':'Publicando configuração…';
       try{
         const member=findMember(select.value);
         const result=await agentRequest('automatic',{mode,revision:this.status?.revision||'',...(mode==='enable'?{agent:member.id,profile:agentProfile(member)}:{})});
-        if(this.isConnected)paint(result);
+        if(this.isConnected){
+          paint(result);
+          if(mode==='enable')message.textContent='Configuração publicada. '+message.textContent;
+        }
       }catch(e){message.textContent=e.message;if(this.status)enable.disabled=!select.value}
       finally{pause.disabled=false}
     };
@@ -241,7 +245,7 @@ class WhatsAppProfile extends HTMLElement {
   connectedCallback(){
     this.innerHTML='<div class="wa-profile"><img alt="Foto do número conectado" hidden referrerpolicy="no-referrer"><div><h2>Perfil do WhatsApp</h2><strong data-name></strong><p data-number></p><p data-about></p></div></div><div class="actions"><button class="btn light" data-edit disabled>Editar perfil</button><button class="link" data-refresh>Atualizar</button></div><output role="status"></output>';
     this.querySelector('[data-edit]').onclick=()=>this.edit();
-    this.querySelector('[data-refresh]').onclick=()=>this.load();
+    this.querySelector('[data-refresh]').onclick=()=>this.load(true);
     this.channelState=null;
     accountChannel.subscribe(this);
   }
@@ -258,7 +262,7 @@ class WhatsAppProfile extends HTMLElement {
     this.querySelector('[data-edit]').disabled=true;
     this.querySelector('output').textContent=state==='offline'?'Conecte o número para carregar o perfil.':message||'Verificando a conexão…';
   }
-  async load(){
+  async load(reportSuccess=false){
     this.profileRequest?.abort();
     const request=this.profileRequest=new AbortController();
     const output=this.querySelector('output');output.textContent='Consultando o perfil…';
@@ -268,7 +272,7 @@ class WhatsAppProfile extends HTMLElement {
       this.querySelector('[data-name]').textContent=p.name||'Nome indisponível';
       this.querySelector('[data-number]').textContent=p.number||'Número indisponível';
       this.querySelector('[data-about]').textContent=p.about||'Sem recado disponível.';
-      output.textContent=p.crmIssue||'';this.querySelector('[data-edit]').disabled=p.editable===false;
+      output.textContent=p.crmIssue||(reportSuccess?'Perfil atualizado.':'');this.querySelector('[data-edit]').disabled=p.editable===false;
     }catch(e){if(!request.signal.aborted){output.textContent=e.message;accountChannel.refresh()}}
   }
   edit(){
