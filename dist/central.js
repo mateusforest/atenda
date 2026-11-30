@@ -1,7 +1,7 @@
 const paths={home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',chat:'M4 4h16v13H9l-5 4z',agent:'M5 8h14v11H5z M12 4v4 M9 12h.1 M15 12h.1 M9 16h6',channel:'M7 3h10v18H7z M11 17h2',quotes:'M5 3h10l4 4v14H5z M8 11h8 M8 15h6',clock:'M12 3a9 9 0 1 0 .1 0 M12 7v5l3 2'};
 const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels={home:'Visão geral',chat:'Conversas',agent:'Agentes',office:'Escritório dos Dots',channel:'WhatsApp',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
+const labels={home:'Visão geral',chat:'Conversas',agent:'Dots',office:'Escritório dos Dots',channel:'WhatsApp',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
 const localDataKey='atenda.v1.'+AtendaAuth.user.id;
 const quickCompany=()=>AtendaAuth.user.user_metadata?.atenda_quick_start===true&&!PortalSpaces.shared;
 let data;try{data=JSON.parse(localStorage.getItem(localDataKey))}catch{}
@@ -335,8 +335,8 @@ Object.assign(paths, {
 function nav() {
   if (data.threads.some(thread => thread.trip)) labels.quotes = 'Cotações';
   const quick=quickCompany();
-  const current = ['setup','agent'].includes(page)?quick?'agent':'office':page;
-  document.querySelector('#nav').innerHTML = Object.entries(quick?{home:'Visão geral',chat:'Conversas',agent:'Meu Dot',channel:'WhatsApp',settings:'Configurações'}:labels).filter(([key])=>quick?key!=='office':key!=='agent').map(([key, label]) => {
+  const current = ['setup','office'].includes(page)?'agent':page;
+  document.querySelector('#nav').innerHTML = Object.entries(quick?{home:'Visão geral',chat:'Conversas',agent:'Meu Dot',channel:'WhatsApp',settings:'Configurações'}:labels).filter(([key])=>key!=='office').map(([key, label]) => {
     const indicator = key === 'channel' ? '<wa-session-indicator compact></wa-session-indicator>' : '';
     return `<button type="button" class="sidebtn ${current === key ? 'on' : ''}" ${current === key ? 'aria-current="page"' : ''} onclick="go('${key}')">${icon(key)}<span>${label}</span>${indicator}</button>`;
   }).join('');
@@ -365,10 +365,9 @@ function customerHome() {
       <div><h2 id="first-conversation-title"></h2><p></p></div>
       <button type="button" class="btn"></button>
     </section>
-    ${quickCompany()?'<section class="card stack pane"><h2>Marketing</h2><p>Planeje campanhas e organize suas postagens.</p><div><button type="button" class="btn" data-start-marketing>Planejar campanha</button></div></section>':''}
-    <section class="mini-office"><div class="mini-office-head"><div><h2>${quickCompany()?'Atendimento no WhatsApp':'Escritório dos Dots'}</h2>${quickCompany()?'':'<p>Selecione um Dot para ver sua estação.</p>'}</div><button type="button" class="btn light" onclick="go('${quickCompany()?'agent':'office'}')">${quickCompany()?'Meu Dot':'Abrir escritório'} <span aria-hidden="true">↗</span></button></div>
-    ${quickCompany()?'':'<office-glimpse></office-glimpse>'}
+    <section class="mini-office"><div class="mini-office-head"><h2>Atendimento no WhatsApp</h2><button type="button" class="btn light" onclick="go('agent')">${quickCompany()?'Meu Dot':'Gerenciar Dots'} <span aria-hidden="true">↗</span></button></div>
     <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div></section>
+    ${PortalSpaces.areas.internal?'<section class="card stack pane"><h2>Marketing</h2><p>Planeje campanhas e organize suas postagens.</p><div><button type="button" class="btn" data-start-marketing>Planejar campanha</button></div></section>':''}
     <section class="recent-desk">
       <div class="cardhead"><h2>Conversas recentes</h2><button class="link" data-open-recent>Ver na caixa de entrada →</button></div>
       <div class="recent-filters" role="group" aria-label="Filtrar conversas recentes">
@@ -378,7 +377,6 @@ function customerHome() {
       </div>
       <p class="wa-feedback" role="status">Consultando WhatsApp…</p><div class="wa-recent"></div>
     </section>
-    ${quickCompany()?'':`<nav class="operation-links" aria-label="Gerenciar atendimento"><button class="link" onclick="go('channel')">Conexão do WhatsApp ↗</button><button class="link" onclick="go('agent')">Gerenciar Dots ↗</button><button class="link" onclick="chooseModel()">Adicionar agente +</button></nav>`}
   </whatsapp-overview>`;
 }
 

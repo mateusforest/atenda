@@ -64,6 +64,7 @@ test('conta existente mantém sua equipe e não refaz o primeiro acesso',async({
   const team=['Recepção','Suporte'].map((name,index)=>({id:`11ddbf63-56e7-4fe5-a672-82100dbc032${index}`,model:0,name,goal:models[0].goal,licensed:true}));
   const writes=[];
   page.on('request',request=>{if(request.method()==='POST'&&request.url().includes('/api/workspace'))writes.push(request.url())});
+  await page.route('**/api/workspace?action=spaces&scope=preferences',route=>route.fulfill({json:{state:{space:'company',customer:true,internal:true}}}));
   await page.route('**/api/workspace?action=agents',route=>route.fulfill({json:{rev:1,team}}));
   await page.goto('/portal#agentes');
   await expect(page.getByRole('heading',{name:'Minha equipe',exact:true})).toBeVisible();
@@ -72,5 +73,11 @@ test('conta existente mantém sua equipe e não refaz o primeiro acesso',async({
   await page.goto('/portal#visao-geral');
   await expect(page.getByRole('heading',{name:'Visão geral'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Vamos configurar seu atendimento'})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Atendimento no WhatsApp'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Planejar campanha',exact:true})).toBeVisible();
+  await expect(page.locator('office-glimpse')).toHaveCount(0);
+  await page.getByRole('button',{name:/Gerenciar Dots/}).click();
+  for(const dot of team)await expect(page.getByRole('heading',{name:dot.name,exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Abrir escritório'})).toBeVisible();
   expect(writes).toEqual([]);
 });
