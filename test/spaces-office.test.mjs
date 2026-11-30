@@ -8,6 +8,7 @@ import {automaticAgent} from '../gateway/automatic.mjs';
 import {receiver} from '../gateway/receiver.mjs';
 import {models} from '../dist/agent-models.mjs';
 import {teamQueueText} from '../dist/agent-rules.mjs';
+import {marketingIntegrations} from '../lib/marketing-integrations.mjs';
 
 function storage(){
   const data=new Map();
@@ -56,6 +57,33 @@ test('campanha antiga preserva id e conclusão, campos e permissões são valida
   assert.deepEqual(team.state.records,[{...campaign,...update.value}]);assert.equal((await req(owner,'internal')).state.records.length,2);
   await assert.rejects(req(colleague,'members'),{status:403});
   const prefs=await req(owner,'preferences');await assert.rejects(req(owner,'preferences',{value:{space:'personal'},rev:prefs.rev}),{status:409});
+});
+
+test('Marketing mantém chaves independentes e protege a integração dos convidados',async()=>{
+  const db=storage(),owner=user('marketing'),guest=user('colega'),other=user('outra');
+  const openai='sk-test_only_0123456789',editor='emf_mk_fixture';
+  const env={WA_BRIDGE_SECRET:'ab'.repeat(32),EDITOR_MF_URL:'https://editor.example.test'};
+  const calls=[];
+  const request=async(url,opts)=>{
+    calls.push([url,opts.headers.Authorization,opts.redirect]);
+    return Response.json({brands:[],posts:[]});
+  };
+  const update=(body,company=owner.id)=>marketingIntegrations(company,'POST',body,{...db,env,request});
+  const access=(who,scope,body,company=owner.id)=>spaceResource(who,scope,body?'POST':'GET',body,company,db);
+  const savedAi=await update({op:'save',provider:'openai',key:openai,rev:''});
+  const savedBoth=await update({op:'save',provider:'editor',key:editor,rev:savedAi.rev});
+  const persisted=await db.read('empresas/'+owner.id+'/marketing-integracoes.json');
+  for(const secret of [openai,editor])assert.equal(JSON.stringify(persisted).includes(secret),false);
+  assert.deepEqual(await access(owner,'marketing-integrations'),savedBoth);
+  assert.deepEqual((await access(other,'marketing-integrations',null,other.id)).connections,{openai:false,editor:false});
+  assert.equal((await update({op:'test',provider:'openai',rev:savedBoth.rev})).verified,true);
+  assert.equal((await update({op:'test',provider:'editor',rev:savedBoth.rev})).verified,true);
+  assert.deepEqual(calls,[['https://api.openai.com/v1/models','Bearer '+openai,'error'],['https://editor.example.test/api/marketing/state','Bearer '+editor,'error']]);
+  await access(owner,'members',{op:'allow',rev:'',email:guest.email,kinds:['marketing'],edit:true});
+  assert.deepEqual((await access(guest,'internal')).allowed,['marketing']);
+  await assert.rejects(access(guest,'marketing-integrations'),{status:403});
+  await assert.rejects(update({op:'remove',provider:'editor',rev:savedAi.rev}),{status:409});
+  assert.deepEqual((await update({op:'remove',provider:'editor',rev:savedBoth.rev})).connections,{openai:true,editor:false});
 });
 
 test('rascunho conserva a ordem personalizada separada do modelo',async()=>{

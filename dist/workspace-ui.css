@@ -20,7 +20,6 @@ body:is(.client-space,.admin-space,.channel-space) :is(.workspace-hero,.of-floor
   color:var(--ws-brand);display:inline-flex;align-items:center;justify-content:center;min-height:44px;
 }
 .client-space .mobile-menu {color:var(--ws-brand);min-height:44px}
-.client-space #portal-space {appearance:none;padding-inline-end:30px;background-image:linear-gradient(45deg,transparent 50%,#755a7a 50%),linear-gradient(135deg,#755a7a 50%,transparent 50%);background-position:calc(100% - 15px) center,calc(100% - 10px) center;background-size:5px 5px;background-repeat:no-repeat}
 .workspace-menu {position:relative;z-index:12;margin:0}
 .workspace-menu summary {
   list-style:none;cursor:pointer;gap:9px;padding:6px 13px;border:1px solid var(--ws-line);
@@ -34,6 +33,13 @@ body:is(.client-space,.admin-space,.channel-space) :is(.workspace-hero,.of-floor
 .workspace-menu:not([open])>div {display:none}
 .client-space .bar .workspace-menu :is(a,button) {margin:0;padding:9px 12px;min-height:44px;justify-content:flex-start;border-radius:9px;color:var(--ws-brand);text-decoration:none}
 .workspace-menu :is(a,button):hover {background:var(--ws-tint)}
+.workspace-management{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:18px;margin-top:18px}
+.workspace-management h2,.marketing-connection h3{margin:0;color:var(--ws-brand);font-size:17px;letter-spacing:0}
+.workspace-management p,.marketing-connection p{margin:4px 0 10px;color:var(--ws-muted);font-size:14px}
+.marketing-connection{border:1px solid var(--ws-line);border-radius:14px;padding:14px}
+.marketing-connection header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.marketing-connection [data-state]{color:var(--ws-muted);font-size:13px}
+.marketing-connection output:empty{display:none}
 .client-space .container:not(:has(dot-office)) {max-width:1520px;margin-inline:auto}
 .client-space :is(.card,.dialog),.admin-space :is(#workspace>section:not(#visao),.overview-channels),.space-register {
   background:var(--ws-paper);border:1px solid var(--ws-line);border-radius:var(--ws-radius);
@@ -133,11 +139,6 @@ body:is(.client-space,.admin-space,.channel-space) :is(.workspace-hero,.of-floor
   .workspace-art {width:70px;right:14px;top:20px}
   .workspace-hero {gap:16px;border-radius:18px}
   .workspace-pulse>div {padding-inline:12px}
-  .client-space .bar:has(#portal-space) {padding:6px 12px;gap:6px;flex-wrap:wrap}
-  .client-space .bar>#portal-space {flex:1;max-width:100%;width:0;min-width:96px;margin:0}
-  .client-space .bar>strong {display:none}
-  .client-space .bar>.badge {display:none}
-  .client-space .bar .dot-toggle {flex:none}
   .admin-space .admin-metrics.workspace-pulse {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}
   .admin-space .admin-metrics.workspace-pulse>div:nth-child(odd){padding-left:0;border:0}
 }
