@@ -378,7 +378,7 @@ dialog:has(.dot-library) .cardhead,dialog:has(.dot-editor) .cardhead {margin-bot
 .client-space .bar .dot-toggle{padding:4px 9px 4px 6px;background:transparent;border-color:transparent;flex:none}
 .client-space .bar .dot-toggle:is(:hover,[aria-expanded=true]){background:#f1ebf1;border-color:#ddcde2}
 .dot-toggle .dot-sign{font-weight:400;margin:0;color:var(--secondary)}
-.organizer-space .dot-box,.organizer-space .dot-toggle,.organizer-space #nav{display:none}
+.organizer-space .dot-box,.organizer-space .dot-toggle{display:none}
 .client-space.dot-expanded .dot-box{position:absolute;z-index:11;inset-inline-end:var(--inset);margin-top:8px;padding:0;width:min(380px,calc(100% - 2 * var(--inset)))}
 .dot-box .dot-shell{background:#fffdfb;border-color:#ded2e1;box-shadow:0 12px 30px #38203b25}
 .dot-box .dot-body{padding:12px}

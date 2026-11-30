@@ -65,6 +65,13 @@ const Empresa = (() => {
   function recordList(){
     const s=section,q=searchText.trim().toLocaleLowerCase('pt-BR');
     const list=state.records.filter(r=>r.section===s&&[r.name,r.contact,r.email,r.status,r.notes,r.waSummary].join(' ').toLocaleLowerCase('pt-BR').includes(q));
+    if(s==='clients')return list.map(r=>{
+      const initials=r.name.trim().split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]).join('');
+      const date=/^\d{4}-\d{2}-\d{2}$/.test(r.date)?r.date.split('-').reverse().join('/'):r.date;
+      return '<button type="button" class="ws-row client-row" data-wop="editRecord" data-wid="'+esc(r.id)+'">'+
+        '<span class="client-initials" aria-hidden="true">'+esc(initials)+'</span><span class="client-ident"><b>'+esc(r.name)+'</b>'+
+        '<small>'+esc([r.contact,r.email,date].filter(Boolean).join(' · '))+'</small></span><span class="badge">'+esc(r.status||'Abrir')+'</span></button>';
+    }).join('')||'<p class="muted">'+(q?'Nenhum cliente encontrado.':'Nenhum cliente cadastrado.')+'</p>';
     return list.map(r=>'<button class="ws-row" data-wop="editRecord" data-wid="'+esc(r.id)+'"><span><b>'+esc(r.name)+'</b><small>'+esc([r.contact,r.date,r.status==='Com equipe'&&r.waNotice?(r.waNotice.reminder?'Lembrete de 24 horas':'Novo encaminhamento'):'',r.section==='payments'?moneyBR(r.amount):r.file?.name].filter(Boolean).join(' · '))+'</small></span><span class="badge">'+esc(r.status||'Abrir')+'</span></button>').join('')||'<p class="muted">'+(q?'Nenhum resultado para esta busca.':'Nenhum registro nesta seção.')+'</p>';
   }
   function paymentSummary(){const sums={Pendente:0,Pago:0};for(const r of state.records)if(r.section==='payments'&&Object.hasOwn(sums,r.status))sums[r.status]+=Number(r.amount)||0;return '<div class="ws-totals"><span>Pendente <b>'+esc(moneyBR(sums.Pendente))+'</b></span><span>Pago <b>'+esc(moneyBR(sums.Pago))+'</b></span></div>'}
