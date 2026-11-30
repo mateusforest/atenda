@@ -73,7 +73,7 @@ function adminPage(fetch, signal=AbortSignal) {
   const fields = new Map();
   for (const tag of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
     fields.set(tag[1],{
-      hidden:/\bhidden\b/.test(tag[0]),addEventListener(){},setAttribute(){},replaceChildren(){},prepend(){},append(){}
+      hidden:/\bhidden\b/.test(tag[0]),addEventListener(){},setAttribute(){},removeAttribute(){},replaceChildren(){},prepend(){},append(){}
     });
   }
   const nav = [...html.matchAll(/<a href="(#[a-z]+)">([^<]+)<\/a>/g)]
@@ -110,7 +110,7 @@ test('a tela do titular abre Contas após a confirmação e mantém as demais se
   const gate = Promise.withResolvers(), actions = [];
   const replies = {
     overview:{offset:0,total:1,accounts:[],metrics:{leads:3}},
-    luna:{configured:true},channel:{state:'connected',enabled:true},meta:{configured:false}
+    luna:{configured:true},channel:{state:'connected',enabled:true}
   };
   const {done,fields} = adminPage(async (url,options)=>{
     const action = new URL(url,'https://example.test').searchParams.get('action');
@@ -132,6 +132,62 @@ test('a tela do titular abre Contas após a confirmação e mantém as demais se
   assert.equal(fields.get('page-title').textContent,'Contas e assinaturas');
   assert.equal(fields.get('count').textContent,'1 conta');
   assert.equal(fields.get('m-leads').textContent,3);
+});
+
+test('a perda de acesso ao WhatsApp recolhe os controles sem fechar a administração', async () => {
+  let channelDenied = false;
+  const {done,fields} = adminPage(async url => {
+    const {searchParams} = new URL(url,'https://example.test');
+    const action = searchParams.get('action');
+    if(action==='channel' && channelDenied) return Response.json({error:'Canal restrito.'},{status:403});
+    return Response.json({
+      access:{admin:true},
+      luna:{configured:true},
+      overview:{offset:0,total:0,accounts:[]},
+      channel:{state:'connected',number:'5500000000000',enabled:true,finance:true}
+    }[action]);
+  });
+  await done;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(fields.get('toggle').hidden,false);
+  assert.equal(fields.get('finance-toggle').hidden,false);
+  channelDenied = true;
+  await fields.get('refresh').onclick();
+  assert.equal(fields.get('workspace').hidden,false);
+  assert.equal(fields.get('state').textContent,'Acesso ao canal restrito');
+  assert.equal(fields.get('toggle').hidden,true);
+  assert.equal(fields.get('finance-toggle').hidden,true);
+  assert.equal(fields.get('number').textContent,'');
+  channelDenied = false;
+  await fields.get('refresh').onclick();
+  assert.equal(fields.get('toggle').hidden,false);
+});
+
+test('checkout volta às opções públicas se a renovação da sessão expirou', async () => {
+  const paths = [];
+  const auth = {
+    session:{},
+    clear(){this.session=null},
+    async access(){
+      this.clear();
+      throw Object.assign(Error('Sessão expirada.'),{status:400});
+    }
+  };
+  const Subscription = vm.runInNewContext(script('billing.js')+'\nAtendaSubscription',{
+    HTMLElement:class {},customElements:{define(){}},AtendaAuth:auth,
+    async fetch(path){paths.push(path);return Response.json({config:{stripe:true}})}
+  });
+  const checkout = new Subscription();
+  checkout.guest=false;
+  checkout.content={};
+  checkout.output={};
+  checkout.isConnected=true;
+  checkout.show=({config})=>assert.equal(config.stripe,true);
+  await checkout.run();
+  assert.equal(checkout.guest,true);
+  assert.equal(checkout.output.textContent,'');
+  assert.equal(checkout.content.inert,false);
+  assert.deepEqual(paths,['/api/billing?action=options']);
 });
 
 test('selecionar a área ativa preserva a página e trocar de área continua funcionando', async () => {

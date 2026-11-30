@@ -3,6 +3,18 @@ import {expect,test} from './editor-fixture.mjs';
 
 test.use({whatsappMode:'mock',portalReceipt:'editor-sale-message'});
 
+test('login e cadastro aplicam a tipografia e a cor do botão principal',async({page})=>{
+  for(const [path,label] of [['/login','Entrar'],['/cadastro','Criar conta']]){
+    await page.goto(path);
+    const submit=page.getByRole('button',{name:label,exact:true});
+    await expect(submit).toBeVisible();
+    await expect(submit).toHaveCSS('background-color','rgb(56, 37, 64)');
+    await expect(submit).toHaveCSS('color','rgb(255, 255, 255)');
+    await expect(page.locator('body')).toHaveCSS('font-family',/system-ui/);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  }
+});
+
 for(const [choice,space] of [['Para mim','personal'],['Para minha empresa','company']]){
   test(`cadastro local escolhe ${space} e dispensa CPF e CNPJ`,async({page})=>{
     let signup;

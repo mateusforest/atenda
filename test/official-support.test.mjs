@@ -109,19 +109,25 @@ test('a verificação de acesso administrativo distingue titular, colega e visit
   let identity;
   t.mock.method(globalThis,'fetch', async url => {
     assert.equal(String(url),'https://auth.example.test/auth/v1/user');
-    return Response.json({id:identity,email_confirmed_at:'confirmed'});
+    return Response.json({...identity,email_confirmed_at:'confirmed'});
   });
-  for (const [id,status] of [[null,401],[colleague,403],[owner,200]]) {
-    identity = id;
+  for (const [id,email,status] of [
+    [null,null,401],
+    [colleague,'cliente@example.test',403],
+    [owner,'cliente@example.test',403],
+    [colleague,'hub@groupmf.com.br',403],
+    [owner,'hub@groupmf.com.br',200]
+  ]) {
+    identity = {id,email};
     const res = {setHeader(){}, end(value){this.data=JSON.parse(value)}};
     const headers = id ? {authorization:'Bearer test-fixture'} : {};
     await admin({url:'/api/admin?action=access',method:'GET',headers},res);
     assert.equal(res.statusCode,status);
-    if (id === owner) assert.deepEqual(res.data,{admin:true});
+    if (status === 200) assert.deepEqual(res.data,{admin:true});
     else assert.deepEqual(Object.keys(res.data),['error']);
     await admin({url:'/api/admin?action=verify-team-mail',method:'POST',headers,body:{}},res);
     assert.equal(res.statusCode,status);
-    if(id===owner)assert.equal(res.data.authentication,'not-tested');
+    if(status===200)assert.equal(res.data.authentication,'not-tested');
     else assert.deepEqual(Object.keys(res.data),['error']);
   }
 });

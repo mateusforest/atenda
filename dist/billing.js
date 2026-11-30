@@ -43,7 +43,7 @@ class AtendaSubscription extends HTMLElement {
       const headers={'Content-Type':'application/json'};
       if(!this.guest)headers.Authorization='Bearer '+await AtendaAuth.access();
       const res=await fetch(this.guest?'/api/billing?action=options':'/api/billing',{method:payload?'POST':'GET',cache:'no-store',headers,body:payload?JSON.stringify(payload):undefined});
-      if(!this.guest&&!payload&&res.status===401){AtendaAuth.clear();this.guest=true;this.busy=false;return await this.run()}
+      if(res.status===401)throw Object.assign(Error('Entre para consultar sua assinatura.'),{status:401});
       const result=await res.json();
       if(!res.ok)throw Error(result.error||'Cobrança indisponível.');
       if(!this.isConnected)return;
@@ -60,6 +60,9 @@ class AtendaSubscription extends HTMLElement {
       await this.show(result);
       if(payload?.op==='resume'&&result.subscription?.status==='authorized'&&!result.subscription.cancelAt)this.output.textContent='Cancelamento desfeito. Sua assinatura continua ativa.';
     }catch(e){
+      if(!this.guest&&!payload&&(e.status===401||!AtendaAuth.session)){
+        AtendaAuth.clear();this.guest=true;this.busy=false;return await this.run();
+      }
       if(payload?.op==='start'&&this.isConnected){
         // The portal may have saved the contract before Stripe rejected or timed out.
         this.busy=false;await this.run();

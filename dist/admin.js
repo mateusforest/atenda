@@ -679,8 +679,13 @@
     }catch(e){
       if(!authorized)return;
       const accessDenied=e.status===403;
+      channel={};
       el('overview-wa').textContent=el('state').textContent=accessDenied?'Acesso ao canal restrito':'Conector indisponível';
-      el('pair').hidden=true;
+      for(const id of ['connect','toggle','finance-toggle','pair'])el(id).hidden=true;
+      el('qr').removeAttribute('src');
+      el('number').textContent='';
+      el('finance-state').textContent='Indisponível';
+      el('activity').replaceChildren();
       el('channel-message').textContent=accessDenied?'O WhatsApp do suporte está restrito à conta vinculada ao canal.':e.message;
     }
     finally{busy=false;for(const id of ['connect','toggle','refresh','finance-toggle'])el(id).disabled=false;
