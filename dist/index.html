@@ -19,6 +19,8 @@
       href="/dot-favicon-32.png"
     />
     <link rel="preload" as="image" href="dot-landing.webp" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="brand.css" />
     <link rel="stylesheet" href="landing.css" />
     <script>
       // Auth may redirect to the configured site root when an email link is opened.
@@ -36,9 +38,8 @@
   <body>
     <div id="home" class="shell">
       <header class="top">
-        <a class="logo" href="/" aria-label="Atenda, início"
-          ><span class="symbol" aria-hidden="true"><i></i><i></i><i></i></span
-          >atenda</a
+        <a class="brand logo" href="/" aria-label="Atenda, início"
+          ><i aria-hidden="true">a</i>atenda</a
         >
         <nav aria-label="Navegação principal" class="topActions">
           <a href="#perguntas">Pergunte ao Dot</a
@@ -171,7 +172,7 @@
           </div>
         </section>
         <footer class="landingFoot">
-          <div class="landing-signature"><strong>Atenda</strong><img src="/assets/grupo-mf.png" alt="Grupo MF" width="95" height="19"></div>
+          <div class="landing-signature"><strong class="brand"><i aria-hidden="true">a</i>atenda</strong><img src="/assets/grupo-mf.png" alt="Grupo MF" width="95" height="19"></div>
           <nav aria-label="Links do rodapé">
             <a href="/checkout">Mensalidade</a
             ><a href="/login">Entrar na central ↗</a>
@@ -182,9 +183,8 @@
     <div id="workspace" hidden>
       <div class="deskTop">
         <header class="shell top">
-          <span class="logo"
-            ><span class="symbol" aria-hidden="true"><i></i><i></i><i></i></span
-            >atenda</span
+          <span class="brand logo on-dark"
+            ><i aria-hidden="true">a</i>atenda</span
           ><span class="library">Central de demonstração</span>
         </header>
       </div>

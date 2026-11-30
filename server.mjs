@@ -26,7 +26,7 @@ http.createServer(async(req,res)=>{
  const json=(code,v)=>{res.writeHead(code,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(v))};
  try{
  const pages=new Map([['/','index.html'],['/index.html','index.html'],['/portal','portal.html'],['/portal/','portal.html'],['/portal.html','portal.html'],['/login','acesso.html'],['/cadastro','acesso.html'],['/conta.js','conta.js'],['/central.js','central.js'],['/portal-acesso.js','portal-acesso.js'],['/empresa.js','empresa.js'],['/empresa.css','empresa.css'],['/dot.png','dot.png'],['/dot-motion.js','dot-motion.js']]);
- for(const file of ['landing.css','landing.js','dot-landing.webp','select-menu.css','select-menu.js','workspace-ui.css'])pages.set('/'+file,file);
+ for(const file of ['tokens.css','brand.css','landing.css','landing.js','dot-landing.webp','select-menu.css','select-menu.js','workspace-ui.css'])pages.set('/'+file,file);
  for(const clip of ['ola','toque','nina','davi','lia'])pages.set('/dot-voz/'+clip+'.mp3','dot-voz/'+clip+'.mp3');
  pages.set('/assets/grupo-mf.png','assets/grupo-mf.png');
  pages.set('/assets/dot-acesso.webp','assets/dot-acesso.webp');
