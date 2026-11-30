@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {models} from '../dist/agent-models.mjs';
 import {localDotBudget} from '../lib/local-dot-budget.mjs';
 import {localCompanyConnector} from './fixtures/local-wa-company.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
 
 test('canal da empresa usa os Dots e as regras salvas, conserva autores e retoma após o teto',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'atenda-conector-'));
@@ -48,4 +49,57 @@ test('canal da empresa usa os Dots e as regras salvas, conserva autores e retoma
     connector.incoming(jid,randomUUID(),'Preciso continuar o reparo.');await connector.tick();
     assert.equal((await read()).messages.at(-1).speaker,'Oficina');
   }finally{connector.close()}
+});
+
+test('nota de voz chega ao Orçamento e volta ao histórico com autor e áudio original',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'atenda-voz-mesa-'));
+  const user={id:randomUUID(),email:'voz@example.test',email_confirmed_at:'ok'};
+  const jid='55000123@lid',messageId=randomUUID(),session='empresa-'+user.id;
+  const filename=session+'-'+messageId+'.wav';
+  const realFixture=process.env.ATENDA_TEST_PRICE_AUDIO;
+  const bytes=realFixture?readFileSync(realFixture):Buffer.from('arquivo de teste');
+  const previous={media:process.env.ATENDA_MEDIA_DIR,key:process.env.OPENAI_API_KEY,cloud:process.env.ATENDA_CLOUD_VOICE};
+  process.env.ATENDA_MEDIA_DIR=dir;
+  delete process.env.ATENDA_CLOUD_VOICE;
+  if(realFixture)delete process.env.OPENAI_API_KEY;
+  else{
+    process.env.OPENAI_API_KEY='chave-de-teste';
+    t.mock.method(globalThis,'fetch',async(url,options)=>{
+      assert.equal(url,'https://api.openai.com/v1/audio/transcriptions');
+      assert.deepEqual(Buffer.from(await options.body.get('file').arrayBuffer()),bytes);
+      return Response.json({text:'Qual é o preço do tênis azul?'});
+    });
+  }
+  const steps=['atendimento','orcamento'];
+  const team=steps.map((role,i)=>({id:randomUUID(),model:models.findIndex(m=>m.key===role),name:i?'Orçamento':'Recepção',goal:'Orientar a pessoa',greeting:'Olá.',licensed:true}));
+  const config={flow:'recepcao',orders:{recepcao:steps.map((role,i)=>({role,id:team[i].id}))}};
+  let connector;
+  try{
+    const request=realFixture?undefined:async()=>Response.json({message:{content:'Qual é o modelo do tênis?'},eval_count:4});
+    connector=await localCompanyConnector({dir,user,team:()=>team,contacts:[{jid,name:'Nina'}],config,request});
+    writeFileSync(join(dir,filename),bytes);
+    connector.incomingVoice(jid,messageId,filename);
+    const read=()=>connector.execute({op:'history',owner:user,jid});
+    const deadline=Date.now()+(realFixture?120000:2000);
+    let history;
+    do{
+      await connector.tick();
+      history=await read();
+      assert.equal(history.messages[0]?.voice?.issue??null,null);
+      if(history.messages.some(m=>m.fromMe))break;
+      await delay(realFixture?500:10);
+    }while(Date.now()<deadline);
+    assert.match(history.messages[0].voice.transcript,/preço.*tênis/i);
+    assert.equal(history.messages[1]?.speaker,'Orçamento');
+    assert.equal(history.messages[1]?.fromMe,true);
+    assert.match(history.messages[1]?.text,/dot de orçamento/i);
+    const audio=await connector.execute({op:'audio',owner:user,jid,messageId,offset:0});
+    assert.deepEqual(Buffer.from(audio.bytes,'base64'),bytes.subarray(0,64000));
+  }finally{
+    connector?.close();
+    for(const [key,value] of Object.entries({ATENDA_MEDIA_DIR:previous.media,OPENAI_API_KEY:previous.key,ATENDA_CLOUD_VOICE:previous.cloud})){
+      if(value===undefined)delete process.env[key];else process.env[key]=value;
+    }
+    rmSync(dir,{recursive:true,force:true});
+  }
 });

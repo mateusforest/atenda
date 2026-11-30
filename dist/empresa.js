@@ -41,7 +41,7 @@ const Empresa = (() => {
       if(isPrivatePage()&&(!wasLogged||(page==='panel'&&previousRev!==rev))){
         render();
       }else if(email){
-        document.querySelector('.bar > strong').textContent=state.profile.company||data.workspace;
+        document.querySelector('.portal-name').textContent=state.profile.company||data.workspace;
       }
     });
     return pendingRead;
@@ -65,6 +65,13 @@ const Empresa = (() => {
   function recordList(){
     const s=section,q=searchText.trim().toLocaleLowerCase('pt-BR');
     const list=state.records.filter(r=>r.section===s&&[r.name,r.contact,r.email,r.status,r.notes,r.waSummary].join(' ').toLocaleLowerCase('pt-BR').includes(q));
+    if(s==='clients')return list.map(r=>{
+      const initials=r.name.trim().split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]).join('');
+      const date=/^\d{4}-\d{2}-\d{2}$/.test(r.date)?r.date.split('-').reverse().join('/'):r.date;
+      return '<button type="button" class="ws-row client-row" data-wop="editRecord" data-wid="'+esc(r.id)+'">'+
+        '<span class="client-initials" aria-hidden="true">'+esc(initials)+'</span><span class="client-ident"><b>'+esc(r.name)+'</b>'+
+        '<small>'+esc([r.contact,r.email,date].filter(Boolean).join(' · '))+'</small></span><span class="badge">'+esc(r.status||'Abrir')+'</span></button>';
+    }).join('')||'<p class="muted">'+(q?'Nenhum cliente encontrado.':'Nenhum cliente cadastrado.')+'</p>';
     return list.map(r=>'<button class="ws-row" data-wop="editRecord" data-wid="'+esc(r.id)+'"><span><b>'+esc(r.name)+'</b><small>'+esc([r.contact,r.date,r.status==='Com equipe'&&r.waNotice?(r.waNotice.reminder?'Lembrete de 24 horas':'Novo encaminhamento'):'',r.section==='payments'?moneyBR(r.amount):r.file?.name].filter(Boolean).join(' · '))+'</small></span><span class="badge">'+esc(r.status||'Abrir')+'</span></button>').join('')||'<p class="muted">'+(q?'Nenhum resultado para esta busca.':'Nenhum registro nesta seção.')+'</p>';
   }
   function paymentSummary(){const sums={Pendente:0,Pago:0};for(const r of state.records)if(r.section==='payments'&&Object.hasOwn(sums,r.status))sums[r.status]+=Number(r.amount)||0;return '<div class="ws-totals"><span>Pendente <b>'+esc(moneyBR(sums.Pendente))+'</b></span><span>Pago <b>'+esc(moneyBR(sums.Pago))+'</b></span></div>'}
@@ -231,6 +238,6 @@ const Empresa = (() => {
     }catch(e){const output=b.closest('form')?.querySelector('output');if(output)output.textContent=e.message;else alert(e.message)}finally{b.disabled=false}
   });
   document.addEventListener('input',e=>{if(e.target.matches('[data-wsearch]')){searchText=e.target.value;document.getElementById('ws-rows').innerHTML=recordList()}});
-  document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.wform!=='profile')return;e.preventDefault();progress(f,async()=>{await api('profile',Object.fromEntries(new FormData(f)));document.querySelector('.bar strong').textContent=state.profile.company||data.workspace;f.querySelector('output').textContent='Alterações salvas.'})});
+  document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.wform!=='profile')return;e.preventDefault();progress(f,async()=>{await api('profile',Object.fromEntries(new FormData(f)));document.querySelector('.portal-name').textContent=state.profile.company||data.workspace;f.querySelector('output').textContent='Alterações salvas.'})});
   return {openLeads(){section='leads';searchText='';go('panel')},settings,selectSubscription(){settingsTab='Assinatura'},integrations,panel,dotContact,agentTools,bindTrial,fact,runForm,allowed,init:reload,get company(){return state.profile.company},get companyFacts(){const p=state.profile;return email?[p.company,p.sector,p.about,p.phone&&'Telefone comercial: '+p.phone,p.website].filter(Boolean).join('\n').slice(0,2000):''},get guidelines(){return email?state.profile.guidelines:''},get privatePage(){return isPrivatePage()},get logged(){return !!email}};
 })();

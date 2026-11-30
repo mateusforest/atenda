@@ -133,10 +133,15 @@ const PortalSpaces=(()=>{
     try{
       let doc=await request('spaces','members');
       function draw(){
-        box.innerHTML='<label class="field">Link para a equipe<input readonly></label><form class="stack"><label class="field">E-mail de acesso do colega<input name="email" type="email" required></label>'+
-          '<fieldset><legend>Áreas permitidas</legend>'+Object.entries(labels).map(([id,label])=>'<label><input type="checkbox" name="kind" value="'+id+'"> '+label+'</label> ').join('')+'</fieldset>'+
-          '<label class="field">Permissão<select name="level"><option value="read">Consultar</option><option value="edit">Consultar e editar</option></select></label><button class="btn">Salvar acesso</button></form><ul></ul><output role="status"></output>';
+        box.innerHTML='<p>O colega precisa entrar com o mesmo e-mail cadastrado abaixo.</p><div class="field"><label for="space-invite-url">Link para a equipe</label><div class="invite-link"><input id="space-invite-url" readonly><button type="button" class="btn light" data-copy>Copiar link</button></div></div><form class="stack"><label class="field">E-mail de acesso do colega<input name="email" type="email" required></label>'+
+          '<fieldset class="team-areas"><legend>Áreas permitidas</legend>'+Object.entries(labels).map(([id,label])=>'<label><input type="checkbox" name="kind" value="'+id+'"> '+label+'</label> ').join('')+'</fieldset>'+
+          '<label class="field">Permissão<select name="level"><option value="read">Consultar</option><option value="edit">Consultar e editar</option></select></label><button class="btn">Salvar acesso</button></form><h3>Contas com acesso</h3><ul></ul>'+(!doc.state.emails.length?'<p>Nenhum colega tem acesso ainda.</p>':'')+'<output role="status"></output>';
         box.querySelector('input[readonly]').value=location.origin+'/portal?empresa='+encodeURIComponent(owner);
+        box.querySelector('[data-copy]').onclick=async()=>{
+          const input=box.querySelector('input[readonly]'),status=box.querySelector('output');
+          try{await navigator.clipboard.writeText(input.value);status.textContent='Link da equipe copiado.'}
+          catch{input.focus();input.select();status.textContent='O link está selecionado para copiar.'}
+        };
         const f=box.querySelector('form');
         for(const email of doc.state.emails){
           const g=doc.state.permissions?.[email]||{kinds:Object.keys(labels),edit:true};
@@ -150,8 +155,13 @@ const PortalSpaces=(()=>{
         f.onsubmit=e=>{e.preventDefault();change({op:'allow',email:f.elements.email.value,kinds:new FormData(f).getAll('kind'),edit:f.elements.level.value==='edit'})};
       }
       async function change(input){
-        try{doc=await request('spaces','members',{rev:doc.rev,...input});draw();box.querySelector('output').textContent='Acesso atualizado.'}
-        catch(e){box.querySelector('output').textContent=e.message}
+        if(box.dataset.busy)return;
+        box.dataset.busy='1';
+        try{doc=await request('spaces','members',{rev:doc.rev,...input});if(box.isConnected){draw();box.querySelector('output').textContent='Acesso atualizado.'}}
+        catch(e){
+          if(e.status===409)try{doc=await request('spaces','members');if(box.isConnected)draw()}catch{}
+          if(box.isConnected)box.querySelector('output').textContent=e.status===409?'A lista foi atualizada. Confira os acessos e tente novamente.':e.message;
+        }finally{delete box.dataset.busy}
       }
       draw();
     }catch(e){box.querySelector('output').textContent=e.message}

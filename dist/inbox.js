@@ -367,6 +367,12 @@ class WhatsAppInbox extends HTMLElement {
           bubbles.replaceChildren(...rows.map(message=>{
             const line=document.createElement('div');line.className='bubble '+(message.fromMe?'out':'');
             if(message.speaker){const who=document.createElement('strong');who.className='wa-speaker';who.textContent=message.speaker;line.append(who)}
+            if(message.voice?.transcript){
+              const label=document.createElement('strong');
+              label.className='wa-speaker';
+              label.textContent='Transcrição do áudio';
+              line.append(label);
+            }
             line.append(document.createTextNode(message.text));
             if(message.voice)this.decorateVoice(line,message,chat);
             const date = messageDate(message.time);

@@ -15,7 +15,6 @@ body:is(.client-space,.admin-space,.channel-space) :is(.workspace-hero,.of-floor
   color:var(--ws-brand);display:inline-flex;align-items:center;justify-content:center;min-height:44px;
 }
 .client-space .mobile-menu {color:var(--ws-brand);min-height:44px}
-.client-space #portal-space {appearance:none;padding-inline-end:30px;background-image:linear-gradient(45deg,transparent 50%,#755a7a 50%),linear-gradient(135deg,#755a7a 50%,transparent 50%);background-position:calc(100% - 15px) center,calc(100% - 10px) center;background-size:5px 5px;background-repeat:no-repeat}
 .workspace-menu {position:relative;z-index:12;margin:0}
 .workspace-menu summary {
   list-style:none;cursor:pointer;gap:9px;padding:6px 13px;border:1px solid var(--ws-line);
@@ -29,6 +28,13 @@ body:is(.client-space,.admin-space,.channel-space) :is(.workspace-hero,.of-floor
 .workspace-menu:not([open])>div {display:none}
 .client-space .bar .workspace-menu :is(a,button) {margin:0;padding:9px 12px;min-height:44px;justify-content:flex-start;border-radius:9px;color:var(--ws-brand);text-decoration:none}
 .workspace-menu :is(a,button):hover {background:var(--ws-tint)}
+.workspace-management{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:18px;margin-top:18px}
+.workspace-management h2,.marketing-connection h3{margin:0;color:var(--ws-brand);font-size:17px;letter-spacing:0}
+.workspace-management p,.marketing-connection p{margin:4px 0 10px;color:var(--ws-muted);font-size:14px}
+.marketing-connection{border:1px solid var(--ws-line);border-radius:14px;padding:14px}
+.marketing-connection header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.marketing-connection [data-state]{color:var(--ws-muted);font-size:13px}
+.marketing-connection output:empty{display:none}
 .client-space .container:not(:has(dot-office)) {max-width:1520px;margin-inline:auto}
 .client-space :is(.card,.dialog),.admin-space :is(#workspace>section:not(#visao),.overview-channels),.space-register {
   background:var(--ws-paper);border:1px solid var(--ws-line);border-radius:var(--ws-radius);
@@ -125,11 +131,6 @@ body:is(.client-space,.admin-space,.channel-space) :is(.workspace-hero,.of-floor
   .workspace-art {width:70px;right:14px;top:20px}
   .workspace-hero {gap:16px;border-radius:18px}
   .workspace-pulse>div {padding-inline:12px}
-  .client-space .bar:has(#portal-space) {padding:6px 12px;gap:6px;flex-wrap:wrap}
-  .client-space .bar>#portal-space {flex:1;max-width:100%;width:0;min-width:96px;margin:0}
-  .client-space .bar>strong {display:none}
-  .client-space .bar>.badge {display:none}
-  .client-space .bar .dot-toggle {flex:none}
   .admin-space .admin-metrics.workspace-pulse {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}
   .admin-space .admin-metrics.workspace-pulse>div:nth-child(odd){padding-left:0;border:0}
 }
@@ -363,3 +364,51 @@ body:is(.client-space,.admin-space,.channel-space) :is(.workspace-hero,.of-floor
 .wa-history [data-assignment]{padding:14px;margin:10px 0;background:var(--color-surface-tint);border-radius:12px}.wa-history [data-assignment] p{margin:4px 0 10px}
 .wa-history .wa-speaker{display:block;font-size:var(--text-sm);color:var(--color-ink-2)}
 .wa-history [hidden]{display:none!important}
+
+/* Visão geral, estações e diretório da empresa. */
+.client-space whatsapp-overview .mini-office {container-type:inline-size}
+.client-space office-glimpse .mini-stations {grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px}
+.client-space office-glimpse .mini-station {padding:12px 10px 14px;align-content:center;gap:4px}
+.client-space office-glimpse .mini-station .of-scene {width:min(100%,138px);height:auto;aspect-ratio:166/123}
+.client-space office-glimpse .mini-station b {font-size:16px;line-height:1.3}
+.client-space office-glimpse .mini-station small {font-size:13px;line-height:1.35}
+@container (max-width:590px) {
+  .client-space office-glimpse .mini-stations {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .client-space office-glimpse .mini-station .of-scene {width:min(100%,92px)}
+}
+.client-space #ws-rows .client-row {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px;
+  padding:16px 12px;min-height:78px;border-radius:10px;color:var(--ws-ink);
+}
+.client-row .client-initials {display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:var(--ws-tint);font-size:17px;font-weight:650}
+.client-row .client-ident b {display:block;font-size:18px;line-height:1.35}
+.client-row .client-ident small {margin-top:3px;font-size:15px;line-height:1.45;color:var(--ws-muted)}
+.client-row .badge {font-size:14px}
+.company-channel-grid {display:flex;flex-wrap:wrap;gap:16px;margin-block:20px}
+.company-channel-grid>.card {flex:1 1 320px;min-width:0;margin:0;align-content:start}
+.company-channel-grid>wa-automatic-replies.card {flex-basis:100%}
+.company-channel-grid .wa-profile {align-items:center;overflow-wrap:anywhere}
+.company-channel-grid .actions {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.company-channel-grid output:empty,.company-channel-grid [hidden] {display:none!important}
+.client-space .workspace-tools {margin-top:8px}
+.client-space .workspace-tools .btn {color:var(--ws-brand);background:#f6ecf8}
+dot-home .workspace-hero+.mini-office {margin-top:18px}
+dot-home .dh-jobs.space-actions {margin:16px 0 0}
+.client-space .personal-channel-actions,.invite-link {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.personal-channel p {margin-block:18px;line-height:1.55}
+.personal-channel .link {color:var(--ws-muted)}
+#space-members .invite-link input {flex:1 1 180px;min-width:0}
+#space-members .team-areas {display:grid;gap:4px;padding:10px 14px;border:1px solid var(--ws-line);border-radius:12px;min-width:0}
+.team-areas label {display:flex;align-items:center;gap:8px;min-height:44px}
+#space-members ul:empty,.dh-form output:empty {display:none}
+@media(min-width:580px){
+  .dialog:has(.dh-form[data-entry-kind=marketing]) {width:min(590px,calc(100% - 32px))}
+  .dh-form[data-entry-kind=marketing] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+  .dh-form[data-entry-kind=marketing]>:is(:first-child,:nth-child(n+4)) {grid-column:1/-1}
+}
+@media(max-width:500px){
+  .client-space #ws-rows .client-row {padding:12px 4px;gap:10px}
+  .client-row .client-initials {width:36px;height:36px;font-size:14px}
+  .client-row .client-ident small {font-size:14px}
+  .client-row .badge {font-size:13px}
+}
