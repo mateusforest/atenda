@@ -27,8 +27,9 @@ const PortalSpaces=(()=>{
     }
     AtendaAuth.remember(user,prefs.state.space);
     if(!shared){
-      const deep=/^#(?:escritorio|assinatura|agentes|conversas|conversa=)/.test(location.hash);
-      mode=prefs.state.space==='personal'?'personal':prefs.state.internal&&(!prefs.state.customer||!deep&&sessionStorage.getItem(selectionKey)==='internal')?'internal':'customer';
+      const deep=!!location.hash&&location.hash!=='#visao-geral';
+      const area=new URLSearchParams(location.search).get('area')||sessionStorage.getItem(selectionKey);
+      mode=prefs.state.space==='personal'?'personal':prefs.state.internal&&(!prefs.state.customer||!deep&&area==='internal')?'internal':'customer';
     }
     document.getElementById('space-settings').onclick=shared?()=>location.assign('/portal'):settings;
     const menu=document.querySelector('.workspace-menu');
@@ -56,8 +57,14 @@ const PortalSpaces=(()=>{
   function switchTo(value){
     if(companies.some(c=>c.id===value)){location.assign('/portal?empresa='+encodeURIComponent(value));return}
     if(value===mode||shared||prefs.state.space!=='company'||!['customer','internal'].includes(value)||!prefs.state[value])return;
+    const current=new URL(location.href);
+    current.searchParams.set('area',mode);
+    history.replaceState(null,'',current);
+    const next=new URL(current);
+    next.searchParams.set('area',value);
+    next.hash='visao-geral';
     sessionStorage.setItem(selectionKey,value);
-    history.replaceState(null,'','/portal#visao-geral');location.reload();
+    location.assign(next);
   }
   async function loadDirectory(section){
     section.hidden=false;

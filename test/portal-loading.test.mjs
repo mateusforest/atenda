@@ -140,8 +140,8 @@ test('selecionar a área ativa preserva a página e trocar de área continua fun
   const element=()=>({replaceChildren(){},prepend(){},append(){},setAttribute(){}});
   const context={
     URLSearchParams,AbortSignal,document:{addEventListener(){},querySelector:()=>({addEventListener(){}}),getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
-    location:{search:'',hash:'',reload:()=>navigations.push('reload')},
-    history:{replaceState:(_state,_title,url)=>navigations.push(url)},
+    URL,location:{search:'',hash:'',href:'https://example.test/portal',assign:url=>navigations.push(url.href)},
+    history:{replaceState:(_state,_title,url)=>navigations.push(url.href)},
     sessionStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
     AtendaAuth:{user:{id:'owner'},access:async()=>'test',remember(){}},
     fetch:async url=>Response.json(values[new URL(url,'https://example.test').searchParams.get('scope')])
@@ -152,7 +152,7 @@ test('selecionar a área ativa preserva a página e trocar de área continua fun
   assert.deepEqual(navigations,[]);
   spaces.switchTo('internal');
   assert.equal(stored.get('atenda.espaco.owner'),'internal');
-  assert.deepEqual(navigations,['/portal#visao-geral','reload']);
+  assert.deepEqual(navigations,['https://example.test/portal?area=customer','https://example.test/portal?area=internal#visao-geral']);
 });
 
 test('abrir a empresa depende apenas da própria conta; a lista de equipes pode falhar e tentar de novo', async () => {

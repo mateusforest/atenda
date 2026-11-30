@@ -21,9 +21,11 @@ const AtendaAuth = (() => {
     return g?Object.values(readJSON(localStorage,'atenda.contas.nomes.'+g.root,{})):[];
   }
   const deviceKey='atenda.dispositivo.v1';
+  const pendingForgetKey='atenda.dispositivo.saida';
   const deviceGroup=()=>localStorage.getItem(deviceKey)||'';
-  async function device(body){
+  async function device(body,stillNeeded){
     const send=async()=>{
+      if(stillNeeded&&!stillNeeded())return;
       const response=await fetch('/api/workspace?action=device',{method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Content-Type':'application/json','X-Atenda-Device':'1'},body:JSON.stringify(body),signal:AbortSignal.timeout(24000)});
       const value=await response.json();
@@ -55,7 +57,12 @@ const AtendaAuth = (() => {
   async function restore(){
     if(session?.device&&session.device!==deviceGroup())clear();
     if(session||!deviceGroup()||sessionStorage.getItem('atenda.convite.isolado'))return !!session;
-    try{adopt(await device({op:'restore',group:deviceGroup()}));return true}
+    const expected=deviceGroup();
+    try{
+      const restored=await device({op:'restore',group:expected});
+      if(deviceGroup()!==expected)return false;
+      adopt(restored);return true;
+    }
     catch(e){if(e.status===401)return false;throw e}
   }
   async function trust(){
@@ -79,6 +86,7 @@ const AtendaAuth = (() => {
     return missing;
   }
   async function finishLogin(result,{connecting=false,keep=false,invited=false}={}){
+    if(!invited)await finishPendingForget();
     const currentDevice=connecting&&session?.device;
     if(!connecting&&!invited)await forgetDevice();
     if(!connecting)clear();
@@ -144,7 +152,7 @@ const AtendaAuth = (() => {
     }
     const res=await fetch(config.url+'/auth/v1/'+path,{method,cache:'no-store',signal:AbortSignal.timeout(12000),
       headers:{apikey:config.key,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
-      body:body?JSON.stringify(body):undefined});
+      body:body?JSON.stringify(body):undefined,keepalive:path==='logout?scope=local'});
     const value=await res.json().catch(()=>({}));
     if(!res.ok)throw Object.assign(Error(messages[value.error_code]||'Não foi possível concluir. Confira seus dados e tente novamente.'),{status:res.status,code:value.error_code});
     return value;
@@ -189,14 +197,26 @@ const AtendaAuth = (() => {
       await device({op:'forget',group:gid});localStorage.removeItem(deviceKey);
     }
   }
-  async function logout(){
-    await forgetDevice();
-    const tokens=new Set([session?.access_token,...Object.values(group()?.sessions||{}).map(s=>s.access_token)].filter(Boolean));
-    clear();
-    await Promise.allSettled([...tokens].map(token=>request('logout?scope=local','POST',undefined,token)));
+  async function finishPendingForget(){
+    const gid=localStorage.getItem(pendingForgetKey);
+    if(!gid)return;
+    try{await device({op:'forget',group:gid},()=>localStorage.getItem(pendingForgetKey)===gid)}
+    catch(e){if(e.status!==409)throw e}
+    if(localStorage.getItem(pendingForgetKey)===gid)localStorage.removeItem(pendingForgetKey);
   }
+  async function logout(){
+    const gid=deviceGroup();
+    const tokens=new Set([session?.access_token,...Object.values(group()?.sessions||{}).map(s=>s.access_token)].filter(Boolean));
+    if(gid&&!sessionStorage.getItem('atenda.convite.isolado')){
+      localStorage.setItem(pendingForgetKey,gid);
+      localStorage.removeItem(deviceKey);
+    }
+    clear();
+    await Promise.allSettled([finishPendingForget(),...[...tokens].map(token=>request('logout?scope=local','POST',undefined,token))]);
+  }
+  function exitToLogin(){void logout();location.replace('/login')}
   globalThis.addEventListener?.('storage',event=>{
     if(event.key===deviceKey&&session?.device&&session.device!==deviceGroup()){clear();location.replace('/login')}
   });
-  return {request,changePassword,access,verify,save,clear,logout,accounts,selectAccount,remember,trust,restore,finishLogin,forgetDevice,get hasDevice(){return !!deviceGroup()&&!sessionStorage.getItem('atenda.convite.isolado')},get trusted(){return !!session?.device&&session.device===deviceGroup()},get session(){return session}, get user(){return user}};
+  return {request,changePassword,access,verify,save,clear,logout,exitToLogin,finishPendingForget,accounts,selectAccount,remember,trust,restore,finishLogin,forgetDevice,get hasDevice(){return !!deviceGroup()&&!sessionStorage.getItem('atenda.convite.isolado')},get trusted(){return !!session?.device&&session.device===deviceGroup()},get session(){return session}, get user(){return user}};
 })();

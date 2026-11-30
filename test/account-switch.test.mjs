@@ -44,3 +44,23 @@ test('tipo fixo no servidor; a empresa existente continua Empresa quando a prefe
   personal.user_metadata.atenda_spaces={space:'company'};
   await assert.rejects(requireCompany(personal,deps),{status:403});
 });
+
+test('uma restauração iniciada antes da saída não reconecta o dispositivo após o logout',async()=>{
+  const names=storage(),sessions=storage(),reply=Promise.withResolvers(),seen=[];
+  const gid='aparelho',id=randomUUID();
+  names.setItem('atenda.dispositivo.v1',gid);
+  const fetch=async(url,opts)=>{
+    const op=JSON.parse(opts.body).op;seen.push(op);
+    if(op==='restore')return reply.promise;
+    return Response.json({forgotten:true});
+  };
+  const boot=()=>vm.runInNewContext(source+';AtendaAuth',{sessionStorage:sessions,localStorage:names,fetch,AbortSignal});
+  const other=boot(),pending=other.restore();
+  const auth=boot();
+  await auth.logout();
+  reply.resolve(Response.json({id,root:id,group:gid,ids:[id],access_token:'antigo',expires_at:2000000000}));
+  assert.equal(await pending,false);
+  assert.equal(await boot().restore(),false);
+  assert.equal(names.getItem('atenda.dispositivo.v1'),null);
+  assert.deepEqual(seen,['restore','forget']);
+});
