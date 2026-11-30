@@ -1,5 +1,8 @@
 let selectedWhatsApp='';
+const editorTestInbox=document.documentElement?.hasAttribute('data-editor-inbox');
+const readOnlyEditorInbox=editorTestInbox||document.documentElement?.hasAttribute('data-editor-portal-preview');
 function inboxURL(query='',channel=selectedWhatsApp){
+  if(editorTestInbox)return '/editor-mf-local/conversas/data'+query;
   const url=new URL('/api/inbox'+query,location.origin);
   if(channel)url.searchParams.set('channel',channel);
   return url.pathname+url.search;
@@ -7,7 +10,7 @@ function inboxURL(query='',channel=selectedWhatsApp){
 async function whatsappInboxRequest(query, options={}, channel=selectedWhatsApp) {
   const response = await fetch(inboxURL(query,channel), {
     ...options,cache:'no-store',
-    headers:{'Content-Type':'application/json',Authorization:'Bearer '+await AtendaAuth.access()}
+    headers:editorTestInbox?{}:{'Content-Type':'application/json',Authorization:'Bearer '+await AtendaAuth.access()}
   });
   const result=await response.json().catch(()=>({}));
   if(!response.ok) throw Object.assign(Error(result.error||'Consulta ao WhatsApp indisponível.'),{status:response.status,code:result.code});
@@ -218,7 +221,7 @@ class WhatsAppInbox extends HTMLElement {
     this.input=this.form.querySelector('input');
     this.agents=this.querySelector('.wa-agent select');
     this.suggest=this.querySelector('.wa-agent button');
-    for(const a of data.team.filter(a=>a.licensed&&!a.paused))this.agents.add(new Option(a.name,a.id));
+    if(!editorTestInbox)for(const a of data.team.filter(a=>a.licensed&&!a.paused))this.agents.add(new Option(a.name,a.id));
     this.agents.onchange=()=>{
       if(this.selected)sessionStorage.setItem(this.agentChoiceKey(this.selected),this.agents.value);
       this.suggest.disabled=true;this.refresh();
@@ -286,7 +289,7 @@ class WhatsAppInbox extends HTMLElement {
     if(chat){
       this.assignment.hidden=true;this.form.hidden=true;this.suggest.closest('.wa-agent').hidden=true;
       this.team.hidden=true;
-      const saved=sessionStorage.getItem(this.agentChoiceKey(chat));
+      const saved=editorTestInbox?'':sessionStorage.getItem(this.agentChoiceKey(chat));
       const options=Array.from(this.agents.options);
       this.agents.value=options.find(o=>o.value===saved)?.value||options[0]?.value||'';
       this.agents.disabled=!options.length;
@@ -318,7 +321,7 @@ class WhatsAppInbox extends HTMLElement {
     const request=this.request=new AbortController(), chat=this.selected;
     try{
       const query=chat?'?view=history&jid='+encodeURIComponent(chat.jid):'?view=chats&scope='+this.scope.value+'&page='+this.page;
-      const agent=chat&&findMember(this.agents.value);
+      const agent=chat&&!editorTestInbox&&findMember(this.agents.value);
       let result=agent?await agentRequest('review',{jid:chat.jid,profile:{handoff:agent.handoff}},request.signal):await whatsappInboxRequest(query,{signal:request.signal});
       if(request!==this.request||!this.isConnected)return;
       // The history remains available when the connector cannot supply an agent review.
@@ -344,8 +347,8 @@ class WhatsAppInbox extends HTMLElement {
         this.latest=rows.at(-1);this.messageCount=rows.length;
         const assignment=result.assignment;
         this.assignment.hidden=!assignment;
-        this.form.hidden=!!assignment&&!assignment.canReply;
-        this.suggest.closest('.wa-agent').hidden=!!assignment;
+        this.form.hidden=readOnlyEditorInbox||!!assignment&&!assignment.canReply;
+        this.suggest.closest('.wa-agent').hidden=readOnlyEditorInbox||!!assignment;
         this.team.hidden=!result.withTeam||!!assignment;
         if(assignment){
           const closed=assignment.status==='closed';
@@ -367,6 +370,12 @@ class WhatsAppInbox extends HTMLElement {
           bubbles.replaceChildren(...rows.map(message=>{
             const line=document.createElement('div');line.className='bubble '+(message.fromMe?'out':'');
             if(message.speaker){const who=document.createElement('strong');who.className='wa-speaker';who.textContent=message.speaker;line.append(who)}
+            if(message.voice?.transcript){
+              const label=document.createElement('strong');
+              label.className='wa-speaker';
+              label.textContent='Transcrição do áudio';
+              line.append(label);
+            }
             line.append(document.createTextNode(message.text));
             if(message.voice)this.decorateVoice(line,message,chat);
             const date = messageDate(message.time);

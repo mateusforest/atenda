@@ -179,10 +179,6 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
       }
       return send(200,result);
     }
-    if(action==='meta'&&['GET','POST'].includes(req.method)){
-      const {metaSetup}=await import('../lib/meta-setup.mjs');
-      return send(200,await metaSetup(req.method==='GET'?{}:body,user));
-    }
     if(action==='luna'&&req.method==='POST'){await saveLunaKey(body.key);return send(200,{configured:true})}
     if(action==='luna'&&req.method==='GET')return send(200,{configured:!!await lunaKey()});
     if(action==='overview'&&req.method==='GET'){

@@ -586,7 +586,8 @@
       if(!res.ok)throw Object.assign(Error(data.error||'Falha ao consultar a administração.'),{status:res.status});
       return data;
     }catch(error){
-      if(action!=='access')denial(error);
+      const channelDenied=error.status===403&&action==='channel';
+      if(action!=='access'&&!channelDenied)denial(error);
       throw error;
     }
   }
@@ -600,7 +601,7 @@
       el('account-message').textContent='';
       el('count').textContent=d.total+' '+(d.total===1?'conta':'contas');
       el('m-accounts').textContent=d.total;
-      el('overview-billing').textContent=d.environment==='sandbox'?'Homologação':d.billing?.stripe?'Em produção':'Aguardando credenciais';
+      el('overview-billing').textContent=d.environment==='sandbox'?'Homologação':d.billing?.stripe?'Stripe configurado':'Aguardando credenciais';
       for(const metric of ['leads','team','tasks'])el('m-'+metric).textContent=d.metrics?.[metric]??'—';
       el('billing-mode').textContent=d.environment==='sandbox'?'Homologação. Os meios de pagamento abaixo usam a configuração de testes.':'Produção. Os meios abaixo dependem do credenciamento da loja.';
       el('pix-state').textContent='Meios de pagamento conforme habilitação na Stripe';
@@ -708,16 +709,6 @@
   showWorkspace(true);selectPage();el('access').textContent='';
   api('luna').then(d=>{keyState(d);if(authorized&&location.hash==='#luna')el('luna-key').focus()})
     .catch(e=>{if(authorized){el('key-state').textContent='Indisponível';el('key-message').textContent=e.message}});
-  const metaForm=el('meta-form'),metaNotice=el('meta-notice');
-  function paintMeta(s){
-    el('meta-state').textContent=s.number+' · '+(s.active?'Atendimento na Vercel':s.configured?'Credenciais verificadas. Falta ativar o canal.':'Aguardando cadastro na Meta.')+(s.received?' Última mensagem recebida pela Meta em '+new Date(s.received).toLocaleString('pt-BR')+'.':'');
-    metaForm.hidden=s.active;el('meta-activate').hidden=!s.configured||s.active;
-  }
-  el('meta-verify').onclick=async()=>{try{const r=await api('meta',{op:'token'});await navigator.clipboard.writeText(r.token);metaNotice.textContent='Token copiado. Cole no campo de verificação da Meta.'}catch(e){metaNotice.textContent=e.message}};
-  metaForm.onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;
-    try{paintMeta(await api('meta',{op:'save',...Object.fromEntries(new FormData(metaForm))}));metaNotice.textContent='Número conferido com o WhatsApp atual.'}catch(err){metaNotice.textContent=err.message}finally{metaForm.elements.token.value='';metaForm.elements.secret.value='';b.disabled=false}};
-  el('meta-activate').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{paintMeta(await api('meta',{op:'activate'}));metaNotice.textContent='Envie uma mensagem de outro celular para testar.'}catch(err){metaNotice.textContent=err.message}finally{b.disabled=false}};
   accounts(0);
-  api('meta').then(paintMeta).catch(e=>{el('meta-state').textContent=e.message});
   sync();
 })();

@@ -38,6 +38,7 @@ class AtendaSubscription extends HTMLElement {
   async run(payload){
     if(this.busy)return;this.busy=true;
     this.content.inert=true;
+    this.output.textContent=payload?.op==='start'||payload?.op==='open'?'Abrindo o pagamento seguro…':'Consultando assinatura…';
     try{
       const headers={'Content-Type':'application/json'};
       if(!this.guest)headers.Authorization='Bearer '+await AtendaAuth.access();
@@ -59,7 +60,12 @@ class AtendaSubscription extends HTMLElement {
       await this.show(result);
       if(payload?.op==='resume'&&result.subscription?.status==='authorized'&&!result.subscription.cancelAt)this.output.textContent='Cancelamento desfeito. Sua assinatura continua ativa.';
     }catch(e){
+      if(payload?.op==='start'&&this.isConnected){
+        // The portal may have saved the contract before Stripe rejected or timed out.
+        this.busy=false;await this.run();
+      }
       this.output.textContent=e.message;
+      this.output.setAttribute('tabindex','-1');this.output.focus();
       if(!this.querySelector('[data-reload]')){
         const retry=document.createElement('button');retry.type='button';retry.className='link';retry.dataset.reload='';retry.textContent='Consultar assinatura';retry.onclick=()=>this.run();this.content.append(retry);
       }

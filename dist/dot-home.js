@@ -20,6 +20,7 @@
         else if(button.dataset.campaign)this.addEntry('marketing',this.doc.state.records.find(r=>r.id===button.dataset.campaign));
         else if(button.dataset.complete)this.complete(button.dataset.complete);
         else if(button.hasAttribute('data-members'))PortalSpaces.members();
+        else if(button.hasAttribute('data-marketing-integrations'))this.marketingIntegrations();
         else if(button.hasAttribute('data-reload'))this.load();
       };
       if(this.mode==='customer')this.draw();else this.load();
@@ -46,37 +47,104 @@
     draw(){
       this.innerHTML=this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
 
-        (this.mode==='internal'&&!PortalSpaces.shared?'<button class="btn light" data-members>Acesso da equipe</button>':'')+(this.mode==='personal'?'<button class="btn" data-personal-connect>Conectar meu WhatsApp ao Dot</button>':'')+this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
+        this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
+    }
+    async marketingIntegrations(){
+      modal('Integrações de Marketing','<div class="stack" data-marketing-panel><output role="status">Consultando integrações…</output></div>');
+      const panel=dc.querySelector('[data-marketing-panel]');
+      const active=()=>panel.isConnected&&dialog.open;
+      const request=body=>PortalSpaces.request('spaces','marketing-integrations',body,PortalSpaces.owner);
+      let current,busy=false;
+      const fields=[['openai','OpenAI','Chave de um projeto de IA.'],['editor','Editor MF','Chave da área de Marketing do Editor MF.']];
+      try{current=await request()}catch(error){if(active())panel.querySelector('output').textContent=error.message;return}
+      if(!active())return;
+      panel.innerHTML=fields.map(([id,name,detail])=>`<form class="stack marketing-connection" data-provider="${id}">
+        <header><h3>${name}</h3><span data-state></span></header><p>${detail}</p>
+        <label class="field">Chave ${name}<input name="key" type="password" autocomplete="off" spellcheck="false" maxlength="520"></label>
+        <div class="actions"><button class="btn" type="submit">Salvar chave</button><button class="btn light" type="button" data-op="test">Testar conexão</button><button class="link" type="button" data-op="remove">Remover chave</button></div>
+        <output role="status"></output></form>`).join('');
+      const paint=()=>{
+        for(const form of panel.querySelectorAll('form')){
+          const saved=current.connections[form.dataset.provider];
+          form.querySelector('[data-state]').textContent=saved?'Chave salva':'Sem chave';
+          for(const button of form.querySelectorAll('[data-op]'))button.disabled=!saved;
+        }
+      };
+      async function update(form,op){
+        if(busy)return;
+        busy=true;
+        panel.setAttribute('aria-busy','true');
+        const out=form.querySelector('output');out.textContent='Aguarde…';
+        try{
+          current=await request({op,provider:form.dataset.provider,rev:current.rev,...(op==='save'?{key:form.elements.key.value}:{})});
+          form.reset();
+          out.textContent={save:'Chave salva com segurança.',test:'Conexão verificada.',remove:'Chave removida.'}[op];
+        }catch(error){
+          out.textContent=error.message;
+          if(error.status===409)try{current=await request()}catch{}
+        }finally{if(active()){busy=false;panel.removeAttribute('aria-busy');paint()}}
+      }
+      for(const form of panel.querySelectorAll('form')){
+        form.onsubmit=event=>{event.preventDefault();update(form,'save')};
+        form.onclick=event=>{const button=event.target.closest('[data-op]');if(button)update(form,button.dataset.op)};
+      }
+      paint();
     }
     async personalWhatsApp(button){
-      const modal=document.createElement('dialog');modal.className='dialog';
-      const panel=document.createElement('div');panel.className='stack';
-      const title=document.createElement('h2');title.textContent='Dot pessoal no WhatsApp';
-      const message=document.createElement('p');message.setAttribute('role','status');
-      const action=document.createElement('button');action.className='btn';action.hidden=true;
-      const open=document.createElement('a');open.className='btn';open.hidden=true;open.target='_blank';open.rel='noopener noreferrer';open.textContent='Enviar vínculo pelo WhatsApp';
-      const close=document.createElement('button');close.className='btn light';close.textContent='Fechar';close.onclick=()=>modal.close();
-      panel.append(title,message,action,open,close);modal.append(panel);document.body.append(modal);
-      modal.onclose=()=>{modal.remove();button.focus();this.load()};modal.showModal();
+      const modal=document.createElement('dialog');
+      modal.className='dialog personal-channel';
+      modal.setAttribute('aria-labelledby','personal-channel-title');
+      modal.innerHTML='<div class="cardhead"><h2 id="personal-channel-title">Dot pessoal no WhatsApp</h2><button type="button" class="btn light" data-close>Fechar</button></div>'+
+        '<p role="status"></p><div class="personal-channel-actions"></div>';
+      const status=modal.querySelector('[role=status]'),actions=modal.querySelector('.personal-channel-actions');
+      const controller=new AbortController();
+      const request=async op=>{
+        const token=await AtendaAuth.access();
+        const res=await fetch('/api/workspace?action=personal-wa',{method:op?'POST':'GET',cache:'no-store',signal:controller.signal,
+          headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(op?{body:JSON.stringify({op})}:{})});
+        const data=await res.json();
+        if(!res.ok)throw Error(data.error||'Não foi possível consultar o canal pessoal.');
+        return data;
+      };
+      const addButton=(label,click,style='btn light')=>{
+        const item=document.createElement('button');
+        item.type='button';item.className=style;item.textContent=label;item.onclick=click;actions.append(item);
+      };
+      const addLink=(label,href)=>{
+        const link=document.createElement('a');
+        link.href=href;link.target='_blank';link.rel='noopener noreferrer';link.className='btn';link.textContent=label;actions.append(link);
+      };
       const run=async op=>{
-        action.disabled=true;message.textContent='Consultando o canal pessoal…';
+        actions.replaceChildren();status.textContent=op==='pair'?'Preparando vínculo…':'Consultando seu WhatsApp…';
         try{
-          const token=await AtendaAuth.access();
-          const res=await fetch('/api/workspace?action=personal-wa',{method:op?'POST':'GET',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(op?{body:JSON.stringify({op})}:{})});
-          const data=await res.json();if(!res.ok)throw Error(data.error||'Canal indisponível.');
-          open.hidden=true;action.hidden=false;
-          if(data.command&&/^\d{7,15}$/.test(data.number)){
-            open.href='https://wa.me/'+data.number+'?text='+encodeURIComponent(data.command);
-            open.hidden=false;action.hidden=true;message.textContent='Envie a mensagem pronta pelo seu WhatsApp em até dez minutos. Depois peça para anotar uma despesa ou um compromisso com lembrete. Horário de Brasília.';
+          let data=await request(op);
+          if(op==='unlink')data=await request();
+          if(!modal.open)return;
+          const address=/^\d{7,15}$/.test(data.number)?'https://wa.me/'+data.number:'';
+          if(data.command&&address){
+            status.textContent='Envie a mensagem pronta ao Dot em até dez minutos. Depois volte aqui para conferir o vínculo.';
+            addLink('Enviar vínculo pelo WhatsApp',address+'?text='+encodeURIComponent(data.command));
+            addButton('Já enviei · verificar vínculo',()=>run());
           }else if(data.linked){
-            message.textContent='WhatsApp vinculado. Envie texto ou áudio para o número oficial. Seus registros aparecem neste espaço.';
-            action.textContent='Desvincular e cancelar lembretes';action.onclick=()=>{if(confirm('Desvincular este WhatsApp e cancelar os lembretes pendentes?'))run('unlink')};
+            status.textContent=data.available&&address?'WhatsApp vinculado. Abra a conversa para enviar uma despesa ou um compromisso por texto ou áudio.':'Seu vínculo está salvo. O número oficial está indisponível no momento.';
+            if(data.available&&address)addLink('Conversar com o Dot',address);
+            else addButton('Consultar novamente',()=>run());
+            addButton('Desvincular WhatsApp',()=>{if(confirm('Desvincular este WhatsApp e cancelar os lembretes pendentes?'))run('unlink')},'link');
+          }else if(data.available){
+            status.textContent='Conecte seu WhatsApp para registrar despesas e compromissos neste espaço.';
+            addButton('Gerar vínculo',()=>run('pair'),'btn');
           }else{
-            message.textContent=data.available?'Vincule seu próprio WhatsApp para anotar despesas e compromissos. Piloto sem cobrança.':'O WhatsApp oficial ainda está indisponível.';
-            action.hidden=!data.available;action.textContent='Gerar vínculo';action.onclick=()=>run('pair');
+            status.textContent='O WhatsApp oficial está indisponível no momento.';
+            addButton('Consultar novamente',()=>run());
           }
-        }catch(e){message.textContent=e.message;action.hidden=true}finally{action.disabled=false}
-      };await run();
+        }catch(e){
+          if(!modal.open)return;
+          status.textContent=e.message;addButton('Consultar novamente',()=>run());
+        }
+      };
+      modal.querySelector('[data-close]').onclick=()=>modal.close();
+      modal.onclose=()=>{controller.abort();modal.remove();button.focus()};
+      document.body.append(modal);modal.showModal();await run();
     }
     organizer(){
       const personal=this.mode==='personal',rows=this.entries(),now=new Date();
@@ -85,7 +153,9 @@
       const monthly=rows.filter(row=>row.kind==='expense'&&new Date(row.created).getMonth()===now.getMonth()&&new Date(row.created).getFullYear()===now.getFullYear());
       const primary=personal?money.format(monthly.reduce((sum,row)=>sum+row.amount,0)):rows.filter(row=>!row.done).length;
       const summary='<header class="workspace-hero '+(personal?'personal-hero':'internal-hero')+'"><div class="workspace-intro"><h1>'+(personal?'Meu espaço pessoal':'Rotinas internas')+'</h1><p>'+
-        (personal?'Suas despesas e seus compromissos.':'Campanhas, pendências e encontros da equipe.')+'</p></div><div class="workspace-art" aria-hidden="true"></div>'+
+        (personal?'Suas despesas e seus compromissos.':'Campanhas, pendências e encontros da equipe.')+'</p><div class="workspace-tools">'+
+        (personal?'<button type="button" class="btn" data-personal-connect>Meu WhatsApp</button>':'')+
+        '</div></div><div class="workspace-art" aria-hidden="true"></div>'+
         '<dl class="workspace-pulse"><div><dt>'+(personal?'Despesas neste mês':'Atividades em aberto')+'</dt><dd>'+esc(String(primary))+'</dd></div>'+
         '<div><dt>'+(personal?'Próximo compromisso':'Próxima reunião')+'</dt><dd class="pulse-detail">'+(upcoming?esc(upcoming.title)+'<small>'+esc(when.format(new Date(upcoming.date)))+'</small>':(personal?'Nenhum agendado':'Nenhuma agendada'))+'</dd></div></dl></header>';
       const cards=this.doc.canEdit===false?'':(this.doc.allowed||categories[this.mode]).map(kind=>{
@@ -102,10 +172,12 @@
       }).join('');
       const actions=cards?'<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
         (personal?'Registre seus gastos e organize seus compromissos.':'Organize campanhas, pendências contábeis e reuniões da equipe.')+'</p></div></div>'+
-        '<div class="dh-jobs">'+cards+'</div></section>':'';
+        '<div class="dh-jobs space-actions">'+cards+'</div></section>':'';
+      const localCampaigns=['localhost','127.0.0.1','[::1]'].includes(location.hostname)?'<a class="btn light" href="/editor-mf-local">Campanhas com Editor MF</a>':'';
+      const management=!personal&&!PortalSpaces.shared?'<section class="card workspace-management" aria-label="Configuração das rotinas"><div><h2>Integrações de Marketing</h2><p>Configure e teste as chaves da IA e do Editor MF.</p><button class="btn light" data-marketing-integrations>Gerenciar integrações</button>'+localCampaigns+'</div><div><h2>Acesso da equipe</h2><p>Veja os acessos e defina quem pode consultar ou editar cada área.</p><button class="btn light" data-members>Gerenciar acessos</button></div></section>':'';
       return summary+actions+'<section class="dh-agenda space-register" id="space-register" tabindex="-1"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
         '<p>'+(personal?'Visível apenas para você.':this.doc.canEdit===false?'Acesso de consulta · '+this.doc.allowed.map(kind=>work[kind].name).join(', '):'Visível para quem tem acesso às rotinas desta empresa.')+'</p>'+(rows.length?'<ul>'+list+'</ul>':'<p class="dh-empty">'+
-        (personal?'Sua lista começa com uma despesa ou um compromisso.':this.doc.canEdit===false?'Nenhuma atividade nas suas áreas.':'Escolha um setor para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>';
+        (personal?'Sua lista começa com uma despesa ou um compromisso.':this.doc.canEdit===false?'Nenhuma atividade nas suas áreas.':'Escolha um setor para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>'+management;
     }
     addEntry(kind,existing){
       if(!categories[this.mode]?.includes(kind))return;
@@ -113,7 +185,7 @@
       const id=existing?.id||crypto.randomUUID();
       let revision=this.doc.rev;
       const campaignFields=kind==='marketing'?[['Responsável','responsible','text',120],['Canal','channel','text',80],['Data prevista','plannedDate','date',10],['Próxima ação','nextAction','text',500]].map(([label,key,type,max])=>'<label class="field">'+label+'<input name="'+key+'" type="'+type+'" maxlength="'+max+'" value="'+esc(existing?.[key]||'')+'"></label>').join(''):'';
-      modal(existing?'Editar campanha':job.action,'<form class="stack dh-form"><label class="field">'+job.field+'<input name="title" required maxlength="180" placeholder="Ex.: '+job.example+'"></label>'+
+      modal(existing?'Editar campanha':job.action,'<form class="stack dh-form" data-entry-kind="'+kind+'"><label class="field">'+job.field+'<input name="title" required maxlength="180" placeholder="Ex.: '+job.example+'"></label>'+
         campaignFields+(kind==='expense'?'<label class="field">Valor (R$)<input name="amount" inputmode="decimal" required maxlength="17" placeholder="0,00"></label>':'')+
         (job.scheduled?'<label class="field">Data e hora<input name="date" type="datetime-local" required></label>':'')+
         '<div><button class="btn">Salvar</button></div><output role="status"></output></form>');

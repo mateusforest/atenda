@@ -57,3 +57,43 @@ test('pedidos de equipe e termos definidos pela empresa',()=>{
     assert.equal(requestsTeam(text,''),false,text);
   assert.equal(requestsTeam('Sobre o REEMBOLSO','reembolso'),true);
 });
+
+test('Luna aguarda áudio pendente, responde com a transcrição e entrega falhas à equipe',async()=>{
+  const db=new DatabaseSync(':memory:');
+  try{
+    const owner={id:randomUUID(),email:'voz@example.test'},sessionId='voice',jid='123@lid';
+    const rows=[],notes=new Map(),sent=[],context=[];
+    const add=(keyId,type,content,fromMe=false)=>rows.push({keyId,type,content,fromMe,timestamp:Date.now()+1000});
+    const gateway=async(path,body)=>{
+      if(path==='sessions')return [{sessionId,status:'CONNECTED'}];
+      if(path.includes('inbox='))return {chats:[{jid,time:rows.at(-1)?.timestamp}],more:false,counts:{}};
+      if(path.endsWith('/send')){
+        const id=randomUUID();sent.push(body.message.text);add(id,'TEXT',sent.at(-1),true);return {key:{id}};
+      }
+      return rows;
+    };
+    const voice={start(){},state:(_jid,row)=>notes.get(row.keyId)||{pending:true}};
+    const automatic=automaticAgent({db,sessionId,gateway,execute:cmd=>run(cmd),draft:async(_profile,history)=>{
+      context.push(history.at(-1).text);return {text:'Vou conferir para você.'};
+    }});
+    const run=receiver({db,gateway,session:sessionId,sessionId,ownerEmail:owner.email,voice,automatic});
+    const read=()=>run({op:'history',owner,jid});
+    await run({op:'automatic',mode:'enable',owner,agent:randomUUID(),revision:'',profile:{name:'Luna',goal:'Orientar',greeting:'Olá'}});
+    add('voice-1','AUDIO');await automatic.tick();
+    assert.equal(sent.length,0);assert.equal((await read()).withTeam,false);
+    notes.set('voice-1',{transcript:'Tem o tênis azul?'});await automatic.tick();await automatic.tick();
+    assert.deepEqual(context,['Tem o tênis azul?']);assert.equal(sent.length,1);
+    assert.equal((await read()).messages.at(-2).voice.transcript,'Tem o tênis azul?');
+
+    add('voice-2','AUDIO');notes.set('voice-2',{issue:'Nenhuma fala identificada.'});
+    await automatic.tick();await automatic.tick();
+    const held=await read();
+    assert.equal(held.withTeam,true);assert.equal(held.messages.at(-2).voice.issue,'Nenhuma fala identificada.');
+    assert.equal((await run({op:'chats',scope:'team',owner})).chats[0].jid,jid);
+    assert.deepEqual(sent,['Vou conferir para você.',teamQueueText]);
+    await run({op:'release',owner,jid,messageId:held.messages.at(-1).id});
+    add('voice-3','AUDIO');notes.set('voice-3',{issue:'Nenhuma fala identificada.'});
+    add('text-1','TEXT','O modelo é tamanho 42.');await automatic.tick();
+    assert.equal(context.at(-1),'O modelo é tamanho 42.');assert.equal(sent.length,3);
+  }finally{db.close()}
+});

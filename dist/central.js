@@ -316,8 +316,9 @@ function go(p) {
     p = 'settings';
   }
   if(p==='home'&&location.hash!=='#visao-geral')history.replaceState(null,'','#visao-geral');
+  else if(p==='chat'&&location.hash!=='#conversas'&&!location.hash.startsWith('#conversa='))history.replaceState(null,'','#conversas');
   else if(p==='office'&&location.hash!=='#escritorio')history.replaceState(null,'','#escritorio');
-  else if(p!=='office'&&location.hash==='#escritorio')history.replaceState(null,'',p==='agent'?'#agentes':location.pathname+location.search);
+  else if(((p!=='office'&&location.hash==='#escritorio')||(p!=='chat'&&location.hash==='#conversas')))history.replaceState(null,'',p==='agent'?'#agentes':location.pathname+location.search);
   page = p;
   setMenu(false);
   render();
@@ -380,7 +381,7 @@ function customerHome() {
 }
 
 function list(){const q=search.toLocaleLowerCase('pt-BR');const rows=data.threads.filter(t=>(filter<0||t.status===filter)&&t.name.toLocaleLowerCase('pt-BR').includes(q));document.querySelector('#rows').innerHTML=rows.map(contact).join('')||'<p class="muted">Nenhuma conversa encontrada.</p>'}
-function chats(){return title('Conversas','Acompanhe os atendimentos do WhatsApp e responda aos clientes.')+numberPicker()+'<section class="card stack pane"><whatsapp-inbox></whatsapp-inbox></section>'}
+function chats(){return title('Conversas',readOnlyEditorInbox?'Consulte o histórico do WhatsApp de teste.':'Acompanhe os atendimentos do WhatsApp e responda aos clientes.')+numberPicker()+'<section class="card stack pane"><whatsapp-inbox></whatsapp-inbox></section>'}
 function agent(){return '<button class="link" onclick="go(&quot;agent&quot;)">Equipe de agentes</button>'+title('Configurar agente','Personalize e teste a primeira conversa com um cliente.')+'<form id="agentForm" class="card stack pane" style="max-width:720px"><label class="field">Nome do agente<input name="name" maxlength="64" required value="'+esc(data.name)+'"></label><label class="field">Mensagem de boas-vindas<textarea name="greeting" maxlength="500" required>'+esc(data.greeting)+'</textarea></label><label><input name="enabled" type="checkbox" style="width:auto" '+(data.enabled?'checked':'')+'> Ativar agente de teste</label><div><button class="btn">Salvar ajustes</button> <button type="button" class="btn light" onclick="startTest()">Testar conversa</button></div><span class="msg" id="notice" role="status"></span></form>'}
 
 const tripFields=['Destino','Datas','Origem','Passageiros','Orçamento'];
@@ -413,22 +414,27 @@ function replySetup(){
 }
 function channel(){
  return title('WhatsApp','Conecte o número e escolha o Dot que responde por ele.')+numberPicker(true)+
-   '<section class="card stack pane"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack pane"></wa-account-profile><wa-automatic-replies class="card stack pane"></wa-automatic-replies>';
+   '<div class="company-channel-grid"><section class="card stack"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack"></wa-account-profile><wa-automatic-replies class="card stack"></wa-automatic-replies></div>';
 }
 document.addEventListener('atenda-reply-setup',replySetup);
 function render(){
  PortalSpaces.header();
  if(PortalSpaces.mode!=='customer'){
-   page='home';document.querySelector('#nav').innerHTML='<button class="sidebtn on" aria-current="page" onclick="go(&quot;home&quot;)">'+icon('home')+' Visão geral</button><button type="button" class="sidebtn" id="show-space-records">'+icon('panel')+' '+(PortalSpaces.mode==='personal'?'Meus registros':'Atividades da equipe')+'</button>'+(PortalSpaces.mode==='internal'&&!PortalSpaces.shared&&PortalSpaces.areas.customer?
+   page='home';document.querySelector('#nav').innerHTML='<button class="sidebtn on" aria-current="page" onclick="go(&quot;home&quot;)">'+icon('home')+' Visão geral</button><button type="button" class="sidebtn" id="show-space-records">'+icon('panel')+' '+(PortalSpaces.mode==='personal'?'Meus registros':'Atividades da equipe')+'</button>'+(PortalSpaces.mode==='personal'?'<button type="button" class="sidebtn" id="space-channel">'+icon('channel')+' WhatsApp pessoal</button>':
+     !PortalSpaces.shared?'<button type="button" class="sidebtn" id="space-team-access">'+icon('office')+' Acesso da equipe</button>':'')+(PortalSpaces.mode==='internal'&&!PortalSpaces.shared&&PortalSpaces.areas.customer?
      '<button class="sidebtn" onclick="PortalSpaces.switchTo(&quot;customer&quot;)">'+icon('home')+' Atendimento a clientes</button>':'');
+   const channelButton=document.getElementById('space-channel');
+   if(channelButton)channelButton.onclick=()=>{setMenu(false);document.querySelector('dot-home').personalWhatsApp(channelButton)};
+   const teamButton=document.getElementById('space-team-access');
+   if(teamButton)teamButton.onclick=()=>{setMenu(false);PortalSpaces.members()};
    document.getElementById('show-space-records').onclick=()=>{
      setMenu(false);
      document.getElementById('space-register')?.focus();
    };
-   document.querySelector('.bar > strong').textContent=PortalSpaces.shared?PortalSpaces.companyName||'Equipe':AtendaAuth.user.email;
+   document.querySelector('.portal-name').textContent=PortalSpaces.shared?PortalSpaces.companyName||'Equipe':AtendaAuth.user.email;
    document.querySelector('#app').innerHTML=home();return;
  }
- document.querySelector(".bar strong").textContent=Empresa.company||data.workspace;document.querySelector(".bar .badge").textContent=Empresa.privatePage?(Empresa.logged?"Área privada":"Acesso por conta"):(["home","chat","channel","agent"].includes(page)?"Atendimento":"Demonstração");nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
+ document.querySelector(".portal-name").textContent=Empresa.company||data.workspace;nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
 function modal(title,html){dt.textContent=title;dc.innerHTML=html;if(!dialog.open)dialog.showModal();const b=dc.querySelector('.bubbles');if(b)b.scrollTop=b.scrollHeight}
 function bubbles(t){return '<div class="bubbles">'+t.messages.map(([out,msg])=>'<div class="bubble '+(out?'out':'')+'">'+esc(msg)+'</div>').join('')+'</div>'}
 function openThread(id){current=id;const t=data.threads.find(x=>x.id===id);modal(t.name,badge(t.status)+(t.agentName?' <span class="badge">'+esc(t.agentName)+'</span>':'')+(t.trip?'<button class="link" onclick="editQuote('+id+')">Ficha da viagem</button>':'')+bubbles(t)+(t.status===2?'<form class="compose" id="compose"><input name="text" maxlength="2000" required aria-label="Sua resposta" placeholder="Escreva uma resposta…"><button class="btn">Enviar</button></form><p style="margin-top:12px"><button class="link" onclick="statusTo(3)">Concluir atendimento</button></p>':'<button class="btn" onclick="statusTo(2)">'+(t.status===3?'Reabrir conversa':'Assumir atendimento')+'</button>'));const form=dc.querySelector('form');if(form)form.onsubmit=e=>{e.preventDefault();const v=form.elements.text.value.trim();if(v){t.messages.push([1,v]);save();render();openThread(id)}}}
@@ -440,6 +446,7 @@ function testView(){modal(trial.agentName,bubbles(trial)+'<form class="compose" 
 window.addEventListener('hashchange',()=>{
  if(!teamStore)return;
  if(location.hash==='#visao-geral')go('home');
+ if(location.hash==='#conversas')go('chat');
  if(location.hash==='#escritorio')go('office');
  if(location.hash==='#agentes')go('agent');
 });
@@ -452,7 +459,7 @@ window.startCompanyPortal=async ()=>{
  const {connectTeam}=await import('/company-team.mjs');
  teamStore=await connectTeam(data.team,importSavedTeam);
  data.team=teamStore.team;data.teamOnServer=true;save();
- if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else render();
+ if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else if(location.hash==='#conversas')go('chat');else render();
 Empresa.init().then(()=>{
   if(linkedChat && page==='home') openWhatsAppInbox('team',{jid:linkedChat[1]+'@'+linkedChat[2],name:linkedChat[1]});
 });
@@ -508,7 +515,18 @@ function route(q){
 }
 async function ask(message){const value=message.trim();if(!value)return;line(value,true);input.value='';previous=route(fold(value));try{const [text,action]=await Empresa.dotContact(value)||await answer(previous);line(text,false,action)}catch(error){line(error.message,false)}}
 form.onsubmit=e=>{e.preventDefault();ask(input.value)};
-toggle.onclick=()=>{const open=toggle.getAttribute('aria-expanded')!=='true';toggle.setAttribute('aria-expanded',String(open));document.getElementById('dot-body').hidden=!open;document.body.classList.toggle('dot-expanded',open);toggle.querySelector('.dot-sign').textContent=open?'−':'+'};
+function setDot(open){
+  toggle.setAttribute('aria-expanded',String(open));
+  document.getElementById('dot-body').hidden=!open;
+  document.body.classList.toggle('dot-expanded',open);
+  toggle.querySelector('.dot-sign').textContent=open?'−':'+';
+  if(open)document.querySelector('.workspace-menu').open=false;
+}
+toggle.onclick=()=>setDot(toggle.getAttribute('aria-expanded')!=='true');
+const closeDot=()=>{setDot(false);toggle.focus()};
+dock.querySelector('.dot-close').onclick=closeDot;
+dock.onkeydown=event=>{if(event.key==='Escape')closeDot()};
+document.addEventListener('pointerdown',event=>{if(toggle.getAttribute('aria-expanded')==='true'&&!dock.contains(event.target)&&!toggle.contains(event.target)&&!event.target.closest('[data-open-dot]'))setDot(false)});
 document.addEventListener('click', event => {
   if (!event.target.closest('[data-open-dot]')) return;
   if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
