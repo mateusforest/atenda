@@ -55,3 +55,29 @@ O checkout em **Assinatura** usa Supabase Auth e Vercel Blob privado. O servidor
 **Cartão.** A opção Lyra/PayZen para associados Sicredi requer credenciamento e recorrência com token. Configure o identificador da loja, chave de assinatura HMAC-SHA-256, senha REST do mesmo ambiente e origem pública HTTPS. No Back Office, habilite notificações de autorização, cancelamento, atualização de transações e parcelas recorrentes para `/api/billing?action=card-notification`. A Atenda assina a ordem; o cliente autoriza o cartão na página segura do processador. Somente notificações assinadas atualizam as parcelas. O retorno do navegador abre o portal. A primeira parcela é imediata, e a data das seguintes é limitada ao dia 28 para cobrir meses curtos.
 
 Antes de disponibilizar cobranças reais, valide os dois fluxos no ambiente de homologação do estabelecimento: autorização, recebimento da primeira e da segunda parcelas, recusa, reentrega de notificações e cancelamento.
+
+## Testes de campanhas no navegador
+
+```sh
+npm ci
+npx playwright install chromium webkit
+npm run test:e2e
+```
+
+O Playwright roda o fluxo do rascunho ao Pós-venda no Chromium para desktop e no WebKit com tela de iPhone. Cada cenário sobe uma Atenda local com um banco descartável e uma instância simulada do Editor MF. Os relatórios de falha ficam em `test-results/`.
+
+Para conferir o Editor MF real, o teste abre uma cópia isolada do código local em uma porta temporária e sem webhook ativo. O código do Editor em `Downloads/EditorMF` é usado por padrão. Outro diretório pode ser informado com `ATENDA_EDITOR_MF_DIR`.
+
+```powershell
+$env:ATENDA_E2E_REAL_EDITOR = '1'
+npm run test:e2e -- --grep '@editor-real'
+Remove-Item Env:ATENDA_E2E_REAL_EDITOR
+```
+
+O teste cria um rascunho e um lead fictício sem telefone ou e-mail. Ele registra a venda na tela do Editor MF e confere a passagem automática ao Pós-venda na Atenda. Os dois bancos são descartáveis. O teste salva as imagens das duas telas em `test-results/`.
+
+Para conferir o WhatsApp, use `ATENDA_E2E_WHATSAPP_MODE=mock` com o teste do Editor real. Para testar um único envio de verdade, use `ATENDA_E2E_WHATSAPP_MODE=live` e configure as variáveis `ATENDA_EDITOR_WA_PORT`, `ATENDA_EDITOR_WA_KEY`, `ATENDA_EDITOR_WA_SESSION`, `ATENDA_EDITOR_WA_SENDER` e `ATENDA_EDITOR_WA_RECIPIENT` somente no processo local de teste. Informe remetente e destinatário em formato internacional, só com dígitos. O conector deve estar em loopback e a sessão de teste deve pertencer ao remetente informado. O teste real envia uma mensagem ao destinatário autorizado quando a venda é registrada. A mensagem confirmada aparece em **Conversas de teste**.
+
+Para conferir uma mensagem já enviada no portal local, configure `ATENDA_EDITOR_PORTAL_RECEIPT` com o ID da mensagem no WhatsApp e `ATENDA_EDITOR_PORTAL_LEAD` com o nome do lead. Use `ATENDA_EDITOR_CAMPAIGNS_DB` para guardar a autoria em um banco local próprio da prévia. Abra `/portal#conversas` no servidor local. A prévia usa a sessão de teste informada acima e consulta o histórico real daquele número em modo de leitura.
+
+O envio de teste usa o canal vinculado na criação do lead. Campanhas antigas que não identificam o remetente continuam disponíveis para consulta e ficam fora do envio automático.
