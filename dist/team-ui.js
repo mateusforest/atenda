@@ -74,19 +74,36 @@ function teamCard(a){
       (models[a.model].premium?op('Captação','openCapture'):'')+
       '<details class="dot-actions"><summary aria-label="Mais ações para '+esc(a.name)+'">Mais ações</summary><div>'+extras+'</div></details>')+'</footer></article>';
 }
+function availableDotCount(){
+  const extras=data.team.slice(1).filter(dot=>!dot.archived&&!models[dot.model]?.premium);
+  return Math.max(0,2-extras.length);
+}
+function additionalDotSlots(){
+  const count=availableDotCount();
+  if(!count)return '';
+  return '<section class="dot-slots" aria-label="Dots adicionais disponíveis">'+
+    Array.from({length:count},(_,i)=>'<button type="button" class="dot-slot" aria-label="Contratar Dot adicional, opção '+(i+1)+'" onclick="chooseModel(true)">'+
+      '<span class="dot-slot-icon" aria-hidden="true">+</span><span><strong>Dot adicional disponível</strong><small>Escolher função e ver valores</small></span></button>').join('')+'</section>';
+}
 function teamPage(){
   if(quickCompany()){
-    const dot=data.team.find(item=>!item.archived);
-    return operationHeading('Meu Dot','Personalize como o Dot atende no WhatsApp.')+(dot?'<section class="card pane primary-dot"><div class="primary-dot-portrait">'+dotAvatar(dot)+'</div><div class="stack"><span class="dot-state '+(dot.licensed&&!dot.paused?'live':'')+'">'+dotState(dot)+'</span><h2>'+esc(dot.name)+'</h2><p>'+esc(dot.goal)+'</p><div class="actions">'+action('Configurar Dot',cmd('configure',dot.id),'')+action('Testar atendimento',cmd('tryMember',dot.id))+'</div></div></section>':'');
+    const [dot,...extras]=data.team;
+    const visible=extras.filter(item=>!!item.archived===showArchivedDots);
+    return operationHeading('Meu Dot','Personalize como o Dot atende no WhatsApp.')+(dot&&!dot.archived?'<section class="card pane primary-dot"><div class="primary-dot-portrait">'+dotAvatar(dot)+'</div><div class="stack"><span class="dot-state '+(dot.licensed&&!dot.paused?'live':'')+'">'+dotState(dot)+'</span><h2>'+esc(dot.name)+'</h2><p>'+esc(dot.goal)+'</p><div class="actions">'+action('Configurar Dot',cmd('configure',dot.id),'')+action('Testar atendimento',cmd('tryMember',dot.id))+'</div></div></section>':'')+
+      additionalDotSlots()+
+      (extras.length?'<section class="dot-extra-team"><h2>Dots adicionais</h2><div class="dot-tabs">'+
+        [false,true].map(value=>'<button type="button" aria-pressed="'+(value===showArchivedDots)+'" onclick="filterDots('+value+')">'+(value?'Arquivados':'Equipe')+'</button>').join('')+
+        '</div>'+(visible.length?'<div class="team-grid">'+visible.map(teamCard).join('')+'</div>':'<p class="muted">Nenhum Dot nesta lista.</p>')+'</section>':'');
+
   }
   const dots=data.team.filter(a=>!!a.archived===showArchivedDots);
   return '<div class="team-heading"><div>'+title('Minha equipe','Configure seus Dots e escolha como cada um atende.')+'</div>'+
     '<div class="actions">'+action('Abrir escritório',"go(&quot;office&quot;)")+action('Conectar número','chooseDotNumber()')+action('Adicionar agente','chooseModel()','')+'</div></div>'+
-    '<div class="dot-tabs">'+[false,true].map(value=>'<button type="button" aria-pressed="'+(value===showArchivedDots)+'" onclick="filterDots('+value+')">'+(value?'Arquivados':'Equipe')+' <span>'+data.team.filter(a=>!!a.archived===value).length+'</span></button>').join('')+'</div>'+
+    (showArchivedDots?'':additionalDotSlots())+'<div class="dot-tabs">'+[false,true].map(value=>'<button type="button" aria-pressed="'+(value===showArchivedDots)+'" onclick="filterDots('+value+')">'+(value?'Arquivados':'Equipe')+' <span>'+data.team.filter(a=>!!a.archived===value).length+'</span></button>').join('')+'</div>'+
     (dots.length?'<div class="team-grid">'+dots.map(teamCard).join('')+'</div>':'<p class="muted">'+(showArchivedDots?'Nenhum Dot arquivado.':'Adicione um agente para montar sua equipe.')+'</p>');
 }
 function filterDots(value){showArchivedDots=value;render()}
-function chooseModel(){
+function chooseModel(additional=false){
   const premium=models.findIndex(m=>m.premium);
   const tile=i=>'<button type="button" class="dot-model '+(models[i].premium?'premium':'')+'" data-model="'+i+'">'+dotAvatar({model:i})+
     '<span>'+(models[i].premium?'<small>Captação Ativa · + R$ 390/mês</small>':'')+'<strong>'+esc(modelLabel(i))+'</strong><span>'+esc(models[i].description)+'</span></span></button>';
@@ -97,11 +114,13 @@ function chooseModel(){
     const ids=[...remaining].filter(i=>index||keys.includes(models[i].key));ids.forEach(i=>remaining.delete(i));
     return '<section><h3>'+label+'</h3><div class="dot-model-grid">'+ids.map(tile).join('')+'</div></section>';
   });
-  modal('Adicionar agente','<div class="dot-library">'+tile(premium)+sections.join('')+'<section><h3>Monte o seu</h3>'+tile(customModel)+'</section></div>');
+  if(additional&&!availableDotCount())return;
+  modal(additional?'Contratar Dot adicional':'Adicionar agente','<div class="dot-library">'+
+    (additional?'<p>Escolha a função. Você confere a cobrança de hoje e a próxima mensalidade antes de confirmar.</p>':tile(premium))+sections.join('')+'<section><h3>Monte o seu</h3>'+tile(customModel)+'</section></div>');
   dc.querySelector('.dot-library').onclick=async e=>{
     const b=e.target.closest('[data-model]');if(!b||b.disabled)return;
     for(const option of dc.querySelectorAll('[data-model]'))option.disabled=true;
-    showArchivedDots=false;await newDraft(Number(b.dataset.model));
+    showArchivedDots=false;await newDraft(Number(b.dataset.model),additional);
   };
 }
 async function duplicateDot(id){

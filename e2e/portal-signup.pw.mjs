@@ -57,6 +57,11 @@ test('nova empresa configura um Dot, abre o QR e chega ao Marketing',async({page
   await page.getByRole('button',{name:'Salvar e conectar WhatsApp'}).click();
   await expect(page.getByRole('img',{name:'QR Code de pareamento do WhatsApp'})).toBeVisible();
   await page.getByRole('button',{name:'Fechar',exact:true}).click();
+  await page.getByRole('button',{name:'Primeiros passos',exact:true}).click();
+  const guide=page.getByRole('dialog');
+  await expect(guide.getByText('Conecte seu WhatsApp',{exact:true})).toBeVisible();
+  await expect(guide.getByText('Teste o atendimento',{exact:true})).toBeVisible();
+  await guide.getByRole('button',{name:'Fechar',exact:true}).click();
   const menu=page.getByRole('button',{name:'Menu',exact:true});
   if(await menu.isVisible())await menu.click();
   await page.locator('#nav').getByRole('button',{name:'Meu Dot'}).click();
@@ -109,4 +114,52 @@ test('conta existente mantém sua equipe e não refaz o primeiro acesso',async({
   for(const dot of team)await expect(page.getByRole('heading',{name:dot.name,exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Abrir escritório'})).toBeVisible();
   expect(writes).toEqual([]);
+});
+
+
+test('duas vagas sem agentes abrem a prévia Stripe e só ativam após confirmar',async({page})=>{
+  const owner='11ddbf63-56e7-4fe5-a672-82100dbc0328';
+  let team=[{id:owner,model:0,name:'Atendimento',goal:models[0].goal,greeting:models[0].greeting,licensed:true}];
+  let rev=1;
+  const billing=[];
+  await page.route('**/auth/v1/user',route=>route.fulfill({json:{id:owner,email:'empresa@example.test',user_metadata:{atenda_quick_start:true}}}));
+  await page.route('**/api/workspace?action=spaces&scope=preferences',route=>route.fulfill({json:{state:{space:'company',customer:true,internal:true}}}));
+  await page.route('**/api/workspace?action=agents',route=>{
+    if(route.request().method()==='POST'){
+      const order=route.request().postDataJSON();
+      expect(order.rev).toBe(rev);
+      expect(order.team.at(-1).licensed).toBe(false);
+      team=order.team;rev++;
+    }
+    return route.fulfill({json:{rev,team}});
+  });
+  await page.route('**/api/billing',route=>{
+    if(route.request().method()!=='POST')return route.continue();
+    const order=route.request().postDataJSON();
+    billing.push(order.op);
+    expect(order.agent).toBe(team.at(-1).id);
+    if(order.op==='seat-preview')return route.fulfill({json:{offer:{id:'cotacao-e2e',environment:'sandbox',due:9500,monthly:68000,upgrade:true,renewal:1800000000,target:2}}});
+    expect(order.offer).toBe('cotacao-e2e');
+    team=team.map(dot=>dot.id===order.agent?{...dot,licensed:true,seatContract:'contrato-e2e'}:dot);
+    return route.fulfill({json:{activated:true}});
+  });
+  await page.goto('/portal#agentes');
+  const slots=page.getByRole('button',{name:/^Contratar Dot adicional, opção/});
+  await expect(slots).toHaveCount(2);
+  await slots.first().click();
+  await expect(page.getByRole('heading',{name:'Contratar Dot adicional'})).toBeVisible();
+  await expect(page.getByText('Captação Ativa · + R$ 390/mês')).toHaveCount(0);
+  expect(team).toHaveLength(1);
+  expect(billing).toEqual([]);
+  await page.getByRole('button',{name:/^Suporte/}).click();
+  await page.getByRole('button',{name:'Salvar e ver contratação'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText(/680,00/)).toBeVisible();
+  await expect(dialog.getByText(/95,00/)).toBeVisible();
+  expect(billing).toEqual(['seat-preview']);
+  expect(team.at(-1).licensed).toBe(false);
+  await dialog.getByRole('button',{name:'Confirmar valor e ativar'}).click();
+  await expect(page.getByText('Ativo no plano',{exact:true})).toBeVisible();
+  await expect(slots).toHaveCount(1);
+  expect(billing).toEqual(['seat-preview','seat-confirm']);
 });

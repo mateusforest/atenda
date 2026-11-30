@@ -441,3 +441,16 @@ dot-home .dh-jobs.space-actions {margin:16px 0 0}
   .primary-dot-portrait {width:100px}
   .portal-conversations .wa-list-tools select {width:100%;margin:0}
 }
+
+.first-steps {margin:0 0 12px}
+.first-steps .link {min-height:44px;padding:0}
+.setup-steps {display:grid;gap:16px;margin:0;padding-left:1.5rem}
+.setup-steps li {padding-left:8px}
+.setup-steps p {margin:4px 0 8px}
+.dot-slots {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin-block:16px 24px}
+.dot-slot {display:flex;align-items:center;gap:12px;min-height:76px;padding:14px;text-align:left;color:var(--plum);border:1px dashed var(--line);border-radius:16px;background:var(--color-surface-tint)}
+.dot-slot:hover {border-color:var(--color-accent)}
+.dot-slot span {display:block}
+.dot-slot small {display:block;margin-top:3px;color:var(--secondary)}
+.dot-slot-icon {flex:0 0 42px;line-height:42px;text-align:center;border-radius:14px;background:var(--color-surface);font-size:1.4rem}
+.dot-extra-team {margin-top:24px}

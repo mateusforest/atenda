@@ -111,10 +111,10 @@ function testAgentAI(id){
    finally{input.disabled=withTeam;button.disabled=withTeam;if(form.isConnected&&!withTeam)input.focus()}
  };
 }
-async function newDraft(i){const a=makeAgent(i);if(i===customModel)a.functions=Object.fromEntries(serviceRoles.filter(r=>['atendimento','suporte','consultoria'].includes(r.key)).map(r=>[r.key,models[r.model].questions[0]]));try{await saveTeam([...data.team,a]);dialog.close();go('agent');configure(a.id)}catch(e){modal('Não foi possível adicionar o agente',esc(e.message))}}
+async function newDraft(i,additional=false){const a=makeAgent(i);if(i===customModel)a.functions=Object.fromEntries(serviceRoles.filter(r=>['atendimento','suporte','consultoria'].includes(r.key)).map(r=>[r.key,models[r.model].questions[0]]));try{await saveTeam([...data.team,a]);dialog.close();go('agent');configure(a.id,additional)}catch(e){modal('Não foi possível adicionar o agente',esc(e.message))}}
 function field(label,key,value,area=false){return '<label class="field">'+label+(area?'<textarea name="'+key+'" maxlength="2000">'+esc(value)+'</textarea>':'<input name="'+key+'" value="'+esc(value)+'" maxlength="240" required>')+'</label>'}
 function select(label,key,values,current){return '<label class="field">'+label+'<select name="'+key+'" aria-label="'+esc(label)+'">'+values.map(v=>'<option '+(v===current?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'}
-function configure(id){
+function configure(id,additional=false){
  const a=findMember(id),identity=officeIdentity(a,models[a.model].key);
  const modelChoice=models[a.model].premium?'<p class="model-name">Captação e Leads · Premium</p>':a.model===customModel?'<div class="field">Modelo <strong>Personalizado</strong></div>':
    select('Modelo','model',[(models[a.model].label||models[a.model].name),models[customModel].name],(models[a.model].label||models[a.model].name));
@@ -136,7 +136,7 @@ function configure(id){
    select('Tom de voz','tone',['Humanizado','Profissional','Firme'],a.tone)+select('Ritmo','pace',['Direto','Calmo'],a.pace)+'</div><small data-style></small></fieldset>'+
    '<fieldset><legend>Conhecimento e equipe</legend>'+field('Informações da empresa','knowledge',a.knowledge,true)+
    field('Encaminhar para uma pessoa ao mencionar','handoff',a.handoff,true)+'<small>Separe os termos por vírgulas.</small></fieldset>'+
-   '<div class="editor-save"><output role="status" data-error></output><button class="btn" type="submit">Salvar configuração</button></div></form>');
+   '<div class="editor-save"><output role="status" data-error></output><button class="btn" type="submit">'+(additional?'Salvar e ver contratação':'Salvar configuração')+'</button></div></form>');
  const form=document.querySelector('#memberForm');
  {
    form.elements.boostLevel.value=boost.level;form.elements.boostLimit.value=boost.limit;
@@ -236,7 +236,7 @@ function configure(id){
    v.functions=Object.fromEntries(values.getAll('role').map(key=>[key,values.get('role-'+key).trim()]));
  }
  const submit=form.querySelector('[type=submit]');if(submit.disabled)return;submit.disabled=true;
- try{if(memberValues()!==originalValues)await updateMember({...a,...v});saveIdentity();dialog.close();go('agent')}
+ try{if(memberValues()!==originalValues)await updateMember({...a,...v});saveIdentity();dialog.close();go('agent');if(additional)await activateDialog(id)}
  catch(error){let out=form.querySelector('[data-error]');if(!out){out=document.createElement('output');out.dataset.error='';form.append(out)}out.textContent=error.message}
  finally{submit.disabled=false}};
 }
@@ -251,10 +251,13 @@ const seatMoney=cents=>(cents/100).toLocaleString('pt-BR',{style:'currency',curr
 async function activateDialog(id){
  const a=findMember(id);if(a.archived)return;if(models[a.model].premium)return openCapture(id);
  if(a===data.team[0])return activateIncludedDot(id);
- modal('Ativar '+a.name,'<p role="status">Consultando as vagas da assinatura…</p>');
+ modal('Ativar '+a.name,'<p role="status" data-seat-loading>Consultando as vagas da assinatura…</p>');
+ const loading=dc.querySelector('[data-seat-loading]');
+ const stillOpen=()=>dialog.open&&loading.isConnected;
  try{
    const result=await requestSeat('seat-preview',id);
    data.team=await teamStore.refresh();save();
+   if(!stillOpen())return;
    if(result.activated){dialog.close();go('agent');return}
    const q=result.offer;
    const date=new Date(q.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
@@ -271,7 +274,7 @@ async function activateDialog(id){
        data.team=await teamStore.refresh();save();dialog.close();go('agent');
      }catch(error){modal('Confira a ativação',esc(error.message)+'<p>'+action('Consultar novamente',cmd('activateDialog',id))+'</p>')}
    };
- }catch(e){modal('Ativação do agente',esc(e.message)+'<p><a href="/checkout">Ver assinatura</a></p>')}
+ }catch(e){if(stillOpen())modal('Ativação do agente',esc(e.message)+'<p><a href="/checkout">Ver assinatura</a></p>')}
 }
 function tryMember(id,roleKey){
  const a=findMember(id),roles=memberRoles(a),role=roles.find(r=>r.key===roleKey);
@@ -317,8 +320,9 @@ function go(p) {
   if(p==='home'&&location.hash!=='#visao-geral')history.replaceState(null,'','#visao-geral');
   else if(p==='chat'&&location.hash!=='#conversas'&&!location.hash.startsWith('#conversa='))history.replaceState(null,'','#conversas');
   else if(p==='office'&&location.hash!=='#escritorio')history.replaceState(null,'','#escritorio');
+  else if(p==='agent'&&location.hash!=='#agentes')history.replaceState(null,'','#agentes');
   else if(p==='marketing'&&location.hash!=='#marketing')history.replaceState(null,'','#marketing');
-  else if((p!=='marketing'&&location.hash==='#marketing')||((p!=='office'&&location.hash==='#escritorio')||(p!=='chat'&&location.hash==='#conversas')))history.replaceState(null,'',p==='agent'?'#agentes':location.pathname+location.search);
+  else if((p!=='marketing'&&location.hash==='#marketing')||(p!=='office'&&location.hash==='#escritorio')||(p!=='chat'&&location.hash==='#conversas')||(p!=='agent'&&location.hash==='#agentes'))history.replaceState(null,'',location.pathname+location.search);
   page = p;
   setMenu(false);
   render();
@@ -362,7 +366,7 @@ function customerHome() {
     ['waiting', 'Aguardando resposta', 'clock', 'waiting'],
     ['answered', 'Respondidas', 'agent', 'answered']
   ];
-  return `<whatsapp-overview>
+  return `<p class="first-steps"><button type="button" class="link" onclick="showFirstSteps()">Primeiros passos</button></p><whatsapp-overview>
     <section class="first-conversation" data-first-conversation hidden aria-labelledby="first-conversation-title">
       <img src="/assets/dot-avatar.webp" alt="" width="52" height="52">
       <div><h2 id="first-conversation-title"></h2><p></p></div>
@@ -370,6 +374,7 @@ function customerHome() {
     </section>
     <section class="mini-office"><div class="mini-office-head"><h2>Atendimento no WhatsApp</h2><button type="button" class="btn light" onclick="go('agent')">${quickCompany()?'Meu Dot':'Gerenciar Dots'} <span aria-hidden="true">↗</span></button></div>
     <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div></section>
+    ${additionalDotSlots()}
     ${PortalSpaces.areas.internal?'<section class="card stack pane"><h2>Marketing</h2><p>Planeje campanhas e organize suas postagens.</p><div><button type="button" class="btn" data-start-marketing>Planejar campanha</button></div></section>':''}
     <section class="recent-desk">
       <div class="cardhead"><h2>Conversas recentes</h2><button class="link" data-open-recent>Ver na caixa de entrada →</button></div>
@@ -383,6 +388,12 @@ function customerHome() {
   </whatsapp-overview>`;
 }
 
+function showFirstSteps(){
+  modal('Primeiros passos','<ol class="setup-steps">'+
+    '<li><strong>Apresente sua empresa</strong><p>Informe o que você faz e o que o Dot pode dizer aos clientes.</p>'+action('Abrir configurações',"dialog.close();go(&quot;settings&quot;)")+'</li>'+
+    '<li><strong>Conecte seu WhatsApp</strong><p>No celular, abra Aparelhos conectados e escaneie o QR Code exibido na Atenda.</p>'+action('Ver conexão',"dialog.close();go(&quot;channel&quot;)")+'</li>'+
+    '<li><strong>Teste o atendimento</strong><p>Experimente o roteiro em Dots ou envie uma mensagem de outro número e acompanhe em Conversas.</p>'+action('Abrir Dots',"dialog.close();go(&quot;agent&quot;)")+'</li></ol>');
+}
 function startWhatsAppSetup(){
   selectedWhatsApp='';
   modal('Conectar WhatsApp','<div class="stack"><p>No celular, abra <strong>Aparelhos conectados</strong> no WhatsApp e toque em <strong>Conectar aparelho</strong>.</p><atenda-whatsapp account start-on-open></atenda-whatsapp></div>');
@@ -480,10 +491,12 @@ const linkedChat=location.hash.match(/^#conversa=(\d{1,24})(?:%40|@)(lid|s\.what
 window.startCompanyPortal=async ()=>{
  await PortalSpaces.init();
  if(PortalSpaces.mode!=='customer'){render();return}
- const initialOffice=await PortalSpaces.request('office').catch(()=>null);
+ const [initialOffice,connectedTeam]=await Promise.all([
+   PortalSpaces.request('office').catch(()=>null),
+   import('/company-team.mjs').then(({connectTeam})=>connectTeam(data.team,importSavedTeam))
+ ]);
  if(initialOffice){OfficeIdentities.load(initialOffice.draft?.identities);window.initialDotOffice=initialOffice}
- const {connectTeam}=await import('/company-team.mjs');
- teamStore=await connectTeam(data.team,importSavedTeam);
+ teamStore=connectedTeam;
  data.team=teamStore.team;data.teamOnServer=true;save();
  if(location.hash==='#marketing')go('marketing');else if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else if(location.hash==='#conversas')go('chat');else render();
 Empresa.init().then(()=>{
