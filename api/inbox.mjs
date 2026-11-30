@@ -7,6 +7,20 @@ export default function inbox(req,res){
   return handleInbox(req,res,callWindows);
 }
 
+// Se a lista ou o histórico falham porque o número saiu do gateway (sessão apagada, aparelho
+// desconectado), a tela mostra a reconexão em vez do erro técnico do WA-AKG.
+export async function readWithConnectionHint(command,dispatch){
+  try{return await dispatch(command)}
+  catch(error){
+    if(['chats','history'].includes(command.op)&&error.status===502){
+      const state=await dispatch({op:'status',owner:command.owner}).then(s=>s?.state,()=>null);
+      if(state&&state!=='connected')
+        throw Object.assign(fault(409,'Este número não está conectado à Atenda. Gere um novo QR Code para voltar a receber as conversas.'),{code:'disconnected'});
+    }
+    throw error;
+  }
+}
+
 export async function handleInbox(req,res,relay) {
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -26,13 +40,7 @@ export async function handleInbox(req,res,relay) {
     const {requireCompany}=await import('../lib/account-type.mjs');
     await requireCompany(user);
     const isOwner=user.email?.toLowerCase()===WA_OWNER_EMAIL.toLowerCase();
-    if(!isOwner){
-      const b=req.method==='POST'&&(typeof req.body==='string'?JSON.parse(req.body):req.body);
-      if(b?.op==='trial'){
-        const {hasCurrentPayment}=await import('../lib/subscriber-access.mjs');
-        if(!await hasCurrentPayment(user.id))throw fault(403,'O teste do Luna requer uma mensalidade vigente.');
-      }
-    }
+    const paidService=async()=>(await import('../lib/subscriber-access.mjs')).requireServiceAccess(user.id,{email:user.email});
     const params=new URL(req.url,'https://atenda.local').searchParams;
     const owner={id:user.id,email:user.email.toLowerCase()};
     if(params.get('view')==='budget'&&['GET','POST'].includes(req.method)){
@@ -80,6 +88,7 @@ export async function handleInbox(req,res,relay) {
         if(!['status','enable','pause'].includes(body.mode)||JSON.stringify(body).length>25000)throw fault(400,'Configuração automática inválida.');
         if(body.profile?.office)throw fault(400,'Publique a mesa pelo escritório.');
         if(body.mode==='enable'){
+          await paidService();
           const {settleTerms}=await import('../lib/seat-term.mjs');
           const state=(await settleTerms(user.id))?.state;
           if(state?.subscriptionEnd?.closed)throw fault(409,'A assinatura foi encerrada.');
@@ -98,6 +107,7 @@ export async function handleInbox(req,res,relay) {
         if(body.op!=='trial'&&!privateJid.test(body.jid))throw fault(400,'Conversa inválida.');
         if(!['trial','review'].includes(body.op)&&(typeof body.messageId!=='string'||!body.messageId||body.messageId.length>200))throw fault(400,'Mensagem inválida.');
         if(JSON.stringify(body).length>40000)throw fault(413,'Contexto muito longo.');
+        if(['trial','suggest'].includes(body.op))await paidService();
         const key=['trial','suggest'].includes(body.op)?await lunaKey():'';
         if(['trial','suggest'].includes(body.op)&&!key)throw fault(503,'O Luna ainda precisa de uma chave na administração.');
         const draft=async(profile,history)=>{
@@ -123,6 +133,6 @@ export async function handleInbox(req,res,relay) {
     } else throw fault(405,'Método inválido.');
     if(meta?.active && ['captureStatus','captureConfigure'].includes(command.op))throw fault(409,'Selecione um número conectado por QR para a captação.');
     if(meta?.active && ['pairing','connect'].includes(command.op))throw fault(409,'Este canal usa a API da Meta e não possui pareamento por QR.');
-    json(200,await dispatch(command));
-  } catch(error){json(error.status||503,{error:error.status?error.message:'O serviço de atendimento está indisponível.'})}
+    json(200,await readWithConnectionHint(command,dispatch));
+  } catch(error){json(error.status||503,{error:error.status?error.message:'O serviço de atendimento está indisponível.',...(error.status&&error.code==='disconnected'?{code:'disconnected'}:{})})}
 }

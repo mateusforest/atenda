@@ -10,8 +10,15 @@ async function whatsappInboxRequest(query, options={}, channel=selectedWhatsApp)
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+await AtendaAuth.access()}
   });
   const result=await response.json().catch(()=>({}));
-  if(!response.ok) throw Object.assign(Error(result.error||'Consulta ao WhatsApp indisponível.'),{status:response.status});
+  if(!response.ok) throw Object.assign(Error(result.error||'Consulta ao WhatsApp indisponível.'),{status:response.status,code:result.code});
   return result;
+}
+// Número fora do gateway: mostra o motivo e o caminho para gerar um novo QR Code.
+function showDisconnected(target,error){
+  const button=document.createElement('button');
+  button.type='button';button.className='btn wa-reconnect';button.textContent='Conectar o WhatsApp';
+  button.onclick=()=>go('channel');
+  target.replaceChildren(document.createTextNode(error.message+' '),button);
 }
 
 const clockFormat = new Intl.DateTimeFormat('pt-BR', {hour:'2-digit', minute:'2-digit'});
@@ -164,6 +171,7 @@ class WhatsAppOverview extends HTMLElement {
       list.replaceChildren();
       for(const number of this.querySelectorAll('[data-count]'))number.textContent='—';
       output.textContent=error.message;
+      if(error.code==='disconnected')this.paint({state:'offline',canPair:true});
       if([401,403].includes(error.status)){
         this.resumeOnStatus=true;
         return;
@@ -374,6 +382,12 @@ class WhatsAppInbox extends HTMLElement {
     }catch(error){
       if(request.signal.aborted||request!==this.request||!this.isConnected)return;
       this.previous = null;
+      if(error.code==='disconnected'){
+        this.rows=[];this.list.replaceChildren();
+        showDisconnected(this.status,error);
+        if(this.isConnected&&request===this.request)this.timer=setTimeout(()=>this.refresh(),30000);
+        return;
+      }
       this.status.textContent=error.message;
       if([401,403].includes(error.status)){this.rows=[];this.list.replaceChildren();this.pane.hidden=true;this.search.disabled=true;return}
     }

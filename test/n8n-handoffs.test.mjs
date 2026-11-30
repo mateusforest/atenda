@@ -134,9 +134,12 @@ test('missing SMTP retries the same handoff, recovers after configuration and ne
   assert.deepEqual(queue.due(),[{id}]);
   env.ATENDA_SMTP_USER='equipe@atendadot.com';env.ATENDA_SMTP_PASSWORD='fixture';
   const workingTransport=deps.createTransport;
-  deps.createTransport=()=>({sendMail:async()=>{throw Object.assign(Error('Credencial recusada'),{code:'EAUTH'})}});
-  await assert.rejects(queue.deliver(id,send),e=>e.status===503&&e.retryable===true);
-  assert.equal(panel.records.find(r=>r.waNotice).waNotice.mail,'pending');
+  for(const failure of [{code:'EAUTH'},{code:'EDNS'},{code:'ESOCKET',originalCode:'ECONNREFUSED'},{code:'ETIMEDOUT',timeoutType:'GREETING_TIMEOUT'}]){
+    deps.createTransport=()=>({sendMail:async()=>{throw Object.assign(Error('SMTP indisponível'),failure)}});
+    await assert.rejects(queue.deliver(id,send),e=>e.status===503&&e.retryable===true);
+    assert.equal(panel.records.find(r=>r.waNotice).waNotice.mail,'pending');
+    f.advance(1);
+  }
   deps.createTransport=workingTransport;
   f.advance(1);
   assert.equal(await queue.deliver(id,send),'accepted');
@@ -182,7 +185,7 @@ test('an unconfirmed SMTP submission is held across retries and disabled email a
   const panel={records:[]};mergeService(panel,event);
   let sends=0;
   const deps={env,lookup:async()=>({state:{email:env.WA_OWNER_EMAIL}}),update:async(_,change)=>change(panel),
-    createTransport:()=>({sendMail:async()=>{sends++;throw Error('uncertain')}})};
+    createTransport:()=>({sendMail:async()=>{sends++;throw Object.assign(Error('uncertain'),{code:'ETIMEDOUT',timeoutType:'SOCKET_TIMEOUT'})}})};
   await assert.rejects(handoffEmail(job,deps),e=>e.status===502&&e.retryable===false);
   await assert.rejects(handoffEmail(job,deps),e=>e.status===409&&e.retryable===false);
   assert.equal(sends,1);

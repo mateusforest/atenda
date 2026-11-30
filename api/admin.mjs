@@ -7,6 +7,7 @@ import {lunaReply} from '../lib/luna.mjs';
 import {persistService} from '../lib/whatsapp-crm.mjs';
 import {createSignupLimit,signupAddress} from '../lib/signup-limit.mjs';
 import {checkNewPassword,passwordError} from '../lib/password-safety.mjs';
+import {samePortalOrigin} from '../lib/portal-origin.mjs';
 
 const signupRetryAfter=createSignupLimit();
 
@@ -43,6 +44,8 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
   const send=(code,data)=>{res.statusCode=code;res.end(JSON.stringify(data))};
   try{
     const params=new URL(req.url,'https://atenda.local').searchParams,action=params.get('action')||'overview';
+    if(req.method==='POST'&&['signup','change-password'].includes(action)&&!samePortalOrigin(req.headers))
+      throw fault(403,'Abra a página de acesso da Atenda e tente novamente.');
     if(action==='signup'&&req.method==='POST'){
       const wait=signupLimit(signupAddress(req));
       if(wait){
@@ -54,7 +57,11 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
       const {acceptEditorSnapshot}=await import('../lib/editor-mf-sync.mjs');
       return send(200,await acceptEditorSnapshot(req.headers.authorization,req.body));
     }
-    const body=typeof req.body==='string'?JSON.parse(req.body):req.body||{};
+    let body=req.body??{};
+    if(typeof body==='string'){
+      try{body=JSON.parse(body)}catch{throw fault(400,'JSON inválido.')}
+    }
+    if(!body||typeof body!=='object'||Array.isArray(body))throw fault(400,'Envie os dados da solicitação como objeto.');
     if(action==='signup'&&req.method==='POST')return send(200,await signup(body));
     if(action==='change-password'&&req.method==='POST'){
       await userOf(req);
@@ -101,6 +108,12 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
     }
     if(action==='auto-reply'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization,'atenda-luna-autoreply-v1'))throw fault(401,'Acesso restrito.');
+      if(body.owner!=null){
+        // Resposta de empresa: só com mensalidade vigente. Sem dono, é o suporte do número oficial da Atenda.
+        if(!uuid.test(body.owner))throw fault(400,'Conta inválida.');
+        const {requireServiceAccess}=await import('../lib/subscriber-access.mjs');
+        await requireServiceAccess(body.owner);
+      }
       if(body.profile?.office&&body.op==='station'){
         const {resolveOfficeTurn}=await import('../lib/office-publication.mjs');
         return send(200,await resolveOfficeTurn(body.owner,body.profile,body.history));

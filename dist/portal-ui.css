@@ -391,3 +391,4 @@ dialog:has(.dot-library) .cardhead,dialog:has(.dot-editor) .cardhead {margin-bot
   body:has(.mobile-menu[aria-expanded="false"]) #portal-account-tools{display:none}
   .mobile-menu,#portal-account-tools :is(a,button),aside .sidebtn{min-height:44px}
 }
+.wa-reconnect{display:flex;margin-top:12px}

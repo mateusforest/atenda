@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {automaticAgent} from '../gateway/automatic.mjs';
 import {receiver} from '../gateway/receiver.mjs';
-import {requestsTeam} from '../dist/agent-rules.mjs';
+import {requestsTeam,teamQueueText} from '../dist/agent-rules.mjs';
 
 test('o conector atende sem navegador, preserva a fila e cancela rascunhos ultrapassados',async()=>{
   const owner={id:randomUUID(),email:'conta@example.test'},agent=randomUUID(),jid='5511111111111@lid',db=new DatabaseSync(':memory:');
@@ -31,20 +31,22 @@ test('o conector atende sem navegador, preserva a fila e cancela rascunhos ultra
   assert.equal(automatic.activity(),null);onDraft=()=>{};
   incoming('Quero devolução');incoming('Pedido 123');await automatic.tick();
   assert.equal((await execute({op:'history',owner,jid})).withTeam,true);
-  assert.equal(sent.length,2);
-  incoming('Ainda estou aqui');await automatic.tick();assert.equal(sent.length,2);
-  await execute({op:'release',owner,jid,messageId:rows.at(-1).keyId});await automatic.tick();assert.equal(sent.length,2);
-  incoming('Outra dúvida');onDraft=()=>incoming('Espere um momento');await automatic.tick();assert.equal(sent.length,2);
-  onDraft=()=>{};await automatic.tick();assert.equal(sent.length,3);
+  // O repasse avisa o cliente uma única vez que a conversa está na fila da equipe.
+  assert.equal(sent.length,3);assert.equal(sent.at(-1),teamQueueText);
+  incoming('Ainda estou aqui');await automatic.tick();assert.equal(sent.length,3);
+  await execute({op:'release',owner,jid,messageId:rows.at(-1).keyId});await automatic.tick();assert.equal(sent.length,3);
+  incoming('Outra dúvida');onDraft=()=>incoming('Espere um momento');await automatic.tick();assert.equal(sent.length,3);
+  onDraft=()=>{};await automatic.tick();assert.equal(sent.length,4);
   draftText='Vou encaminhar à equipe seu pedido.';
   incoming('Quais são os horários?');await automatic.tick();
   assert.match(sent.at(-1),/^Você quer que eu encaminhe/);
   rows.push({fromMe:true,content:sent.at(-1),keyId:randomUUID(),timestamp:Date.now()+2000});
   incoming('Sim');await automatic.tick();assert.equal((await execute({op:'history',owner,jid})).withTeam,true);
-  incoming('Tenho mais uma dúvida');await automatic.tick();assert.equal(sent.length,4);
+  assert.equal(sent.length,6);assert.equal(sent.at(-1),teamQueueText);
+  incoming('Tenho mais uma dúvida');await automatic.tick();assert.equal(sent.length,6);
   await execute({op:'release',owner,jid,messageId:rows.at(-1).keyId});
   incoming('Mais uma dúvida');onDraft=()=>automatic.configure({mode:'pause',revision:active.revision,owner});
-  await automatic.tick();await automatic.tick();assert.equal(sent.length,4);assert.equal(automatic.status().enabled,false);
+  await automatic.tick();await automatic.tick();assert.equal(sent.length,6);assert.equal(automatic.status().enabled,false);
   db.close();
 });
 

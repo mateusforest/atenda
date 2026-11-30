@@ -6,7 +6,9 @@ RUN git init /src && git -C /src fetch --depth=1 https://github.com/mrifqidaffaa
 # Accept both the repository root and gateway/ as Docker build contexts.
 RUN --mount=type=bind,target=/context cd /src && \
     patches=/context && if test -d /context/gateway; then patches=/context/gateway; fi && \
-    git apply "$patches/history-policy.patch" && git apply "$patches/inbox-overview.patch"
+    for patch in history-policy inbox-overview dependency-security; do \
+        sed 's/\r$//' "$patches/$patch.patch" | git apply - || exit 1; \
+    done
 
 FROM node:26-alpine AS builder
 RUN apk add --no-cache openssl ca-certificates
@@ -22,19 +24,18 @@ ENV NEXTAUTH_SECRET="build_secret_must_be_at_least_32_characters_long_for_nextjs
 # Dependency layer — cache-friendly: only rerun when package*.json changes
 COPY --from=source /src/package*.json ./
 COPY --from=source /src/prisma ./prisma/
-RUN npm ci --legacy-peer-deps && npm cache clean --force
+RUN npm ci --include=dev --legacy-peer-deps && npm cache clean --force
 
 # Source & build
 COPY --from=source /src/ ./
-RUN npx prisma generate && npm run build
+RUN ./node_modules/.bin/prisma generate && npm run build
 
-# Strip devDeps from node_modules after build
-# tsx needed at runtime, kept explicitly
-RUN npm prune --omit=dev && npm install --no-save tsx typescript
+# Prisma and tsx are locked runtime dependencies.
+RUN npm prune --omit=dev --legacy-peer-deps --ignore-scripts
 
 # Production image
 FROM node:26-alpine AS runner
-RUN apk add --no-cache openssl ca-certificates
+RUN apk add --no-cache openssl ca-certificates ffmpeg
 WORKDIR /app
 
 COPY --from=builder --chown=node:node /app/package*.json ./
@@ -57,4 +58,4 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 EXPOSE 3000
 
-CMD ["sh", "-c", "npx prisma db push && (if [ -n \"$ADMIN_EMAIL\" ] && [ -n \"$ADMIN_PASSWORD\" ]; then node scripts/setup-admin.js \"$ADMIN_EMAIL\" \"$ADMIN_PASSWORD\"; fi) && node node_modules/tsx/dist/cli.mjs src/server/index.ts"]
+CMD ["sh", "-c", "./node_modules/.bin/prisma db push && (if [ -n \"$ADMIN_EMAIL\" ] && [ -n \"$ADMIN_PASSWORD\" ]; then node scripts/setup-admin.js \"$ADMIN_EMAIL\" \"$ADMIN_PASSWORD\"; fi) && node node_modules/tsx/dist/cli.mjs src/server/index.ts"]

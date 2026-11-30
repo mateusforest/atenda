@@ -71,17 +71,19 @@ export default async function handler(req,res){
 export async function handleWhatsApp(req,res){
  const json=(code,v)=>{res.writeHead(code,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(v))};
  try{
- if(!['GET','POST'].includes(req.method))return json(404,{});
+ if(!['GET','POST'].includes(req.method)){res.setHeader('Allow','GET, POST');return json(405,{error:'Método inválido.'})}
  if(req.headers['x-atenda-panel']!=='1')return json(403,{});
- if(!WA_AKG_URL||!WA_AKG_API_KEY||!session)return json(503,{error:'Configure a URL, a chave e a sessão do WA-AKG no servidor.'});
  const op=new URL(req.url,'http://localhost').searchParams.get('operation');
+ if(op!==null&&op!=='reply')return json(404,{error:'Operação do WhatsApp inexistente.'});
+ if(op==='reply'&&req.method!=='POST'){res.setHeader('Allow','POST');return json(405,{error:'Método inválido.'})}
+ if(!WA_AKG_URL||!WA_AKG_API_KEY||!session)return json(503,{error:'Configure a URL, a chave e a sessão do WA-AKG no servidor.'});
  if(op==='reply'){
-   const current=await state();
-   if(current.state!=='connected')return json(409,{error:'Conecte o WhatsApp antes de configurar a resposta.'});
    const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
-   if(req.method!=='POST'||!['read','enable','disable'].includes(body?.action))return json(400,{error:'Ação inválida.'});
+   if(!['read','enable','disable'].includes(body?.action))return json(400,{error:'Ação inválida.'});
    const key=String(body.keyword||'').trim().toLowerCase();
    if(!key||key.length>80)return json(400,{error:'Informe uma palavra-chave de até 80 caracteres.'});
+   const current=await state();
+   if(current.state!=='connected')return json(409,{error:'Conecte o WhatsApp antes de configurar a resposta.'});
    const path='autoreplies/'+session;
    const rules=await gateway(path);
    const matches=rules.filter(row=>row.keyword?.toLowerCase()===key);
