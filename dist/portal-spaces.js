@@ -27,7 +27,7 @@ const PortalSpaces=(()=>{
     }
     AtendaAuth.remember(user,prefs.state.space);
     if(!shared){
-      const deep=/^#(?:escritorio|assinatura|agentes|conversa=)/.test(location.hash);
+      const deep=/^#(?:escritorio|assinatura|agentes|conversas|conversa=)/.test(location.hash);
       mode=prefs.state.space==='personal'?'personal':prefs.state.internal&&(!prefs.state.customer||!deep&&sessionStorage.getItem(selectionKey)==='internal')?'internal':'customer';
     }
     document.getElementById('space-settings').onclick=shared?()=>location.assign('/portal'):settings;

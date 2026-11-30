@@ -1,6 +1,9 @@
 {
   "name": "atenda-portal",
   "private": true,
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
     "@vercel/blob": "2.9.0",
@@ -13,5 +16,8 @@
     "@vercel/cli-config": {
       "zod": "4.6.6"
     }
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
   }
 }

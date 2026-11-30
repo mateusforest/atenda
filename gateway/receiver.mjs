@@ -8,7 +8,7 @@ import {trialReply} from '../lib/agent-profile.mjs';
 import {openingForGreeting,requestsTeam} from '../dist/agent-rules.mjs';
 import {incomingTime} from './automatic.mjs';
 
-export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerId,official,automatic,crmIssue=()=>'',draft=agentEngine(),voice=voiceService(db,sessionId)}){
+export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerId,official,automatic,localPostSaleJid,crmIssue=()=>'',draft=agentEngine(),voice=voiceService(db,sessionId)}){
   const photo=contactPhotos(gateway,session);
   db.exec(`pragma busy_timeout=3000;
   create table if not exists owner(session text primary key,user_id text not null);
@@ -188,10 +188,11 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
         ||rows.findLast(row=>!row.fromMe&&row.pushName)?.pushName;
       return {messages,withTeam:!!team?.active,photo:photo({jid:cmd.jid}),...(contactName?{name:excerpt(contactName,120)}:{})};
     }
-    if(cmd.op!=='send'||!uuid.test(cmd.requestId)||typeof cmd.text!=='string'||!cmd.text.trim()||cmd.text.length>4000)throw fault(400,'Resposta inválida.');
+    const postSale=cmd.op==='localPostSale'&&cmd.jid===localPostSaleJid;
+    if((cmd.op!=='send'&&!postSale)||!uuid.test(cmd.requestId)||typeof cmd.text!=='string'||!cmd.text.trim()||cmd.text.length>4000)throw fault(400,'Resposta inválida.');
     const digest=createHash('sha256').update(JSON.stringify([session,cmd.owner.id,cmd.jid,cmd.text])).digest('hex');
-    const history=await gateway('chat/'+session+'/'+contact);
-    if(!history.length)throw fault(409,'A conversa ainda não possui mensagens.');
+    const history=postSale?[]:await gateway('chat/'+session+'/'+contact);
+    if(!postSale&&!history.length)throw fault(409,'A conversa ainda não possui mensagens.');
     if(cmd.autoRevision){
       const last=history.at(-1),mark=teamState(cmd.jid);
       // O aviso de fila (toTeam) é a única mensagem automática permitida numa conversa já marcada para a equipe.
@@ -222,6 +223,7 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
     db.exec('BEGIN IMMEDIATE');
     try{
       db.prepare('update sends set key_id=? where id=?').run(sent.key.id,requestKey);
+      if(postSale)db.prepare('INSERT OR REPLACE INTO office_speakers VALUES(?,?,?,?)').run(sessionId,cmd.jid,sent.key.id,'Dot de Pós-venda');
       if(cmd.autoRevision&&cmd.station){
         db.prepare('INSERT OR REPLACE INTO office_speakers VALUES(?,?,?,?)').run(sessionId,cmd.jid,sent.key.id,cmd.station.name);
         db.prepare('INSERT OR REPLACE INTO office_route(session,jid,revision,role,name,station_index) VALUES(?,?,?,?,?,?)').run(sessionId,cmd.jid,cmd.autoRevision,cmd.station.role,cmd.station.name,cmd.station.index??null);
