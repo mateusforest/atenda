@@ -153,7 +153,8 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
       throw fault(400,'Operação de entrega inválida.');
     }
     const user=await userOf(req);
-    const allowed=!!process.env.ATENDA_ADMIN_ID&&user.id===process.env.ATENDA_ADMIN_ID;
+    const allowed=!!process.env.ATENDA_ADMIN_ID&&user.id===process.env.ATENDA_ADMIN_ID&&
+      user.email?.trim().toLowerCase()==='hub@groupmf.com.br';
     if(action==='visit'&&req.method==='POST'){await registerAccount(user);return send(200,{admin:allowed})}
     if(!allowed)throw fault(403,'Esta área é exclusiva do proprietário da Atenda.');
     if(action==='access'&&req.method==='GET')return send(200,{admin:true});
