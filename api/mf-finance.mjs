@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { stripeClient } from '../lib/stripe-billing.mjs';
 import { billingConfig } from '../lib/subscriptions.mjs';
+import { atendaRecurring } from '../lib/mf-recurring.mjs';
 
 export default async function handler(req, res) {
   const key = process.env.MF_ATENDA_FINANCE_TOKEN;
@@ -14,6 +15,12 @@ export default async function handler(req, res) {
   try {
     if (billingConfig().environment !== 'production') return res.status(503).end();
     const stripe = stripeClient();
+    // A partial recurring result never replaces or invalidates the paid-invoice totals.
+    let timeout;
+    const recurringRead = Promise.race([
+      atendaRecurring(stripe).catch(() => null),
+      new Promise(resolve => { timeout = setTimeout(() => resolve(null), 6500); })
+    ]).finally(() => clearTimeout(timeout));
     const calendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit' });
     const month = calendar.format(new Date());
     let paidCents = 0;
@@ -31,7 +38,7 @@ export default async function handler(req, res) {
         if (paidAt && calendar.format(new Date(paidAt * 1000)) === month) monthCents += payment.amount_paid;
       }
     }
-    return res.status(200).json({ paidCents, monthCents, payments, capturedAt: new Date().toISOString() });
+    return res.status(200).json({ paidCents, monthCents, payments, capturedAt: new Date().toISOString(), recurring: await recurringRead });
   } catch {
     return res.status(503).end();
   }
