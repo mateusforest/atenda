@@ -13,7 +13,7 @@ function editor(kind,existing){
     modal(){
       if(activeForm)activeForm.isConnected=false;
       const button={type:'submit',disabled:false},status={};
-      const fields=Object.fromEntries(['title','responsible','channel','plannedDate','nextAction'].map(k=>[k,{value:''}]));
+      const fields=Object.fromEntries(['title','responsible','channel','plannedDate','plannedTime','nextAction'].map(k=>[k,{value:''}]));
       activeForm={isConnected:true,elements:fields,querySelector:s=>s==='button'?button:status};
     }
   };

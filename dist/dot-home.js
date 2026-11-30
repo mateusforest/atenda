@@ -9,6 +9,7 @@
   const categories={personal:['expense','event'],internal:['marketing','accounting','meeting']};
   const money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
   const when=new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  const marketingToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
   class DotHome extends HTMLElement{
     connectedCallback(){
       this.base='atenda.home.'+encodeURIComponent(AtendaAuth.user.id)+'/';
@@ -17,7 +18,20 @@
       this.onclick=e=>{
         const button=e.target.closest('button');if(!button)return;
         if(button.hasAttribute('data-personal-connect')){this.personalWhatsApp(button);return}
-        if(button.dataset.kind)this.addEntry(button.dataset.kind);
+        if(button.dataset.monthStep){
+          const [year,month]=this.marketingMonth.split('-').map(Number);
+          this.marketingMonth=new Date(Date.UTC(year,month-1+Number(button.dataset.monthStep),1)).toISOString().slice(0,7);
+          this.marketingDay='';
+          this.draw();
+          this.querySelector('[data-month-step="'+button.dataset.monthStep+'"]')?.focus();
+        }
+        else if(button.dataset.marketingDay){
+          this.marketingDay=button.dataset.marketingDay;
+          this.draw();
+          this.querySelector('[aria-pressed="true"][data-marketing-day]')?.focus();
+        }
+        else if(button.hasAttribute('data-plan-day'))this.addEntry('marketing',undefined,this.marketingDay);
+        else if(button.dataset.kind)this.addEntry(button.dataset.kind);
         else if(button.dataset.campaign)this.addEntry('marketing',this.doc.state.records.find(r=>r.id===button.dataset.campaign));
         else if(button.dataset.complete)this.complete(button.dataset.complete);
         else if(button.hasAttribute('data-members'))PortalSpaces.members();
@@ -176,10 +190,36 @@
       const canPlan=this.doc.canEdit!==false&&(!this.doc.allowed||this.doc.allowed.includes('marketing'));
       return `<header class="operation-heading marketing-heading"><div><h1>Marketing</h1><p class="sub">Planeje campanhas e organize suas postagens.</p></div>
         ${canPlan?'<button type="button" class="btn" data-kind="marketing">Planejar campanha</button>':''}</header>
+        ${this.marketingCalendar(rows,canPlan)}
         <section class="dh-agenda space-register marketing-register" id="space-register"><h2>Campanhas</h2>
           ${rows.length?'<ul>'+this.recordList(rows)+'</ul>':'<p class="dh-empty">Suas campanhas vão aparecer aqui.</p>'}<output role="status"></output></section>
         <details class="card pane marketing-tools"><summary>Integrações</summary><p>Conecte a IA e o Editor MF para apoiar a criação de campanhas.</p>
+          <p><strong>Instagram</strong> · Selecione Instagram no campo Canal para planejar as postagens na agenda. A publicação é feita no Instagram.</p>
           <div class="actions"><button class="btn light" data-marketing-integrations>Gerenciar integrações</button>${this.localCampaigns()}</div></details>`;
+    }
+    marketingCalendar(rows,canPlan){
+      const today=marketingToday();
+      this.marketingMonth||=today.slice(0,7);
+      this.marketingDay||=today.startsWith(this.marketingMonth)?today:this.marketingMonth+'-01';
+      const [year,month]=this.marketingMonth.split('-').map(Number);
+      const first=new Date(Date.UTC(year,month-1,1));
+      const label=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(first);
+      const posts=new Map();
+      for(const row of rows){
+        if(row.plannedDate?.startsWith(this.marketingMonth)){
+          if(!posts.has(row.plannedDate))posts.set(row.plannedDate,[]);
+          posts.get(row.plannedDate).push(row);
+        }
+      }
+      const cells=Array.from({length:new Date(Date.UTC(year,month,0)).getUTCDate()},(_,index)=>{
+        const day=index+1,date=this.marketingMonth+'-'+String(day).padStart(2,'0'),count=posts.get(date)?.length||0;
+        return `<button type="button" data-marketing-day="${date}" aria-pressed="${date===this.marketingDay}" aria-label="${date.split('-').reverse().join('/')}, ${count} publicações">${day}${count?'<small>'+count+'</small>':''}</button>`;
+      }).join('');
+      const scheduled=(posts.get(this.marketingDay)||[]).slice().sort((a,b)=>(a.plannedTime||'').localeCompare(b.plannedTime||''));
+      return `<section class="card pane marketing-calendar"><div class="marketing-calendar-head"><div><h2>Agenda de publicações</h2><p>${esc(label)}</p></div><div class="actions"><button class="btn light" type="button" data-month-step="-1" aria-label="Mês anterior">‹</button><button class="btn light" type="button" data-month-step="1" aria-label="Próximo mês">›</button></div></div>
+        <div class="marketing-days">${['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(day=>'<span>'+day+'</span>').join('')}${'<span aria-hidden="true"></span>'.repeat(first.getUTCDay())}${cells}</div>
+        <div class="marketing-calendar-head"><h3>${this.marketingDay.split('-').reverse().join('/')}</h3>${canPlan?'<button class="btn light" type="button" data-plan-day>Planejar para este dia</button>':''}</div>
+        ${scheduled.length?'<ul class="marketing-scheduled">'+scheduled.map(row=>'<li><strong>'+esc(row.title)+'</strong><small>'+esc([row.plannedTime,row.channel,row.done?'Concluída':'Programada'].filter(Boolean).join(' · '))+'</small></li>').join('')+'</ul>':'<p class="muted">Nenhuma publicação programada.</p>'}</section>`;
     }
     localCampaigns(){
       return ['localhost','127.0.0.1','[::1]'].includes(location.hostname)?'<a class="btn light" href="/editor-mf-local">Campanhas com Editor MF</a>':'';
@@ -188,18 +228,18 @@
       return rows.map(row=>{
         const job=work[row.kind],detail=row.kind==='expense'?money.format(row.amount):row.date?when.format(new Date(row.date)):'';
         return '<li><div><small>'+job.name+'</small><strong>'+esc(row.title)+'</strong>'+(row.kind==='marketing'?['Responsável','Canal','Data prevista','Próxima ação'].map((label,i)=>{
-          const value=[row.responsible,row.channel,row.plannedDate?.split('-').reverse().join('/'),row.nextAction][i];
+          const value=[row.responsible,row.channel,[row.plannedDate?.split('-').reverse().join('/'),row.plannedTime].filter(Boolean).join(' às '),row.nextAction][i];
           return value?'<small>'+label+' · '+esc(value)+'</small>':'';
         }).join(''):'')+'</div>'+(row.kind==='marketing'&&this.doc.canEdit!==false?'<button class="link" data-campaign="'+esc(row.id)+'" aria-label="Editar campanha '+esc(row.title)+'">Editar</button>':'')+
           (detail?'<span>'+esc(detail)+'</span>':'')+(row.remindAt&&!row.done?'<small>Lembrete pelo WhatsApp · '+esc(when.format(new Date(row.remindAt)))+'</small>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':this.doc.canEdit===false?'':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
       }).join('');
     }
-    addEntry(kind,existing){
+    addEntry(kind,existing,plannedDate){
       if(!categories[this.mode]?.includes(kind))return;
       const job=work[kind];
       const id=existing?.id||crypto.randomUUID();
       let revision=this.doc.rev;
-      const campaignFields=kind==='marketing'?[['Responsável','responsible','text',120],['Canal','channel','text',80],['Data prevista','plannedDate','date',10],['Próxima ação','nextAction','text',500]].map(([label,key,type,max])=>'<label class="field">'+label+'<input name="'+key+'" type="'+type+'" maxlength="'+max+'" value="'+esc(existing?.[key]||'')+'"></label>').join(''):'';
+      const campaignFields=kind==='marketing'?[['Responsável','responsible','text',120],['Canal','channel','text',80],['Data prevista','plannedDate','date',10],['Horário de Brasília','plannedTime','time',5],['Próxima ação','nextAction','text',500]].map(([label,key,type,max])=>'<label class="field">'+label+'<input name="'+key+'" type="'+type+'" maxlength="'+max+'" value="'+esc(existing?.[key]||(key==='plannedDate'?plannedDate||'':''))+'"'+(key==='channel'?' list="marketing-channels"':'')+'></label>').join('')+'<datalist id="marketing-channels"><option value="Instagram"><option value="WhatsApp"><option value="Facebook"></datalist>':'';
       modal(existing?'Editar campanha':job.action,'<form class="stack dh-form" data-entry-kind="'+kind+'"><label class="field">'+job.field+'<input name="title" required maxlength="180" placeholder="Ex.: '+job.example+'"></label>'+
         campaignFields+(kind==='expense'?'<label class="field">Valor (R$)<input name="amount" inputmode="decimal" required maxlength="17" placeholder="0,00"></label>':'')+
         (job.scheduled?'<label class="field">Data e hora<input name="date" type="datetime-local" required></label>':'')+
@@ -230,14 +270,17 @@
         button.disabled=false;
       };
       if(existing)form.elements.title.value=existing.title;
-      form.oninput=e=>e.target.setCustomValidity('');
+      form.oninput=e=>{e.target.setCustomValidity('');form.elements.plannedDate?.setCustomValidity('')};
       form.onsubmit=async e=>{
         e.preventDefault();
         if(button.disabled||button.type==='button')return;
         const fields=form.elements,title=fields.title.value.trim();
         if(!title){fields.title.setCustomValidity('Informe uma descrição.');fields.title.reportValidity();return}
         const row={id,kind,title,created:Date.now(),done:false};
-        if(kind==='marketing')for(const key of ['responsible','channel','plannedDate','nextAction'])row[key]=fields[key].value;
+        if(kind==='marketing'){
+          for(const key of ['responsible','channel','plannedDate','plannedTime','nextAction'])row[key]=fields[key].value;
+          if(row.plannedTime&&!row.plannedDate){fields.plannedDate.setCustomValidity('Escolha a data da publicação.');fields.plannedDate.reportValidity();return}
+        }
         if(fields.amount){
           const raw=fields.amount.value.trim();
           const value=Number(raw.replace(',','.'));
@@ -260,6 +303,7 @@
         if(!this.isConnected)return;
         const stillOpen=active();
         if(stillOpen)dialog.close();
+        if(this.marketingOnly&&row.plannedDate){this.marketingMonth=row.plannedDate.slice(0,7);this.marketingDay=row.plannedDate}
         this.draw();
         if(stillOpen)this.querySelector('[data-kind="'+kind+'"]')?.focus();
       };

@@ -1,10 +1,18 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {prepare,enrollPix,reconcilePix,dueDate,billingConfig} from '../lib/subscriptions.mjs';
+import {prepare,enrollPix,reconcilePix,dueDate,billingConfig,configuredTeamSeats,quote} from '../lib/subscriptions.mjs';
+import {models} from '../dist/agent-models.mjs';
 import {cardCheckout,verifyNotice,signForm,cardNotice} from '../lib/lyra.mjs';
 import {lunaReply} from '../lib/luna.mjs';
 
 const order={method:'pix',seats:2,amount:68000,accepted:true,name:'Teste Fictício',document:'12345678901'};
+test('a quantidade no checkout segue os Dots padrão cadastrados',()=>{
+  assert.equal(configuredTeamSeats(),1);
+  const premium=models.findIndex(model=>model.premium);
+  const seats=configuredTeamSeats([{model:0},{model:1,licensed:false},{model:2,archived:true},{model:premium}]);
+  assert.equal(seats,2);
+  assert.equal(quote(seats),68000);
+});
 test('o valor e a autorização vêm do contrato calculado no servidor',()=>{
   assert.throws(()=>prepare({...order,amount:1},'teste@example.invalid'),{status:400});
   assert.throws(()=>prepare({...order,accepted:false},'teste@example.invalid'),{status:400});

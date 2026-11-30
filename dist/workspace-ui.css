@@ -454,3 +454,20 @@ dot-home .dh-jobs.space-actions {margin:16px 0 0}
 .dot-slot small {display:block;margin-top:3px;color:var(--secondary)}
 .dot-slot-icon {flex:0 0 42px;line-height:42px;text-align:center;border-radius:14px;background:var(--color-surface);font-size:1.4rem}
 .dot-extra-team {margin-top:24px}
+.client-row .record-end{display:grid;justify-items:end;gap:4px;text-align:right}
+.client-row .record-end small{font-variant-numeric:tabular-nums;white-space:nowrap}
+.client-space #ws-rows .client-row:hover{background:var(--color-surface-soft)}
+.marketing-calendar{display:grid;gap:14px;margin-bottom:16px}
+.marketing-calendar-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.marketing-calendar-head :is(h2,h3,p),.marketing-calendar>p{margin:0}
+.marketing-calendar-head p{color:var(--color-ink-2)}
+.marketing-calendar-head p::first-letter{text-transform:uppercase}
+.marketing-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.marketing-days>span{color:var(--color-ink-2);font-size:var(--text-sm)}
+.marketing-days button{display:grid;place-content:center;min-height:44px;border:1px solid var(--color-line);border-radius:9px;font-variant-numeric:tabular-nums}
+.marketing-days button:hover{background:var(--color-surface-tint)}
+.marketing-days button[aria-pressed=true]{background:var(--color-brand);color:white}
+.marketing-days button small{font-size:var(--text-xs);line-height:1;color:inherit}
+.marketing-scheduled{list-style:none;padding:0;margin:0}
+.marketing-scheduled li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:10px 0;border-top:1px solid var(--color-line)}
+.marketing-scheduled small{color:var(--color-ink-2)}

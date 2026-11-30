@@ -5,10 +5,9 @@ const invoiceStates={ATIVA:'Agendada',CRIADA:'Criada',CONCLUIDA:'Paga',REJEITADA
 class AtendaPlans extends HTMLElement {
   connectedCallback(){
     this.innerHTML=`<section class="plan-grid" aria-label="Planos da Atenda">
-      <article class="plan-card"><h2>Pessoal básico</h2><strong>Grátis</strong><p>Agenda e registro manual de despesas.</p></article>
-      <article class="plan-card"><h2>Pessoal com Dot</h2><strong>R$ 89,90/mês</strong><p>Um assistente para agenda, despesas e lembretes. <b>Cada Dot extra custa R$ 39,90/mês.</b></p><p>Com dois Dots: R$ 129,80/mês.</p><small>Franquia prevista: 300 respostas, 60 minutos de áudio e 100 automações/mês. Cada Dot extra ou reforço avulso de R$ 19,90 acrescenta 150 respostas, 30 minutos e 50 automações.</small><p><b>Em preparação · sem cobrança</b></p></article>
-      <article class="plan-card"><h2>Empresa</h2><strong>R$ 490/mês</strong><p>Um Dot padrão e planejamento de campanhas de Marketing. <b>Cada Dot padrão extra custa R$ 190/mês.</b></p><p>Com dois Dots padrão: R$ 680/mês.</p><small>Franquia mensal: 3.000 respostas, 300 minutos de áudio e 1.000 automações. Cada Dot extra soma 1.000 respostas, 100 minutos e 300 automações.</small></article>
-      <article class="plan-card"><h2>Captação Ativa</h2><strong>+ R$ 390/mês</strong><p>Adicional do Empresa com um Dot dedicado, uma campanha ativa e até 300 contatos únicos autorizados por mês.</p><p>Empresa + Captação: R$ 880/mês. A equipe comercial libera o adicional. Solicite a ativação em Captação e Leads.</p></article>
+      <article class="plan-card"><h2>Pessoal</h2><strong>Grátis</strong><p>Agenda e registro de despesas. Escolha o espaço Pessoal no cadastro.</p></article>
+      <article class="plan-card plan-card-company"><h2>Empresa</h2><strong>R$ 490/mês</strong><p>1 Dot padrão, 1 WhatsApp e planejamento de campanhas.</p><p><b>R$ 190/mês</b> por Dot padrão adicional.</p><details><summary>Franquia mensal</summary><small>3.000 respostas, 300 minutos de áudio e 1.000 automações. Cada Dot extra soma 1.000 respostas, 100 minutos e 300 automações.</small></details></article>
+      <article class="plan-card"><h2>Adicional da Empresa</h2><strong>Captação Ativa</strong><p><b>+ R$ 390/mês</b> com Dot dedicado, uma campanha ativa e até 300 contatos autorizados por mês.</p></article>
     </section>`;
   }
 }
@@ -103,7 +102,7 @@ class AtendaSubscription extends HTMLElement {
     this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:'resume',id:s.id,offer:s.resumeOffer,confirmed:true});
     this.content.querySelector('[data-back]').onclick=()=>this.run();
   }
-  async show({subscription:s,config,basePrice,extraPrice,stripeCheckout,capacity}){
+  async show({subscription:s,config,basePrice,extraPrice,stripeCheckout,capacity,configuredSeats}){
     this.checkout?.destroy();this.checkout=null;
     this.content.replaceChildren();
     const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;this.content.append(el);return el};
@@ -116,6 +115,10 @@ class AtendaSubscription extends HTMLElement {
       const seats=document.createElement('p');seats.textContent=s.seats+(s.seats===1?' agente incluído':' agentes no plano')+' · 1 número de WhatsApp';
       const plan=document.createElement('small');plan.className='plan-label';plan.textContent='Plano mensal';
       summary.append(plan,state,amount,seats);
+      if(s.status==='authorized'&&Number.isInteger(configuredSeats)){
+        const team=document.createElement('small');team.textContent='Equipe: '+configuredSeats+' Dots padrão configurados.';
+        summary.append(team);
+      }
       if(s.awaitingFirstPayment)state.textContent='Aguardando o primeiro pagamento';
       if(s.cancelAt){
         state.textContent='Cancelamento agendado';
@@ -208,46 +211,34 @@ class AtendaSubscription extends HTMLElement {
     }
     const form=add('form','');form.className='order';
     form.innerHTML=`
-      <section class="summary"><h2>Contratar Empresa</h2><p>Portal Atenda, um número de WhatsApp e um agente de atendimento.</p>
+      <section class="summary"><h2>Contratar Empresa</h2><p>A primeira contratação considera os Dots padrão da equipe, inclusive rascunhos. <a href="/portal#agentes">Ver equipe</a></p>
         <div class="price-line"><span>Mensalidade base</span><strong data-base></strong></div>
-        <div class="price-line"><label for="seats">Agentes adicionais</label><div class="seat-control"><button type="button" data-less aria-label="Diminuir agentes adicionais">−</button><input id="seats" name="extra" type="number" min="0" max="99" step="1" value="0" required><button type="button" data-more aria-label="Aumentar agentes adicionais">+</button></div></div>
-        <small data-extra></small>
         <p class="seat-count" data-count aria-live="polite"></p>
         <div class="total"><span>Total por mês</span><strong data-total></strong></div>
+        <div class="checkout-addon"><h3>Captação Ativa</h3><strong>+ R$ 390/mês</strong><p>Dot dedicado incluído. A ativação é feita pela equipe comercial.</p><a href="/portal?adicional=captacao#agentes">Ver Captação e Leads</a></div>
       </section>
       <section class="payment"><h2>Pagamento</h2><p>A assinatura é mensal. Você pode cancelar as próximas cobranças pelo portal.</p>
         <p data-availability role="status"></p>
         <label data-consent><input name="consent" type="checkbox"> Autorizo a cobrança recorrente do total indicado.</label>
         <button class="btn" type="submit"></button>
       </section>`;
-    const {extra,consent}=form.elements, submit=form.querySelector('[type=submit]');
-    const previous=sessionStorage.getItem('atenda.checkout.extra');
-    if(previous!==null&&/^\d{1,2}$/.test(previous))extra.value=previous;
+    const {consent}=form.elements, submit=form.querySelector('[type=submit]');
+    const valid=Number.isInteger(configuredSeats)&&configuredSeats>=1&&configuredSeats<=100;
+    const extra=valid?configuredSeats-1:0;
+    const amount=basePrice+extraPrice*extra;
     form.querySelector('[data-base]').textContent=billingMoney(basePrice);
-    form.querySelector('[data-extra]').textContent=billingMoney(extraPrice)+' por Dot padrão adicional ao mês';
+    form.querySelector('[data-count]').textContent=this.guest?'Entre para consultar os Dots da sua empresa.':valid?configuredSeats+' Dots padrão · 1 incluído'+(extra?' + '+extra+' adicionais':''):'Não foi possível conferir a quantidade de Dots.';
+    form.querySelector('[data-total]').textContent=valid?billingMoney(amount):'Após entrar';
     form.querySelector('[data-availability]').textContent=config.stripe?'Escolha o meio de pagamento no formulário seguro da Stripe.':'A contratação estará disponível após a ativação da Stripe pela Atenda.';
     consent.required=!this.guest&&config.stripe;
     form.querySelector('[data-consent]').hidden=!consent.required;
     submit.textContent=this.guest?'Entrar na minha conta':config.stripe?'Continuar para pagamento':'Aguardando ativação';
-    const update=()=>{
-      consent.checked=false;
-      const n=extra.valueAsNumber;
-      const valid=Number.isInteger(n)&&n>=0&&n<=99;
-      submit.disabled=!valid||(!this.guest&&!config.stripe);
-      form.querySelector('[data-total]').textContent=valid?billingMoney(basePrice+extraPrice*n):'—';
-      form.querySelector('[data-count]').textContent=valid?(n===0?'1 agente no total · incluído':(n+1)+' agentes no total · 1 incluído + '+n+(n===1?' adicional':' adicionais')):'';
-      form.querySelector('[data-less]').disabled=valid&&n===0;
-      form.querySelector('[data-more]').disabled=valid&&n===99;
-    };
-    extra.oninput=update;update();
-    form.querySelector('[data-less]').onclick=()=>{extra.stepDown();update()};
-    form.querySelector('[data-more]').onclick=()=>{extra.stepUp();update()};
+    submit.disabled=!this.guest&&(!valid||!config.stripe);
     form.onsubmit=e=>{
       e.preventDefault();
       if(submit.disabled)return;
-      sessionStorage.setItem('atenda.checkout.extra',extra.value);
       if(this.guest){location.assign('/login?next=checkout');return}
-      this.run({op:'start',method:'stripe',seats:1+extra.valueAsNumber,amount:basePrice+extraPrice*extra.valueAsNumber,accepted:consent.checked});
+      this.run({op:'start',method:'stripe',seats:configuredSeats,amount,accepted:consent.checked});
     };
   }
 }

@@ -499,6 +499,12 @@ window.startCompanyPortal=async ()=>{
  teamStore=connectedTeam;
  data.team=teamStore.team;data.teamOnServer=true;save();
  if(location.hash==='#marketing')go('marketing');else if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else if(location.hash==='#conversas')go('chat');else render();
+ const entry=new URL(location.href);
+ if(page==='agent'&&entry.searchParams.get('adicional')==='captacao'){
+  entry.searchParams.delete('adicional');history.replaceState(null,'',entry);
+  const capture=data.team.find(dot=>!dot.archived&&models[dot.model]?.premium);
+  if(capture)openCapture(capture.id);else chooseModel(false,true);
+ }
 Empresa.init().then(()=>{
   if(linkedChat && page==='home') openWhatsAppInbox('team',{jid:linkedChat[1]+'@'+linkedChat[2],name:linkedChat[1]});
   if(page==='home')welcomeCompany();

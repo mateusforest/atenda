@@ -3,6 +3,22 @@ import {expect,test} from './editor-fixture.mjs';
 
 test.use({whatsappMode:'mock',portalReceipt:'editor-sale-message'});
 
+test('checkout confirma o total dos Dots cadastrados e mostra a opção de Captação',async({page})=>{
+  await page.addInitScript(()=>sessionStorage.setItem('atenda.conta',JSON.stringify({access_token:'fixture',expires_at:Date.now()/1000+600})));
+  let order;
+  await page.route('**/api/billing',route=>{
+    if(route.request().method()==='POST')order=route.request().postDataJSON();
+    return route.fulfill({json:{config:{stripe:true},basePrice:49000,extraPrice:19000,configuredSeats:3}});
+  });
+  await page.goto('/checkout');
+  await expect(page.getByText('3 Dots padrão · 1 incluído + 2 adicionais')).toBeVisible();
+  await expect(page.locator('[data-total]')).toHaveText(/870,00/);
+  await expect(page.getByRole('link',{name:'Ver Captação e Leads'})).toHaveAttribute('href','/portal?adicional=captacao#agentes');
+  await page.getByRole('checkbox',{name:/Autorizo/}).check();
+  await page.getByRole('button',{name:'Continuar para pagamento'}).click();
+  await expect.poll(()=>order).toMatchObject({op:'start',seats:3,amount:87000,accepted:true});
+});
+
 test('login e cadastro aplicam a tipografia e a cor do botão principal',async({page})=>{
   for(const [path,label] of [['/login','Entrar'],['/cadastro','Criar conta']]){
     await page.goto(path);
@@ -93,8 +109,12 @@ test('nova empresa configura um Dot, abre o QR e chega ao Marketing',async({page
   const campaign=page.getByRole('dialog');
   await campaign.getByLabel('Campanha',{exact:true}).fill('Campanha de teste');
   await campaign.getByLabel('Canal',{exact:true}).fill('Instagram');
+  await campaign.getByLabel('Data prevista').fill('2026-12-12');
+  await campaign.getByLabel('Horário de Brasília').fill('14:30');
   await campaign.getByRole('button',{name:'Salvar',exact:true}).click();
-  await expect(page.getByText('Campanha de teste',{exact:true})).toBeVisible();
+  const calendar=page.locator('.marketing-calendar');
+  await expect(calendar.getByText('Campanha de teste',{exact:true})).toBeVisible();
+  await expect(calendar.getByText(/14:30 · Instagram/)).toBeVisible();
   await page.reload();
   await expect(page.getByText('Canal · Instagram')).toBeVisible();
   if(await menu.isVisible())await menu.click();

@@ -103,7 +103,7 @@ function teamPage(){
     (dots.length?'<div class="team-grid">'+dots.map(teamCard).join('')+'</div>':'<p class="muted">'+(showArchivedDots?'Nenhum Dot arquivado.':'Adicione um agente para montar sua equipe.')+'</p>');
 }
 function filterDots(value){showArchivedDots=value;render()}
-function chooseModel(additional=false){
+function chooseModel(additional=false,onlyCapture=false){
   const premium=models.findIndex(m=>m.premium);
   const tile=i=>'<button type="button" class="dot-model '+(models[i].premium?'premium':'')+'" data-model="'+i+'">'+dotAvatar({model:i})+
     '<span>'+(models[i].premium?'<small>Captação Ativa · + R$ 390/mês</small>':'')+'<strong>'+esc(modelLabel(i))+'</strong><span>'+esc(models[i].description)+'</span></span></button>';
@@ -115,8 +115,8 @@ function chooseModel(additional=false){
     return '<section><h3>'+label+'</h3><div class="dot-model-grid">'+ids.map(tile).join('')+'</div></section>';
   });
   if(additional&&!availableDotCount())return;
-  modal(additional?'Contratar Dot adicional':'Adicionar agente','<div class="dot-library">'+
-    (additional?'<p>Escolha a função. Você confere a cobrança de hoje e a próxima mensalidade antes de confirmar.</p>':tile(premium))+sections.join('')+'<section><h3>Monte o seu</h3>'+tile(customModel)+'</section></div>');
+  modal(onlyCapture?'Captação Ativa':additional?'Contratar Dot adicional':'Adicionar agente','<div class="dot-library">'+
+    (onlyCapture?tile(premium):(additional?'<p>Escolha a função. Você confere a cobrança de hoje e a próxima mensalidade antes de confirmar.</p>':tile(premium))+sections.join('')+'<section><h3>Monte o seu</h3>'+tile(customModel)+'</section>')+'</div>');
   dc.querySelector('.dot-library').onclick=async e=>{
     const b=e.target.closest('[data-model]');if(!b||b.disabled)return;
     for(const option of dc.querySelectorAll('[data-model]'))option.disabled=true;

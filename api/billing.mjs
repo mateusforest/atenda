@@ -4,9 +4,10 @@ import {reduceSeat,seatAvailability} from '../lib/stripe-seats.mjs';
 import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import QRCode from 'qrcode';
-import {basePrice,extraPrice,awaitingFirstPayment,billingConfig,stripePublishableKey,prepare,reconcilePix,problem,todayBR} from '../lib/subscriptions.mjs';
+import {basePrice,extraPrice,awaitingFirstPayment,billingConfig,stripePublishableKey,prepare,reconcilePix,problem,todayBR,configuredTeamSeats} from '../lib/subscriptions.mjs';
 import {sicredi} from '../lib/sicredi.mjs';
 import {verifyNotice,cardNotice,cancelCard} from '../lib/lyra.mjs';
+import {readWorkspace} from '../lib/workspace-blob.mjs';
 
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export async function userOf(req){
@@ -101,6 +102,7 @@ export default async function billing(req,res){
     let path=pointer?root+'contracts/'+pointer.data.id+'.json':null, current=path?await read(path):null;
     if(pointer&&(!current||current.data.owner!==user.id))throw problem(409,'Vínculo da assinatura inconsistente.');
     let s=current?.data,etag=current?.etag;
+    const configuredSeats=configuredTeamSeats((await readWorkspace('empresas/'+user.id+'/agentes.json'))?.state.team);
     let stripeCheckout;
     const save=async()=>{etag=await write(path,s,etag)};
     if(s&&!s.enrolled){s.enrolled=true;await save()}
@@ -118,6 +120,7 @@ export default async function billing(req,res){
       if(order?.op==='start'){
         if(order.method!=='stripe'||!cfg.stripe)throw problem(503,'Este meio de pagamento aguarda habilitação.');
         if(s&&!['canceled','expired','rejected'].includes(s.status))throw problem(409,'Já existe uma contratação em andamento nesta conta.');
+        if(order.seats!==configuredSeats)throw problem(409,'Sua equipe mudou. Atualize o checkout para conferir o novo total.');
         const request=prepare(order,user.email);
         s={...request.subscription,owner:user.id,ownerEmail:user.email,enrolled:false};
         path=root+'contracts/'+s.id+'.json';etag=undefined;
@@ -165,7 +168,7 @@ export default async function billing(req,res){
       if(before!==JSON.stringify(s))await save();
     }
     const capacity=s?.method==='stripe'&&s.status==='authorized'?await seatAvailability(user,s):undefined;
-    send(200,{config:cfg,basePrice,extraPrice,subscription:await publicInfo(s),capacity,stripeCheckout});
+    send(200,{config:cfg,basePrice,extraPrice,subscription:await publicInfo(s),configuredSeats,capacity,stripeCheckout});
   }catch(e){
     if(e.type==='StripeInvalidRequestError'||e.type==='StripePermissionError'){
       const requestId=/^req_[a-zA-Z0-9]+$/.test(e.requestId)?e.requestId:'';
