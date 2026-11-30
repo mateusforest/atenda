@@ -61,7 +61,7 @@ class AtendaWhatsApp extends HTMLElement {
         stopped: 'A sessão está parada.',
         waiting: 'Aguardando o QR do WhatsApp…',
         pairing: 'Exiba este código em outra tela. No celular do número, abra WhatsApp → Aparelhos conectados → Conectar aparelho e escaneie o QR.',
-        offline: 'O WhatsApp está desconectado no Windows.',
+        offline: 'O WhatsApp está desconectado. Gere um novo QR Code para conectar o número.',
         connected: 'Conectado'
       };
       this.historyLabel.hidden = account || !['missing','stopped'].includes(result.state);
@@ -96,7 +96,7 @@ customElements.define('atenda-whatsapp', AtendaWhatsApp);
 
 class AutomaticReplies extends HTMLElement {
   async connectedCallback(){
-    this.innerHTML='<h2>Respostas automáticas com Luna</h2><p role="status">Consultando o agente do número…</p><label class="field">Agente do WhatsApp<select></select></label><div class="actions"><button class="btn" data-enable disabled>Ativar respostas automáticas</button><button class="btn light" data-pause hidden>Pausar respostas</button></div>';
+    this.innerHTML='<h2>Respostas automáticas com Luna</h2><p role="status">Consultando o agente do número…</p><p class="muted">Para testar sem falar com clientes, use um número de teste. Conecte pelo QR Code, ative o Dot e envie uma mensagem de outro número seu. Confira em Conversas se a resposta apareceu e se um pedido para falar com a equipe entrou na fila.</p><label class="field">Agente do WhatsApp<select></select></label><div class="actions"><button class="btn" data-enable disabled>Ativar respostas automáticas</button><button class="btn light" data-pause hidden>Pausar respostas</button></div>';
     const select=this.querySelector('select'),enable=this.querySelector('[data-enable]'),pause=this.querySelector('[data-pause]'),message=this.querySelector('p');
     for(const a of data.team.filter(a=>a.licensed&&!a.paused&&!a.archived&&(!selectedWhatsApp||selectedWhatsApp===a.id)))select.add(new Option(a.name,a.id));
     const paint=result=>{
@@ -105,7 +105,7 @@ class AutomaticReplies extends HTMLElement {
       data.publishedAgent=result.agent;save();
       enable.textContent=result.officeVersion?'Substituir mesa por agente único':result.enabled?'Publicar configuração do agente':'Ativar respostas automáticas';
       pause.hidden=!result.enabled;enable.disabled=!select.value;
-      message.textContent=(result.enabled?result.name+' responde às novas mensagens.':'O envio automático está pausado.')+' '+(result.host==='Windows'?'O número está conectado neste Windows e precisa dele ligado.':(result.host==='Meta / Vercel'?'O atendimento usa a API da Meta na Vercel. Você pode desligar o computador.':'O conector roda no servidor.'))+(result.issue?' '+result.issue:'');
+      message.textContent=(result.enabled?(result.name||'Dot')+' configurado para responder. A entrega só é confirmada quando a resposta aparece na conversa.':'As respostas automáticas estão pausadas. O número pode estar conectado mesmo assim.')+' '+(result.host==='Windows'?'O número está conectado neste Windows e precisa dele ligado.':(result.host==='Meta / Vercel'?'O atendimento usa a API da Meta na Vercel. Você pode desligar o computador.':'O conector roda no servidor.'))+(result.issue?' '+result.issue:'');
     };
     const change=async mode=>{
       enable.disabled=pause.disabled=true;
@@ -184,8 +184,8 @@ class WhatsAppSessionIndicator extends HTMLElement {
   paint({state, message, canPair}) {
     const info = {
       checking:['Verificando', 'Consultando a conexão do número.'],
-      connected:['Ativo', 'Número conectado ao WhatsApp.'],
-      offline:['Inativo', 'O número está desconectado do WhatsApp.'],
+      connected:['Conectado', 'Número conectado ao WhatsApp. Confira abaixo se as respostas automáticas do Dot estão ativas.'],
+      offline:['Desconectado', 'O número não está conectado ao WhatsApp. Nenhuma resposta automática será enviada por este canal enquanto ele estiver desconectado.'],
       unknown:['Indisponível', message || 'Não foi possível confirmar a conexão.']
     };
     if (!Object.hasOwn(info, state)) state = 'unknown';

@@ -6,9 +6,9 @@ class AtendaPlans extends HTMLElement {
   connectedCallback(){
     this.innerHTML=`<section class="plan-grid" aria-label="Planos da Atenda">
       <article class="plan-card"><h2>Pessoal básico</h2><strong>Grátis</strong><p>Agenda e registro manual de despesas.</p></article>
-      <article class="plan-card"><h2>Pessoal com Dot</h2><strong>R$ 89,90/mês</strong><p>Um assistente para agenda, despesas e lembretes. <b>Cada Dot extra custa R$ 39,90/mês.</b></p><p>Com dois Dots: R$ 129,80/mês.</p><small>Franquia prevista: 300 respostas, 60 minutos de áudio e 100 automações/mês. Cada Dot extra ou reforço avulso de R$ 19,90 acrescenta 150 respostas, 30 minutos e 50 automações.</small><p><b>Em preparação · sem cobrança</b></p></article>
-      <article class="plan-card"><h2>Empresa</h2><strong>R$ 490/mês</strong><p>Um Dot padrão e planejamento de campanhas de Marketing. <b>Cada Dot padrão extra custa R$ 190/mês.</b></p><p>Com dois Dots padrão: R$ 680/mês.</p><small>Franquia mensal: 3.000 respostas, 300 minutos de áudio e 1.000 automações. Cada Dot extra soma 1.000 respostas, 100 minutos e 300 automações.</small></article>
-      <article class="plan-card"><h2>Captação Ativa</h2><strong>+ R$ 390/mês</strong><p>Adicional do Empresa com um Dot dedicado, uma campanha ativa e até 300 contatos únicos autorizados por mês.</p><p>Empresa + Captação: R$ 880/mês. A equipe comercial libera o adicional. Solicite a ativação em Captação e Leads.</p></article>
+      <article class="plan-card"><h2>Pessoal com Dot</h2><strong>R$ 89,90/mês</strong><p>Um assistente para agenda, despesas e lembretes. <b>Cada Dot extra custa R$ 39,90/mês.</b></p><p>Com dois Dots: R$ 129,80/mês.</p><p><b>Em preparação · sem cobrança</b></p><small>Os limites de uso serão divulgados quando o plano estiver disponível.</small></article>
+      <article class="plan-card"><h2>Empresa</h2><strong>R$ 490/mês</strong><p>Um Dot padrão e planejamento de campanhas de Marketing. <b>Cada Dot padrão extra custa R$ 190/mês.</b></p><p>Com dois Dots padrão: R$ 680/mês.</p><small>O Dot funciona com os limites de consumo mostrados no portal. A franquia por respostas, áudio e automações ainda não está disponível.</small></article>
+      <article class="plan-card"><h2>Captação Ativa</h2><strong>Em piloto</strong><p>Dot dedicado a campanhas com contatos que autorizaram o recebimento.</p><p>Não faz parte da contratação do plano Empresa por este checkout.</p></article>
     </section>`;
   }
 }
