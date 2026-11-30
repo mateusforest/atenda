@@ -1,0 +1,76 @@
+import {models} from '../dist/agent-models.mjs';
+import {expect,test} from './editor-fixture.mjs';
+
+test.use({whatsappMode:'mock',portalReceipt:'editor-sale-message'});
+
+for(const [choice,space] of [['Para mim','personal'],['Para minha empresa','company']]){
+  test(`cadastro local escolhe ${space} e dispensa CPF e CNPJ`,async({page})=>{
+    let signup;
+    await page.route('**/api/admin?action=signup',route=>{signup=route.request().postDataJSON();return route.fulfill({json:{accepted:true}})});
+    await page.goto('/cadastro');
+    await page.getByLabel('Seu nome').fill('Pessoa de teste');
+    await page.getByLabel('E-mail',{exact:true}).fill('primeiro-acesso@example.test');
+    await page.getByLabel('Senha',{exact:true}).fill('Senha-ficticia-2026');
+    await page.getByLabel('Confirmar senha').fill('Senha-ficticia-2026');
+    await expect(page.getByLabel(/CPF|CNPJ/)).toHaveCount(0);
+    await page.getByRole('button',{name:'Criar conta',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Como você quer usar a Atenda?'})).toBeVisible();
+    await page.getByRole('button',{name:new RegExp(choice)}).click();
+    await expect(page.getByRole('heading',{name:'Confira seu e-mail'})).toBeVisible();
+    expect(signup).toMatchObject({name:'Pessoa de teste',spaces:{space,customer:true,internal:true}});
+  });
+}
+
+test('nova empresa configura um Dot, abre o QR e chega ao Marketing',async({page},testInfo)=>{
+  const owner='11ddbf63-56e7-4fe5-a672-82100dbc0328';
+  let changes=0;
+  const state={profile:{company:'',about:''},records:[],endpoints:[],sections:[]};
+  await page.route('**/auth/v1/user',route=>route.fulfill({json:{id:owner,email:'nova@example.test',user_metadata:{atenda_quick_start:true}}}));
+  await page.route('**/api/workspace*',route=>{
+    const query=new URL(route.request().url()).searchParams;
+    const action=query.get('action');
+    if(action==='spaces'&&query.get('scope')==='preferences')return route.fulfill({json:{state:{space:'company',customer:true,internal:true}}});
+    if(action==='spaces'&&query.get('scope')==='internal')return route.fulfill({json:{state:{records:[]},allowed:['marketing'],canEdit:true,rev:1}});
+    if(action==='agents')return route.fulfill({json:{rev:1,team:[{id:owner,model:0,name:'Atendimento',goal:models[0].goal,greeting:models[0].greeting,licensed:true}]}});
+    if(action)return route.continue();
+    if(route.request().method()==='POST'){
+      const {value}=route.request().postDataJSON();
+      expect(Object.keys(value).sort()).toEqual(['about','company']);
+      state.profile={...state.profile,...value};changes++;
+    }
+    return route.fulfill({json:{rev:String(changes),email:'nova@example.test',state}});
+  });
+  await page.route('**/api/inbox?view=pairing',route=>route.fulfill({json:{state:'pairing',qr:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQLsAAAAASUVORK5CYII='}}));
+  await page.goto('/portal');
+  await page.getByLabel('Nome da empresa').fill('Loja de teste');
+  await page.getByLabel('O que sua empresa faz?').fill('Vendemos produtos e atendemos pelo WhatsApp.');
+  await page.screenshot({path:testInfo.outputPath('configuracao-da-empresa.png'),fullPage:true});
+  await page.getByRole('button',{name:'Salvar e conectar WhatsApp'}).click();
+  await expect(page.getByRole('img',{name:'QR Code de pareamento do WhatsApp'})).toBeVisible();
+  await page.getByRole('button',{name:'Fechar',exact:true}).click();
+  const menu=page.getByRole('button',{name:'Menu',exact:true});
+  if(await menu.isVisible())await menu.click();
+  await page.locator('#nav').getByRole('button',{name:'Meu Dot'}).click();
+  await expect(page.getByRole('button',{name:'Configurar Dot'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Adicionar Dot'})).toHaveCount(0);
+  await page.goto('/portal');
+  await page.getByRole('button',{name:'Planejar campanha',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Rotinas internas'})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Planejar campanha/})).toBeVisible();
+  expect(changes).toBe(1);
+});
+
+test('conta existente mantém sua equipe e não refaz o primeiro acesso',async({page})=>{
+  const team=['Recepção','Suporte'].map((name,index)=>({id:`11ddbf63-56e7-4fe5-a672-82100dbc032${index}`,model:0,name,goal:models[0].goal,licensed:true}));
+  const writes=[];
+  page.on('request',request=>{if(request.method()==='POST'&&request.url().includes('/api/workspace'))writes.push(request.url())});
+  await page.route('**/api/workspace?action=agents',route=>route.fulfill({json:{rev:1,team}}));
+  await page.goto('/portal#agentes');
+  await expect(page.getByRole('heading',{name:'Minha equipe',exact:true})).toBeVisible();
+  for(const dot of team)await expect(page.getByRole('heading',{name:dot.name,exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Abrir escritório'})).toBeVisible();
+  await page.goto('/portal#visao-geral');
+  await expect(page.getByRole('heading',{name:'Visão geral'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Vamos configurar seu atendimento'})).toHaveCount(0);
+  expect(writes).toEqual([]);
+});

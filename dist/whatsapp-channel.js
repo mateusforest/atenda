@@ -72,7 +72,7 @@ class AtendaWhatsApp extends HTMLElement {
       else if (this.image.getAttribute('src') !== result.qr) this.image.src = result.qr;
       if (account && result.state === 'connected') {
         accountChannel.refresh();
-        this.button('Abrir conversas', () => go('chat'));
+        this.button('Abrir conversas', () => {if(this.closest('dialog')?.open)this.closest('dialog').close();go('chat')});
         return;
       } else if (['missing','stopped'].includes(result.state)) {
         this.button('Conectar WhatsApp', () => this.refresh(true));

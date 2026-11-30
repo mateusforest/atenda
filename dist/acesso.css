@@ -42,3 +42,9 @@ fieldset#space-choice{margin:0 0 1rem;padding:1rem;border:1px solid var(--color-
   .portrait-signature { display: none; }
   .access-footer .entry-signature { display: block; flex-basis: 100%; margin-top: 6px; }
 }
+
+.quick-start-dialog{box-sizing:border-box;width:min(500px,calc(100% - 32px));max-height:90dvh;padding:24px;border:1px solid #d8cddd;border-radius:20px;background:#fcf9f7;color:#312137}
+.quick-start-dialog::backdrop{background:#25152a8c}
+.quick-start-dialog form{display:grid;gap:12px}
+.quick-start-dialog form>button:not(.text-action){border:1px solid #d8cddd;border-radius:12px;padding:14px;text-align:left;background:#f4edf6;color:inherit;cursor:pointer}
+.quick-start-dialog button small{display:block;margin-top:4px}

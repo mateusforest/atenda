@@ -13,6 +13,7 @@ const signupRetryAfter=createSignupLimit();
 
 async function signup(body){
   const email=typeof body.email==='string'?body.email.trim():'',password=body.password;
+  const name=typeof body.name==='string'?body.name.trim().slice(0,120):'';
   const phone=body.consent===true?phoneNumber(body.phone):'';
   if(!email||email.length>254||body.consent===true&&!phone)
     throw fault(400,'Confira o e-mail e o número com DDD.');
@@ -22,7 +23,7 @@ async function signup(body){
   const target=new URL('/auth/v1/signup',process.env.SUPABASE_URL);
   target.searchParams.set('redirect_to',new URL('/login',process.env.ATENDA_PUBLIC_URL).href);
   const r=await fetch(target,{method:'POST',redirect:'error',signal:AbortSignal.timeout(14000),headers:{apikey:process.env.SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
-    body:JSON.stringify({email,password,data:{atenda_contact:!!phone,atenda_phone:phone,atenda_spaces:spaces}})});
+    body:JSON.stringify({email,password,data:{atenda_contact:!!phone,atenda_phone:phone,atenda_spaces:spaces,...(name?{atenda_quick_start:true,full_name:name}:{})}})});
   const result=await r.json();
   if(!r.ok)throw passwordError(result,fault(r.status===429?429:400,r.status===429?'Aguarde antes de tentar outro cadastro.':'O serviço de contas recusou o cadastro. Confira o e-mail e a senha.'));
   const user=result.user||result;

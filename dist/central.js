@@ -3,6 +3,7 @@ const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels={home:'Visão geral',chat:'Conversas',agent:'Agentes',office:'Escritório dos Dots',channel:'WhatsApp',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
 const localDataKey='atenda.v1.'+AtendaAuth.user.id;
+const quickCompany=()=>AtendaAuth.user.user_metadata?.atenda_quick_start===true&&!PortalSpaces.shared;
 let data;try{data=JSON.parse(localStorage.getItem(localDataKey))}catch{}
 const oldWorkspace=!!data&&typeof data==='object'&&!Array.isArray(data)&&(Array.isArray(data.team)||typeof data.name==='string');
 if(!oldWorkspace)data={name:AgentModels.models[0].name,greeting:AgentModels.models[0].greeting,enabled:true,threads:[]};
@@ -333,8 +334,9 @@ Object.assign(paths, {
 });
 function nav() {
   if (data.threads.some(thread => thread.trip)) labels.quotes = 'Cotações';
-  const current = ['setup','agent'].includes(page)?'office':page;
-  document.querySelector('#nav').innerHTML = Object.entries(labels).filter(([key])=>key!=='agent').map(([key, label]) => {
+  const quick=quickCompany();
+  const current = ['setup','agent'].includes(page)?quick?'agent':'office':page;
+  document.querySelector('#nav').innerHTML = Object.entries(quick?{home:'Visão geral',chat:'Conversas',agent:'Meu Dot',channel:'WhatsApp',settings:'Configurações'}:labels).filter(([key])=>quick?key!=='office':key!=='agent').map(([key, label]) => {
     const indicator = key === 'channel' ? '<wa-session-indicator compact></wa-session-indicator>' : '';
     return `<button type="button" class="sidebtn ${current === key ? 'on' : ''}" ${current === key ? 'aria-current="page"' : ''} onclick="go('${key}')">${icon(key)}<span>${label}</span>${indicator}</button>`;
   }).join('');
@@ -350,6 +352,7 @@ function openWhatsAppInbox(scope='all',chat=null){
   else if(scope!==panel.scope.value){panel.scope.value=scope;panel.changePage(1)}
 }
 function home(){return '<dot-home></dot-home>'}
+document.addEventListener('click',event=>{if(event.target.closest('[data-start-marketing]'))PortalSpaces.switchTo('internal')});
 function customerHome() {
   const metrics = [
     ['total', 'Conversas no WhatsApp', 'chat', 'all'],
@@ -362,8 +365,9 @@ function customerHome() {
       <div><h2 id="first-conversation-title"></h2><p></p></div>
       <button type="button" class="btn"></button>
     </section>
-    <section class="mini-office"><div class="mini-office-head"><div><h2>Escritório dos Dots</h2><p>Selecione um Dot para ver sua estação.</p></div><button type="button" class="btn light" onclick="go('office')">Abrir escritório <span aria-hidden="true">↗</span></button></div>
-    <office-glimpse></office-glimpse>
+    ${quickCompany()?'<section class="card stack pane"><h2>Marketing</h2><p>Planeje campanhas e organize suas postagens.</p><div><button type="button" class="btn" data-start-marketing>Planejar campanha</button></div></section>':''}
+    <section class="mini-office"><div class="mini-office-head"><div><h2>${quickCompany()?'Atendimento no WhatsApp':'Escritório dos Dots'}</h2>${quickCompany()?'':'<p>Selecione um Dot para ver sua estação.</p>'}</div><button type="button" class="btn light" onclick="go('${quickCompany()?'agent':'office'}')">${quickCompany()?'Meu Dot':'Abrir escritório'} <span aria-hidden="true">↗</span></button></div>
+    ${quickCompany()?'':'<office-glimpse></office-glimpse>'}
     <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div></section>
     <section class="recent-desk">
       <div class="cardhead"><h2>Conversas recentes</h2><button class="link" data-open-recent>Ver na caixa de entrada →</button></div>
@@ -374,9 +378,30 @@ function customerHome() {
       </div>
       <p class="wa-feedback" role="status">Consultando WhatsApp…</p><div class="wa-recent"></div>
     </section>
-    <nav class="operation-links" aria-label="Gerenciar atendimento"><button class="link" onclick="go('channel')">Conexão do WhatsApp ↗</button><button class="link" onclick="go('agent')">Gerenciar Dots ↗</button><button class="link" onclick="chooseModel()">Adicionar agente +</button></nav>
+    ${quickCompany()?'':`<nav class="operation-links" aria-label="Gerenciar atendimento"><button class="link" onclick="go('channel')">Conexão do WhatsApp ↗</button><button class="link" onclick="go('agent')">Gerenciar Dots ↗</button><button class="link" onclick="chooseModel()">Adicionar agente +</button></nav>`}
   </whatsapp-overview>`;
 }
+
+function startWhatsAppSetup(){
+  selectedWhatsApp='';
+  modal('Conectar WhatsApp','<div class="stack"><p>No celular, abra <strong>Aparelhos conectados</strong> no WhatsApp e toque em <strong>Conectar aparelho</strong>.</p><atenda-whatsapp account start-on-open></atenda-whatsapp></div>');
+}
+function welcomeCompany(){
+  const key='atenda.local.quick-start.skip.'+AtendaAuth.user.id;
+  if(!quickCompany()||!Empresa.logged||Empresa.company||location.hash.startsWith('#conversa')||sessionStorage.getItem(key))return;
+  modal('Vamos configurar seu atendimento','<form class="stack" data-quick-company><p>Conte ao Dot como apresentar sua empresa aos clientes.</p><label class="field">Nome da empresa<input name="company" required maxlength="250" autocomplete="organization"></label><label class="field">O que sua empresa faz?<textarea name="about" required maxlength="3000" rows="3"></textarea></label><div class="actions"><button class="btn">Salvar e conectar WhatsApp</button><button type="button" class="btn light" data-skip>Agora não</button></div><output role="status"></output></form>');
+  const form=dc.querySelector('[data-quick-company]');
+  form.querySelector('[data-skip]').onclick=()=>{sessionStorage.setItem(key,'1');dialog.close()};
+  form.onsubmit=async e=>{
+    e.preventDefault();const button=form.querySelector('button'),status=form.querySelector('output');
+    const values=new FormData(form),company=values.get('company').trim(),about=values.get('about').trim();
+    if(!company||!about){status.textContent='Preencha o nome e descreva o que a empresa faz.';return}
+    button.disabled=true;
+    try{await Empresa.saveQuickProfile(company,about);render();if(dialog.open&&form.isConnected)startWhatsAppSetup()}
+    catch(error){status.textContent=error.message}finally{button.disabled=false}
+  };
+}
+
 
 function list(){const q=search.toLocaleLowerCase('pt-BR');const rows=data.threads.filter(t=>(filter<0||t.status===filter)&&t.name.toLocaleLowerCase('pt-BR').includes(q));document.querySelector('#rows').innerHTML=rows.map(contact).join('')||'<p class="muted">Nenhuma conversa encontrada.</p>'}
 function chats(){return title('Conversas',readOnlyEditorInbox?'Consulte o histórico do WhatsApp de teste.':'Acompanhe os atendimentos do WhatsApp e responda aos clientes.')+numberPicker()+'<section class="card stack pane"><whatsapp-inbox></whatsapp-inbox></section>'}
@@ -460,6 +485,7 @@ window.startCompanyPortal=async ()=>{
  if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else if(location.hash==='#conversas')go('chat');else render();
 Empresa.init().then(()=>{
   if(linkedChat && page==='home') openWhatsAppInbox('team',{jid:linkedChat[1]+'@'+linkedChat[2],name:linkedChat[1]});
+  if(page==='home')welcomeCompany();
 });
 };
 
