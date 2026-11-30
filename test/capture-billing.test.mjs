@@ -41,13 +41,18 @@ function scenario({access='approved',declined=false,pix=0}={}){
     api.setupIntents={list:async()=>({data:[{customer:'cus_owner',payment_method:'pm_pix',status:'succeeded',livemode:false,mandate}]})};
     api.invoicePayments={list:async()=>({data:[]})};
   }
+  const approvals={leads:access,outro:'available'};
   const storage={read:async()=>({state:structuredClone(state),rev}),write:async(path,next,expected)=>{
     assert.equal(path,'empresas/owner/agentes.json');
     if(expected!==rev)throw Object.assign(Error('revision'),{status:409});
     state=structuredClone(next);return ++rev;
-  },access:async(id,agent)=>({status:agent==='leads'?access:'available'})};
+  },access:async(id,agent,action)=>{
+    if(action==='revoke')approvals[agent]='available';
+    return {status:approvals[agent]};
+  },contractOf:async id=>{assert.equal(id,contract.id);return contract}};
   const run=(op,offer,agent='leads')=>activateCapture(api,user,contract,{op,agent,offer},'sandbox',storage);
-  return {run,api,sub,calls,contract,storage,state:()=>state};
+  const suspend=(agent,overrides)=>revokeCapture(api,user.id,agent,'sandbox',{...storage,...overrides});
+  return {run,suspend,api,sub,calls,contract,storage,approvals,state:()=>state};
 }
 
 test('a assinatura reconhece o item de Captação Ativa e soma R$ 390 à mensalidade',()=>{
@@ -107,12 +112,84 @@ test('sem o item pago, o Dot de Captação para de responder e a revogação tir
   const read=async()=>structuredClone(doc),write=async(path,state)=>{doc={rev:'v2',state};return 'v2'};
   const settled=await settleTerms(owner,{contract:'contract',capture:false,read,write});
   assert.equal(settled.state.team[1].licensed,false);assert.equal(settled.state.team[1].captureContract,undefined);
-  const s=scenario();s.sub.items.data.push(item(39000));
-  let team={rev:'r1',state:{team:[{id:'base',model:standard,licensed:true},{id:'leads',model:premium,licensed:true,captureContract:'contract'}]}};
-  const result=await revokeCapture(s.api,'owner','leads','sandbox',{contractOf:async()=>s.contract,
-    read:async()=>structuredClone(team),write:async(path,state)=>{team={rev:'r2',state};return 'r2'}});
-  assert.deepEqual(result,{status:'available'});
-  assert.equal(s.calls.update.length,1);assert.equal(s.calls.update[0].params.proration_behavior,'none');
-  assert.equal(seatPlan(s.sub).capture,undefined);
-  assert.equal(team.state.team[1].licensed,false);assert.equal(team.state.team[1].captureContract,undefined);
+  const s=scenario();
+  const {offer}=await s.run('capture-preview');
+  await s.run('capture-confirm',offer.id);
+  await s.suspend('leads');await s.suspend('leads');
+  assert.equal(s.calls.update.length,2);
+  assert.equal(s.calls.update[1].params.proration_behavior,'none');
+  assert.equal(seatPlan(s.sub).monthly,49000);
+  assert.equal(s.state().team[1].licensed,false);assert.equal(s.state().team[1].captureContract,undefined);
+  assert.equal(s.approvals.leads,'available');
+});
+
+test('suspender o outro Dot aprovado mantém o adicional e a licença do titular',async()=>{
+  const s=scenario();
+  const {offer}=await s.run('capture-preview');await s.run('capture-confirm',offer.id);
+  s.approvals.outro='approved';
+  const before=structuredClone(s.state().team[1]);
+  const noLookup={contractOf:()=>assert.fail('Dot sem adicional não consulta contrato')};
+  await s.suspend('outro',noLookup);await s.suspend('outro',noLookup);
+  assert.deepEqual(s.state().team[1],before);
+  assert.equal(s.state().team[2].licensed,false);
+  assert.equal(s.approvals.outro,'available');assert.equal(s.approvals.leads,'approved');
+  assert.equal(s.calls.update.length,1);assert.equal(seatPlan(s.sub).monthly,88000);
+});
+
+test('suspensão retoma após a Stripe remover o item e perder a resposta',async()=>{
+  const s=scenario();
+  const {offer}=await s.run('capture-preview');await s.run('capture-confirm',offer.id);
+  const update=s.api.subscriptions.update;
+  s.api.subscriptions.update=async(...args)=>{await update(...args);throw Error('Resposta perdida')};
+  await assert.rejects(s.suspend('leads'),/Resposta perdida/);
+  assert.equal(s.approvals.leads,'approved');assert.equal(s.state().activation.kind,'capture-revoke');
+  assert.equal(seatPlan(s.sub).monthly,49000);
+  await s.suspend('leads');
+  assert.equal(s.calls.update.length,2);
+  assert.equal(s.state().activation,undefined);assert.equal(s.state().team[1].licensed,false);
+  assert.equal(s.approvals.leads,'available');
+});
+
+test('retentar uma suspensão nunca remove um item novo que substituiu o original',async()=>{
+  const s=scenario(),{offer}=await s.run('capture-preview');
+  await s.run('capture-confirm',offer.id);
+  const update=s.api.subscriptions.update;
+  s.api.subscriptions.update=async(...args)=>{await update(...args);throw Error('Resposta perdida')};
+  await assert.rejects(s.suspend('leads'),/Resposta perdida/);
+  s.sub.items.data.push({...item(39000),id:'outro-item'});
+  await assert.rejects(s.suspend('leads'),{status:409});
+  assert.equal(seatPlan(s.sub).capture.id,'outro-item');assert.equal(s.calls.update.length,2);
+});
+
+test('suspensão só usa o contrato do Dot na conta e no ambiente corretos',async()=>{
+  const s=scenario();
+  const {offer}=await s.run('capture-preview');await s.run('capture-confirm',offer.id);
+  for(const contract of [null,{...s.contract,id:'antigo'},{...s.contract,owner:'outra-empresa'}]){
+    await assert.rejects(s.suspend('leads',{contractOf:async()=>contract}),{status:409});
+  }
+  s.sub.livemode=true;
+  await assert.rejects(s.suspend('leads'),{status:409});
+  assert.equal(s.calls.update.length,1);assert.equal(s.approvals.leads,'approved');
+  assert.equal(s.state().team[1].licensed,true);assert.equal(s.state().activation,undefined);
+});
+
+test('suspensão durante a confirmação aguarda e mantém a autorização do Dot',async()=>{
+  const s=scenario();
+  const {offer}=await s.run('capture-preview');
+  const update=s.api.subscriptions.update;
+  s.api.subscriptions.update=async(...args)=>{
+    await assert.rejects(s.suspend('leads'),{status:409});
+    assert.equal(s.approvals.leads,'approved');
+    return update(...args);
+  };
+  await s.run('capture-confirm',offer.id);
+  assert.equal(s.state().team[1].captureContract,s.contract.id);
+});
+
+test('suspender um Dot não cancela a oferta aberta de outro Dot sem alterar a mensalidade',async()=>{
+  const s=scenario();s.approvals.outro='approved';
+  const {offer}=await s.run('capture-preview');
+  await s.suspend('outro');
+  await s.run('capture-confirm',offer.id);
+  assert.equal(s.state().team[1].licensed,true);assert.equal(s.approvals.outro,'available');
 });

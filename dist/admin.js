@@ -632,14 +632,21 @@
         card.append(identity,fields);rows.append(card);
         for(const dot of a.capture||[]){
           const premium=document.createElement('button');premium.type='button';
-          premium.textContent=dot.name+' · '+(dot.status==='approved'?'Suspender captação':'Liberar captação');
+          const suspending=dot.status==='suspending',grant=dot.status!=='approved'&&!suspending;
+          const action=suspending?'Retomar suspensão':grant?'Liberar captação':'Suspender captação';
+          premium.textContent=dot.name+' · '+action;
           premium.onclick=async()=>{
-            const grant=dot.status!=='approved';
-            if(!confirm(grant?'Liberar a Captação Ativa para '+(a.email||a.id)+'? O cliente poderá ativá-la pagando R$ 390 por mês na assinatura.':
-              'Suspender a captação de '+(a.email||a.id)+'? O item de R$ 390 sai da assinatura, sem crédito proporcional, e o Dot de Captação é desativado agora.'))return;
+            const target=dot.name+' ('+(a.email||a.id)+')';
+            const message=grant?'Liberar a Captação Ativa para '+target+'? O cliente poderá ativá-la por R$ 390 por mês.':
+              (suspending?'Retomar a suspensão de ':'Suspender a captação de ')+target+'? '+(dot.billed?'O adicional deste Dot sai da assinatura, sem crédito proporcional.':
+                'A suspensão afeta somente a autorização deste Dot.');
+            if(!confirm(message))return;
             premium.disabled=true;
             try{await api('capture',{account:a.id,agent:dot.agent,mode:grant?'grant':'revoke'});await accounts(position)}
-            catch(error){el('account-message').textContent=error.message;premium.disabled=false}
+            catch(error){
+              premium.disabled=false;
+              if(authorized){await accounts(position);el('account-message').textContent=error.message}
+            }
           };
           card.append(premium);
         }

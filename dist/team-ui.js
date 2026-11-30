@@ -103,13 +103,13 @@ function chooseModel(){
 async function duplicateDot(id){
   const original=findMember(id);
   const draft={...structuredClone(original),id:crypto.randomUUID(),name:(original.name+' (cópia)').slice(0,240),avatarHue:nextDotHue(),licensed:false,paused:false,archived:false};
-  delete draft.seatContract;
+  delete draft.seatContract;delete draft.captureContract;
   try{await saveTeam([...data.team,draft]);render();configure(draft.id)}
   catch(e){modal('Duplicar Dot',esc(e.message))}
 }
 function archiveDot(id){
   const dot=findMember(id);
-  modal('Arquivar '+dot.name,'<p class="sub">O Dot sai da equipe ativa e deixa de responder. Você pode restaurar a configuração em Arquivados.'+(dot.seatContract?' A vaga continua paga e disponível para outro Dot.':'')+'</p><div class="actions">'+
+  modal('Arquivar '+dot.name,'<p class="sub">O Dot sai da equipe ativa e deixa de responder. Você pode restaurar a configuração em Arquivados.'+(dot.seatContract?' A vaga continua paga e disponível para outro Dot.':dot.captureContract?' O adicional de R$ 390 por mês continua vinculado a este Dot até a suspensão da Captação.':'')+'</p><div class="actions">'+
     action('Voltar','dialog.close()')+action('Arquivar Dot',cmd('confirmArchiveDot',id),'')+'</div><output role="status"></output>');
 }
 async function confirmArchiveDot(id){

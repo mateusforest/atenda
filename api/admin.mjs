@@ -166,18 +166,14 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
     }
     if(action==='capture'&&req.method==='POST'&&['grant','revoke'].includes(body.mode)){
       const {captureAccess}=await import('../lib/capture-access.mjs');
-      const result=await captureAccess(body.account,body.agent,body.mode);
-      if(body.mode==='revoke'){
-        // Revogar também encerra a cobrança de R$ 390 e desativa o Dot de Captação.
-        const {revokeCapture}=await import('../lib/stripe-seats.mjs');
-        const {billingConfig}=await import('../lib/subscriptions.mjs');
-        const {read:readBilling}=await import('../lib/billing-store.mjs');
-        const cfg=billingConfig(),root='assinaturas/'+cfg.environment+'/';
-        const contractOf=async id=>{const pointer=await readBilling(root+'accounts/'+id+'.json');return pointer?(await readBilling(root+'contracts/'+pointer.data.id+'.json'))?.data:null};
-        const api=cfg.stripe?(await import('../lib/stripe-billing.mjs')).stripeClient():null;
-        await revokeCapture(api,body.account,body.agent,cfg.environment,{contractOf});
-      }
-      return send(200,result);
+      if(body.mode==='grant')return send(200,await captureAccess(body.account,body.agent,'grant'));
+      const {revokeCapture}=await import('../lib/stripe-seats.mjs');
+      const {billingConfig}=await import('../lib/subscriptions.mjs');
+      const {read:readBilling}=await import('../lib/billing-store.mjs');
+      const cfg=billingConfig();
+      const contractOf=async id=>(await readBilling('assinaturas/'+cfg.environment+'/contracts/'+id+'.json'))?.data;
+      const api=cfg.stripe?(await import('../lib/stripe-billing.mjs')).stripeClient():null;
+      return send(200,await revokeCapture(api,body.account,body.agent,cfg.environment,{contractOf}));
     }
     if(action==='luna'&&req.method==='POST'){await saveLunaKey(body.key);return send(200,{configured:true})}
     if(action==='luna'&&req.method==='GET')return send(200,{configured:!!await lunaKey()});

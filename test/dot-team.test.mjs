@@ -142,6 +142,23 @@ test('o premium só usa a liberação do próprio Dot e não gera uma vaga Strip
   await assert.rejects(activateSeat({},user,contract,{agent:copy,op:'seat-preview'},'sandbox',{read}),{status:409});
 });
 
+test('arquivar preserva o titular do adicional e a suspensão encerra também o vínculo do arquivado',async()=>{
+  const user={id:randomUUID(),email_confirmed_at:'yes'},model=models.findIndex(m=>m.premium);
+  const profile={name:'Dot',goal:'Captação',greeting:'Oi',question:'',tone:'',pace:'',knowledge:'',handoff:''};
+  const base={...profile,id:randomUUID(),model:0,licensed:true};
+  const paid={...profile,id:randomUUID(),model,licensed:true,captureContract:'contrato'};
+  let doc={rev:'v1',state:{team:[base,paid]}};
+  const read=async()=>structuredClone(doc);
+  const store=async(path,state,rev)=>{assert.equal(rev,doc.rev);doc={state,rev:randomUUID()};return doc.rev};
+  const save=team=>companyTeam(user,'POST',{mode:'save',rev:doc.rev,team},{read,store});
+  await save([base,{...paid,archived:true,licensed:false}]);
+  assert.equal(doc.state.team[1].captureContract,'contrato');assert.equal(doc.state.team[1].licensed,false);
+  await assert.rejects(save([base]),{status:409});
+  await settleTerms(user.id,{contract:'contrato',capture:false,read,write:store});
+  assert.equal(doc.state.team[1].captureContract,undefined);
+  await save([base]);
+});
+
 test('perda da liberação pausa o envio e outro Dot não altera uma captação ativa',async()=>{
   const db=new DatabaseSync(':memory:'),agent=randomUUID(),owner={id:randomUUID()};
   const gateway=async path=>{assert.equal(path,'sessions');return [{sessionId:'local',status:'CONNECTED'}]};
