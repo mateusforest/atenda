@@ -12,7 +12,7 @@ test('pedido composto, vínculo pessoal, repetição e lembrete antes da hora',a
   const jid='11111111@lid',docs=new Map(),sent=[],db=new DatabaseSync(':memory:');
   const options={now:()=>time,read:async p=>docs.get(p),store:async(p,state,rev)=>{
     assert.equal(rev,docs.get(p)?.rev||'');docs.set(p,{state,rev:'next'});return 'next';
-  },parse:async()=>({rows:[{kind:'expense',title:'Mercado',amount:42.90},
+  },parse:async()=>({intent:'record',rows:[{kind:'expense',title:'Mercado',amount:42.90},
     {kind:'event',title:'Consulta',date:'2026-11-29T14:10:00-03:00',minutes:5}]})};
   docs.set('pessoas/'+owner+'/tipo.json',{state:{type:'personal'}});
   docs.set('pessoas/'+other+'/tipo.json',{state:{type:'company'}});
@@ -31,4 +31,18 @@ test('pedido composto, vínculo pessoal, repetição e lembrete antes da hora',a
   assert.match(sent[0][2],/Consulta/);assert.ok(time<Date.parse(portal.state.records[1].date));
   wa.manage(owner,'unlink');assert.equal(wa.binding(jid),undefined);
   db.close();
+});
+
+test('consulta imobiliária e respostas soltas recebem a orientação do canal pessoal sem gerar registros',async()=>{
+  const owner='baabbaba-abba-4000-8000-aaaabbbbcccc';
+  for(const text of ['Oi tem apartamento para vender?','Sim','como assim']){
+    const response=await personalMessage({owner,key:'a'.repeat(64),text,time:Date.now()},{
+      read:async path=>path.endsWith('tipo.json')?{state:{type:'personal'}}:null,
+      store:async()=>assert.fail('Uma consulta comercial não deve gravar registros.'),
+      parse:async()=>({intent:'other',question:'Qual despesa quer registrar?',rows:[{kind:'expense',title:'Apartamento',amount:1}]})
+    });
+    assert.match(response.text,/assistente pessoal da Atenda/);
+    assert.doesNotMatch(response.text,/Qual despesa/);
+    assert.deepEqual(response.reminders,[]);
+  }
 });
