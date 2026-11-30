@@ -44,8 +44,11 @@ main{max-width:1280px;margin:0 auto;padding:clamp(25px,4vw,60px) clamp(16px,4vw,
 }
 
 #visao .admin-hero{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-height:0;padding:clamp(20px,3vw,36px);background:var(--color-surface);border:1px solid var(--color-line);border-radius:20px}
+#visao .admin-hero::before{display:none}
 #visao .workspace-intro{max-width:none}
-#visao .admin-metrics{position:static;width:100%;gap:10px}
+#visao .workspace-intro h1,#visao .admin-metrics strong{color:var(--color-ink)}
+#visao .workspace-intro p,#visao .admin-metrics>div{color:var(--color-ink-2)}
+#visao .admin-metrics{position:relative;z-index:1;width:100%;gap:10px;border-top-color:var(--color-line)}
 #visao .admin-metrics>div{padding:14px 16px;background:var(--color-surface-soft);border-radius:12px}
 #visao .overview-channels{margin-top:16px}
 #visao .overview-channels a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
