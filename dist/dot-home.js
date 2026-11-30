@@ -12,7 +12,8 @@
   class DotHome extends HTMLElement{
     connectedCallback(){
       this.base='atenda.home.'+encodeURIComponent(AtendaAuth.user.id)+'/';
-      this.mode=PortalSpaces.mode;
+      this.marketingOnly=this.hasAttribute('marketing-only');
+      this.mode=this.marketingOnly?'internal':PortalSpaces.mode;
       this.onclick=e=>{
         const button=e.target.closest('button');if(!button)return;
         if(button.hasAttribute('data-personal-connect')){this.personalWhatsApp(button);return}
@@ -45,7 +46,7 @@
     request(body){return PortalSpaces.request('spaces',this.mode,body,PortalSpaces.owner)}
     entries(){return this.doc.state.records.slice().sort((a,b)=>Number(a.done)-Number(b.done)||b.created-a.created)}
     draw(){
-      this.innerHTML=this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
+      this.innerHTML=this.marketingOnly?this.marketing():this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
 
         this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
     }
@@ -162,7 +163,29 @@
         const job=work[kind],model=models.findIndex(m=>m.key===job.model);
         return '<button class="dh-job" type="button" data-kind="'+kind+'">'+dotAvatar({model:Math.max(0,model)})+'<span><b>'+job.action+'</b><small>'+job.name+'</small></span><i aria-hidden="true">↗</i></button>';
       }).join('');
-      const list=rows.map(row=>{
+      const actions=cards?'<section class="mini-office"><div class="mini-office-head"><div><h2>'+ (personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
+        (personal?'Registre seus gastos e organize seus compromissos.':'Organize campanhas, pendências contábeis e reuniões da equipe.')+'</p></div></div>'+
+        '<div class="dh-jobs space-actions">'+cards+'</div></section>':'';
+      const management=!personal&&!PortalSpaces.shared?'<section class="card workspace-management" aria-label="Configuração das rotinas"><div><h2>Integrações de Marketing</h2><p>Configure e teste as chaves da IA e do Editor MF.</p><button class="btn light" data-marketing-integrations>Gerenciar integrações</button>'+this.localCampaigns()+'</div><div><h2>Acesso da equipe</h2><p>Veja os acessos e defina quem pode consultar ou editar cada área.</p><button class="btn light" data-members>Gerenciar acessos</button></div></section>':'';
+      return summary+actions+'<section class="dh-agenda space-register" id="space-register" tabindex="-1"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
+        '<p>'+(personal?'Visível apenas para você.':this.doc.canEdit===false?'Acesso de consulta · '+this.doc.allowed.map(kind=>work[kind].name).join(', '):'Visível para quem tem acesso às rotinas desta empresa.')+'</p>'+(rows.length?'<ul>'+this.recordList(rows)+'</ul>':'<p class="dh-empty">'+
+        (personal?'Sua lista começa com uma despesa ou um compromisso.':this.doc.canEdit===false?'Nenhuma atividade nas suas áreas.':'Escolha um setor para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>'+management;
+    }
+    marketing(){
+      const rows=this.entries().filter(row=>row.kind==='marketing');
+      const canPlan=this.doc.canEdit!==false&&(!this.doc.allowed||this.doc.allowed.includes('marketing'));
+      return `<header class="operation-heading marketing-heading"><div><h1>Marketing</h1><p class="sub">Planeje campanhas e organize suas postagens.</p></div>
+        ${canPlan?'<button type="button" class="btn" data-kind="marketing">Planejar campanha</button>':''}</header>
+        <section class="dh-agenda space-register marketing-register" id="space-register"><h2>Campanhas</h2>
+          ${rows.length?'<ul>'+this.recordList(rows)+'</ul>':'<p class="dh-empty">Suas campanhas vão aparecer aqui.</p>'}<output role="status"></output></section>
+        <details class="card pane marketing-tools"><summary>Integrações</summary><p>Conecte a IA e o Editor MF para apoiar a criação de campanhas.</p>
+          <div class="actions"><button class="btn light" data-marketing-integrations>Gerenciar integrações</button>${this.localCampaigns()}</div></details>`;
+    }
+    localCampaigns(){
+      return ['localhost','127.0.0.1','[::1]'].includes(location.hostname)?'<a class="btn light" href="/editor-mf-local">Campanhas com Editor MF</a>':'';
+    }
+    recordList(rows){
+      return rows.map(row=>{
         const job=work[row.kind],detail=row.kind==='expense'?money.format(row.amount):row.date?when.format(new Date(row.date)):'';
         return '<li><div><small>'+job.name+'</small><strong>'+esc(row.title)+'</strong>'+(row.kind==='marketing'?['Responsável','Canal','Data prevista','Próxima ação'].map((label,i)=>{
           const value=[row.responsible,row.channel,row.plannedDate?.split('-').reverse().join('/'),row.nextAction][i];
@@ -170,14 +193,6 @@
         }).join(''):'')+'</div>'+(row.kind==='marketing'&&this.doc.canEdit!==false?'<button class="link" data-campaign="'+esc(row.id)+'" aria-label="Editar campanha '+esc(row.title)+'">Editar</button>':'')+
           (detail?'<span>'+esc(detail)+'</span>':'')+(row.remindAt&&!row.done?'<small>Lembrete pelo WhatsApp · '+esc(when.format(new Date(row.remindAt)))+'</small>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':this.doc.canEdit===false?'':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
       }).join('');
-      const actions=cards?'<section class="mini-office"><div class="mini-office-head"><div><h2>'+(personal?'Despesas e agenda':'Organizar atividades')+'</h2><p>'+
-        (personal?'Registre seus gastos e organize seus compromissos.':'Organize campanhas, pendências contábeis e reuniões da equipe.')+'</p></div></div>'+
-        '<div class="dh-jobs space-actions">'+cards+'</div></section>':'';
-      const localCampaigns=['localhost','127.0.0.1','[::1]'].includes(location.hostname)?'<a class="btn light" href="/editor-mf-local">Campanhas com Editor MF</a>':'';
-      const management=!personal&&!PortalSpaces.shared?'<section class="card workspace-management" aria-label="Configuração das rotinas"><div><h2>Integrações de Marketing</h2><p>Configure e teste as chaves da IA e do Editor MF.</p><button class="btn light" data-marketing-integrations>Gerenciar integrações</button>'+localCampaigns+'</div><div><h2>Acesso da equipe</h2><p>Veja os acessos e defina quem pode consultar ou editar cada área.</p><button class="btn light" data-members>Gerenciar acessos</button></div></section>':'';
-      return summary+actions+'<section class="dh-agenda space-register" id="space-register" tabindex="-1"><h2>'+(personal?'Meus registros':'Atividades da equipe')+'</h2>'+
-        '<p>'+(personal?'Visível apenas para você.':this.doc.canEdit===false?'Acesso de consulta · '+this.doc.allowed.map(kind=>work[kind].name).join(', '):'Visível para quem tem acesso às rotinas desta empresa.')+'</p>'+(rows.length?'<ul>'+list+'</ul>':'<p class="dh-empty">'+
-        (personal?'Sua lista começa com uma despesa ou um compromisso.':this.doc.canEdit===false?'Nenhuma atividade nas suas áreas.':'Escolha um setor para registrar a primeira atividade.')+'</p>')+'<output role="status"></output></section>'+management;
     }
     addEntry(kind,existing){
       if(!categories[this.mode]?.includes(kind))return;

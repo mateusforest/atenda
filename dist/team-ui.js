@@ -77,7 +77,7 @@ function teamCard(a){
 function teamPage(){
   if(quickCompany()){
     const dot=data.team.find(item=>!item.archived);
-    return title('Meu Dot','Personalize como o Dot atende no WhatsApp.')+(dot?'<section class="card stack pane">'+dotAvatar(dot)+'<h2>'+esc(dot.name)+'</h2><p>'+esc(dot.goal)+'</p><div class="actions">'+action('Configurar Dot',cmd('configure',dot.id),'')+action('Testar atendimento',cmd('tryMember',dot.id))+'</div></section>':'');
+    return operationHeading('Meu Dot','Personalize como o Dot atende no WhatsApp.')+(dot?'<section class="card pane primary-dot"><div class="primary-dot-portrait">'+dotAvatar(dot)+'</div><div class="stack"><span class="dot-state '+(dot.licensed&&!dot.paused?'live':'')+'">'+dotState(dot)+'</span><h2>'+esc(dot.name)+'</h2><p>'+esc(dot.goal)+'</p><div class="actions">'+action('Configurar Dot',cmd('configure',dot.id),'')+action('Testar atendimento',cmd('tryMember',dot.id))+'</div></div></section>':'');
   }
   const dots=data.team.filter(a=>!!a.archived===showArchivedDots);
   return '<div class="team-heading"><div>'+title('Minha equipe','Configure seus Dots e escolha como cada um atende.')+'</div>'+

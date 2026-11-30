@@ -412,3 +412,32 @@ dot-home .dh-jobs.space-actions {margin:16px 0 0}
   .client-row .client-ident small {font-size:14px}
   .client-row .badge {font-size:13px}
 }
+
+.operation-heading {display:grid;gap:8px;margin:0 0 clamp(18px,3vw,30px)}
+.operation-heading h1,.operation-heading .sub {margin:0}
+.operation-heading h1 {font-size:clamp(2.4rem,5vw,3.7rem);line-height:1.04}
+.operation-heading .sub {max-width:54ch}
+.marketing-heading {grid-template-columns:minmax(0,1fr) auto;align-items:end;column-gap:20px}
+.marketing-heading .sub {margin-top:8px}
+.marketing-register {padding:clamp(16px,3vw,28px)}
+.marketing-register li {align-items:start}
+.marketing-tools {margin-top:16px}
+.marketing-tools summary {cursor:pointer;font-weight:650}
+.marketing-tools p {margin:12px 0}
+.primary-dot {display:grid;grid-template-columns:minmax(110px,160px) minmax(0,1fr);gap:clamp(16px,3vw,32px);align-items:center;max-width:760px}
+.primary-dot-portrait {display:grid;place-items:center;aspect-ratio:1;background:var(--color-surface-tint);border-radius:18px}
+.primary-dot-portrait .dot-avatar {width:74%;height:auto}
+.primary-dot-portrait img {display:block;width:100%;height:auto}
+.primary-dot .dot-state {justify-self:start}
+.primary-dot h2,.primary-dot p {margin:0}
+.primary-dot .actions {display:flex;flex-wrap:wrap;gap:8px}
+.portal-conversations .wa-list-tools {display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,auto) minmax(170px,250px);align-items:center}
+.portal-conversations .wa-list-tools h2 {margin:0}
+.portal-conversations .wa-search {width:100%;margin:0}
+.company-channel-grid>section:first-child {border-color:var(--color-accent);background:var(--color-surface-tint)}
+@media(max-width:680px){
+  .marketing-heading,.primary-dot,.portal-conversations .wa-list-tools {grid-template-columns:minmax(0,1fr)}
+  .marketing-heading .btn {justify-self:start}
+  .primary-dot-portrait {width:100px}
+  .portal-conversations .wa-list-tools select {width:100%;margin:0}
+}

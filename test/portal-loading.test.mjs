@@ -135,14 +135,13 @@ test('a tela do titular abre Contas após a confirmação e mantém as demais se
 });
 
 test('selecionar a área ativa preserva a página e trocar de área continua funcionando', async () => {
-  const navigations=[], stored=new Map();
+  const navigations=[];
   const values={preferences:{state:{space:'company',customer:true,internal:true}},directory:{companies:[]}};
   const element=()=>({replaceChildren(){},prepend(){},append(){},setAttribute(){}});
   const context={
     URLSearchParams,AbortSignal,document:{addEventListener(){},querySelector:()=>({addEventListener(){}}),getElementById:element,createElement:element,body:{classList:{toggle(){}}}},
     location:{search:'',hash:'',reload:()=>navigations.push('reload')},
     history:{replaceState:(_state,_title,url)=>navigations.push(url)},
-    sessionStorage:{getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)},
     AtendaAuth:{user:{id:'owner'},access:async()=>'test',remember(){}},
     fetch:async url=>Response.json(values[new URL(url,'https://example.test').searchParams.get('scope')])
   };
@@ -151,8 +150,13 @@ test('selecionar a área ativa preserva a página e trocar de área continua fun
   spaces.switchTo('customer');
   assert.deepEqual(navigations,[]);
   spaces.switchTo('internal');
-  assert.equal(stored.get('atenda.espaco.owner'),'internal');
-  assert.deepEqual(navigations,['/portal#visao-geral','reload']);
+  assert.deepEqual(navigations,['/portal#atividades','reload']);
+  context.location.hash='#atividades';
+  await spaces.init();
+  assert.equal(spaces.mode,'internal');
+  context.location.hash='#marketing';
+  await spaces.init();
+  assert.equal(spaces.mode,'customer');
 });
 
 test('abrir a empresa depende apenas da própria conta; a lista de equipes pode falhar e tentar de novo', async () => {

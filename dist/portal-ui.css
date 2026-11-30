@@ -344,14 +344,11 @@ dialog:has(.dot-library) .cardhead,dialog:has(.dot-editor) .cardhead {margin-bot
 }
 
 .client-space main{position:relative}
-.client-space .bar{height:auto;padding:9px var(--inset);display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+.client-space .bar{height:auto;padding:9px var(--inset);display:grid;grid-template-columns:minmax(0,1fr) auto}
 .portal-identity{display:grid;min-width:0;gap:1px}
 #portal-space{font-size:12px;line-height:1.25;color:var(--secondary)}
 .bar .portal-name{font-size:16px;line-height:1.35;margin:0}
-#company-area,#portal-account-tools{display:flex;align-items:center;gap:4px;min-width:0}
-#company-area{padding:2px;border-radius:12px;background:var(--color-surface-tint)}
-#company-area button{border-radius:9px;padding:6px 10px;font-size:13px;line-height:1.2;color:var(--plum);text-align:center}
-#company-area button[aria-pressed=true]{background:var(--color-surface);box-shadow:0 1px 3px #402b441a;font-weight:650}
+#portal-account-tools{display:flex;align-items:center;gap:8px;min-width:0}
 #portal-account-tools{grid-column:-2/-1;gap:6px}
 .client-space .bar .dot-toggle{padding:4px 9px 4px 6px;background:transparent;border-color:transparent;flex:none}
 .client-space .bar .dot-toggle:is(:hover,[aria-expanded=true]){background:var(--color-surface-tint);border-color:var(--color-line)}
@@ -376,10 +373,8 @@ dialog:has(.dot-library) .cardhead,dialog:has(.dot-editor) .cardhead {margin-bot
 .first-conversation h2{margin:0;font-size:var(--text-lg)}
 .first-conversation p{margin:.3em 0 0;color:var(--color-ink-2)}
 .first-conversation button{min-height:44px}
-#company-area:empty{display:none}
 @media(max-width:900px){
   .client-space .bar{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}
-  #company-area{grid-column:1/-1;grid-row:2;display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column}
   #portal-account-tools{grid-row:1}
 }
 .wa-reconnect{display:flex;margin-top:12px}

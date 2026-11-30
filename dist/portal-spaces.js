@@ -1,5 +1,5 @@
 const PortalSpaces=(()=>{
-  let companies=[],prefs,mode='customer',owner='',shared=false,selectionKey;
+  let companies=[],prefs,mode='customer',owner='',shared=false;
   async function request(action,scope,body,company){
     const q=new URLSearchParams({action});
     if(scope)q.set('scope',scope);
@@ -15,7 +15,6 @@ const PortalSpaces=(()=>{
   }
   async function init(){
     const user=AtendaAuth.user;
-    selectionKey='atenda.espaco.'+user.id;
     owner=new URLSearchParams(location.search).get('empresa')||user.id;
     shared=owner!==user.id;
     prefs=await request('spaces','preferences');
@@ -27,8 +26,8 @@ const PortalSpaces=(()=>{
     }
     AtendaAuth.remember(user,prefs.state.space);
     if(!shared){
-      const deep=/^#(?:escritorio|assinatura|agentes|conversas|conversa=)/.test(location.hash);
-      mode=prefs.state.space==='personal'?'personal':prefs.state.internal&&(!prefs.state.customer||!deep&&sessionStorage.getItem(selectionKey)==='internal')?'internal':'customer';
+      const internalEntry=location.hash==='#atividades';
+      mode=prefs.state.space==='personal'?'personal':prefs.state.internal&&(!prefs.state.customer||internalEntry)?'internal':'customer';
     }
     document.getElementById('space-settings').onclick=shared?()=>location.assign('/portal'):settings;
     const menu=document.querySelector('.workspace-menu');
@@ -41,14 +40,6 @@ const PortalSpaces=(()=>{
     if(!prefs)return;
     const badge=document.getElementById('portal-space');
     badge.textContent=shared?'Equipe convidada':prefs.state.space==='personal'?'Pessoal':'Empresa';
-    const area=document.getElementById('company-area');
-    area.replaceChildren();
-    if(!shared&&prefs.state.space==='company'){
-      for(const [id,label] of [['customer','Atendimento a clientes'],['internal','Rotinas da equipe']]){
-        if(!prefs.state[id])continue;
-        const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-pressed',String(mode===id));b.onclick=()=>switchTo(id);area.append(b);
-      }
-    }
     const account=document.getElementById('space-settings');
     account.textContent=shared?'Voltar à minha conta':'Trocar conta';
     document.body.classList.toggle('organizer-space',mode!=='customer');
@@ -56,8 +47,7 @@ const PortalSpaces=(()=>{
   function switchTo(value){
     if(companies.some(c=>c.id===value)){location.assign('/portal?empresa='+encodeURIComponent(value));return}
     if(value===mode||shared||prefs.state.space!=='company'||!['customer','internal'].includes(value)||!prefs.state[value])return;
-    sessionStorage.setItem(selectionKey,value);
-    history.replaceState(null,'','/portal#visao-geral');location.reload();
+    history.replaceState(null,'',value==='internal'?'/portal#atividades':'/portal#visao-geral');location.reload();
   }
   async function loadDirectory(section){
     section.hidden=false;
@@ -94,7 +84,7 @@ const PortalSpaces=(()=>{
       '<a class="btn" href="/login?conectar=1">Conectar outra conta</a>'+
       (AtendaAuth.trusted?'<p>Contas lembradas neste navegador. Use Sair para desconectá-las.</p>':'<button class="btn light" data-trust>Manter contas conectadas neste navegador</button>')+
       '<div data-directory role="status"></div>'+
-      (prefs.state.space==='company'?'<details><summary>Áreas desta empresa</summary><form class="stack"><label><input type="checkbox" name="customer"> Atendimento a clientes</label><label><input type="checkbox" name="internal"> Rotinas da equipe</label><button class="btn">Salvar áreas</button></form></details>':'')+
+      (prefs.state.space==='company'?'<details><summary>Áreas desta empresa</summary><form class="stack"><label><input type="checkbox" name="customer"> Atendimento a clientes</label><label><input type="checkbox" name="internal"> Marketing e atividades internas</label><button class="btn">Salvar áreas</button></form>'+ (prefs.state.internal&&mode==='customer'?'<a class="link" href="/portal#atividades" onclick="event.preventDefault();PortalSpaces.switchTo(&quot;internal&quot;)">Abrir atividades internas</a>':'')+'</details>':'')+
       (prefs.hasArchive?'<button class="btn light" data-archive>Baixar meus registros pessoais anteriores</button>':'')+'<output role="status"></output></div>');
     const box=dc.querySelector('#account-options');
     loadDirectory(box.querySelector('[data-directory]'));

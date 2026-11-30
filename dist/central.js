@@ -1,7 +1,7 @@
 const paths={home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',chat:'M4 4h16v13H9l-5 4z',agent:'M5 8h14v11H5z M12 4v4 M9 12h.1 M15 12h.1 M9 16h6',channel:'M7 3h10v18H7z M11 17h2',quotes:'M5 3h10l4 4v14H5z M8 11h8 M8 15h6',clock:'M12 3a9 9 0 1 0 .1 0 M12 7v5l3 2'};
 const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels={home:'Visão geral',chat:'Conversas',agent:'Dots',office:'Escritório dos Dots',channel:'WhatsApp',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
+const labels={home:'Visão geral',chat:'Conversas',agent:'Dots',office:'Escritório dos Dots',channel:'WhatsApp',marketing:'Marketing',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
 const localDataKey='atenda.v1.'+AtendaAuth.user.id;
 const quickCompany=()=>AtendaAuth.user.user_metadata?.atenda_quick_start===true&&!PortalSpaces.shared;
 let data;try{data=JSON.parse(localStorage.getItem(localDataKey))}catch{}
@@ -309,7 +309,7 @@ function setMenu(open) {
 }
 menuButton.onclick = () => setMenu(menuButton.getAttribute('aria-expanded') !== 'true');
 function go(p) {
-  if(PortalSpaces.mode!=='customer')p='home';
+  if(PortalSpaces.mode!=='customer'||p==='marketing'&&!PortalSpaces.areas.internal)p='home';
   if (p === 'billing') {
     Empresa.selectSubscription();
     p = 'settings';
@@ -317,7 +317,8 @@ function go(p) {
   if(p==='home'&&location.hash!=='#visao-geral')history.replaceState(null,'','#visao-geral');
   else if(p==='chat'&&location.hash!=='#conversas'&&!location.hash.startsWith('#conversa='))history.replaceState(null,'','#conversas');
   else if(p==='office'&&location.hash!=='#escritorio')history.replaceState(null,'','#escritorio');
-  else if(((p!=='office'&&location.hash==='#escritorio')||(p!=='chat'&&location.hash==='#conversas')))history.replaceState(null,'',p==='agent'?'#agentes':location.pathname+location.search);
+  else if(p==='marketing'&&location.hash!=='#marketing')history.replaceState(null,'','#marketing');
+  else if((p!=='marketing'&&location.hash==='#marketing')||((p!=='office'&&location.hash==='#escritorio')||(p!=='chat'&&location.hash==='#conversas')))history.replaceState(null,'',p==='agent'?'#agentes':location.pathname+location.search);
   page = p;
   setMenu(false);
   render();
@@ -328,6 +329,7 @@ Object.assign(paths, {
   office: 'M3 4h7v6H3z M14 14h7v6h-7z M6.5 10v7H14 M14 6h6 M17 3v6',
   channel: 'M20.5 11.7a8.5 8.5 0 0 1-12.6 7.5L3 20.5l1.3-4.7a8.5 8.5 0 1 1 16.2-4.1z M8 8c0 4 3.5 7 7 7l1-2-2-1-1 1a7 7 0 0 1-3-3l1-1-1-2z',
   diagonal: 'M6 18 18 6 M7 6h11v11',
+  marketing: 'M3 11v4h4l10 4V5L7 9H3z M7 15l2 5h3 M20 10l2-1 M20 14l2 1',
   panel: 'M3 5h18v14H3z M9 5v14 M9 10h12',
   integrations: 'M3 9h6v6H3z M15 3h6v6h-6z M15 15h6v6h-6z M9 12h3V6h3 M12 12v6h3',
   settings: 'M3 6h18 M3 12h18 M3 18h18 M7 3v6 M16 9v6 M9 15v6'
@@ -336,11 +338,12 @@ function nav() {
   if (data.threads.some(thread => thread.trip)) labels.quotes = 'Cotações';
   const quick=quickCompany();
   const current = ['setup','office'].includes(page)?'agent':page;
-  document.querySelector('#nav').innerHTML = Object.entries(quick?{home:'Visão geral',chat:'Conversas',agent:'Meu Dot',channel:'WhatsApp',settings:'Configurações'}:labels).filter(([key])=>key!=='office').map(([key, label]) => {
+  document.querySelector('#nav').innerHTML = Object.entries(quick?{home:'Visão geral',chat:'Conversas',agent:'Meu Dot',channel:'WhatsApp',marketing:'Marketing',settings:'Configurações'}:labels).filter(([key])=>key!=='office'&&(key!=='marketing'||PortalSpaces.areas.internal)).map(([key, label]) => {
     const indicator = key === 'channel' ? '<wa-session-indicator compact></wa-session-indicator>' : '';
     return `<button type="button" class="sidebtn ${current === key ? 'on' : ''}" ${current === key ? 'aria-current="page"' : ''} onclick="go('${key}')">${icon(key)}<span>${label}</span>${indicator}</button>`;
   }).join('');
 }
+function operationHeading(h,p){return '<header class="operation-heading">'+title(h,p)+'</header>'}
 function title(h,p){return '<h1>'+h+'</h1><p class="sub">'+p+'</p>'}
 function badge(s){return '<span class="tag '+(['wait','bot','',''][s])+'">'+states[s]+'</span>'}
 function contact(t){return '<button class="contact" onclick="openThread('+t.id+')"><span class="avatar a'+t.id%3+'">'+esc(t.name.split(' ').map(s=>s[0]).slice(0,2).join(''))+'</span><span class="info"><b>'+esc(t.name)+'</b><small>'+esc(t.messages.at(-1)[1])+'</small></span>'+badge(t.status)+'</button>'}
@@ -352,7 +355,7 @@ function openWhatsAppInbox(scope='all',chat=null){
   else if(scope!==panel.scope.value){panel.scope.value=scope;panel.changePage(1)}
 }
 function home(){return '<dot-home></dot-home>'}
-document.addEventListener('click',event=>{if(event.target.closest('[data-start-marketing]'))PortalSpaces.switchTo('internal')});
+document.addEventListener('click',event=>{if(event.target.closest('[data-start-marketing]'))go('marketing')});
 function customerHome() {
   const metrics = [
     ['total', 'Conversas no WhatsApp', 'chat', 'all'],
@@ -402,7 +405,8 @@ function welcomeCompany(){
 
 
 function list(){const q=search.toLocaleLowerCase('pt-BR');const rows=data.threads.filter(t=>(filter<0||t.status===filter)&&t.name.toLocaleLowerCase('pt-BR').includes(q));document.querySelector('#rows').innerHTML=rows.map(contact).join('')||'<p class="muted">Nenhuma conversa encontrada.</p>'}
-function chats(){return title('Conversas',readOnlyEditorInbox?'Consulte o histórico do WhatsApp de teste.':'Acompanhe os atendimentos do WhatsApp e responda aos clientes.')+numberPicker()+'<section class="card stack pane"><whatsapp-inbox></whatsapp-inbox></section>'}
+function marketing(){return '<dot-home marketing-only></dot-home>'}
+function chats(){return operationHeading('Conversas',readOnlyEditorInbox?'Consulte o histórico do WhatsApp de teste.':'Acompanhe os atendimentos do WhatsApp e responda aos clientes.')+numberPicker()+'<section class="card stack pane portal-conversations"><whatsapp-inbox></whatsapp-inbox></section>'}
 function agent(){return '<button class="link" onclick="go(&quot;agent&quot;)">Equipe de agentes</button>'+title('Configurar agente','Personalize e teste a primeira conversa com um cliente.')+'<form id="agentForm" class="card stack pane" style="max-width:720px"><label class="field">Nome do agente<input name="name" maxlength="64" required value="'+esc(data.name)+'"></label><label class="field">Mensagem de boas-vindas<textarea name="greeting" maxlength="500" required>'+esc(data.greeting)+'</textarea></label><label><input name="enabled" type="checkbox" style="width:auto" '+(data.enabled?'checked':'')+'> Ativar agente de teste</label><div><button class="btn">Salvar ajustes</button> <button type="button" class="btn light" onclick="startTest()">Testar conversa</button></div><span class="msg" id="notice" role="status"></span></form>'}
 
 const tripFields=['Destino','Datas','Origem','Passageiros','Orçamento'];
@@ -434,7 +438,7 @@ function replySetup(){
  try{const res=await fetch('/api/whatsapp?operation=reply',{method:'POST',headers:{'Content-Type':'application/json','X-Atenda-Panel':'1'},body:JSON.stringify({action,keyword,response})});const d=await res.json();if(!res.ok)throw Error(d.error||'Falha no gateway.');if(action==='read')f.elements.response.value=d.response;out.textContent=d.enabled?'Resposta ativa no gateway.':'Nenhuma resposta ativa para essa palavra.'}catch(err){out.textContent=err.message}finally{for(const b of f.querySelectorAll('button'))b.disabled=false}}
 }
 function channel(){
- return title('WhatsApp','Conecte o número e escolha o Dot que responde por ele.')+numberPicker(true)+
+ return operationHeading('WhatsApp','Conecte o número e escolha o Dot que responde por ele.')+numberPicker(true)+
    '<div class="company-channel-grid"><section class="card stack"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack"></wa-account-profile><wa-automatic-replies class="card stack"></wa-automatic-replies></div>';
 }
 document.addEventListener('atenda-reply-setup',replySetup);
@@ -455,7 +459,7 @@ function render(){
    document.querySelector('.portal-name').textContent=PortalSpaces.shared?PortalSpaces.companyName||'Equipe':AtendaAuth.user.email;
    document.querySelector('#app').innerHTML=home();return;
  }
- document.querySelector(".portal-name").textContent=Empresa.company||data.workspace;nav();document.querySelector('#app').innerHTML=({home,chat:chats,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
+ document.querySelector(".portal-name").textContent=Empresa.company||data.workspace;nav();document.querySelector('#app').innerHTML=({home,chat:chats,marketing,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
 function modal(title,html){dt.textContent=title;dc.innerHTML=html;if(!dialog.open)dialog.showModal();const b=dc.querySelector('.bubbles');if(b)b.scrollTop=b.scrollHeight}
 function bubbles(t){return '<div class="bubbles">'+t.messages.map(([out,msg])=>'<div class="bubble '+(out?'out':'')+'">'+esc(msg)+'</div>').join('')+'</div>'}
 function openThread(id){current=id;const t=data.threads.find(x=>x.id===id);modal(t.name,badge(t.status)+(t.agentName?' <span class="badge">'+esc(t.agentName)+'</span>':'')+(t.trip?'<button class="link" onclick="editQuote('+id+')">Ficha da viagem</button>':'')+bubbles(t)+(t.status===2?'<form class="compose" id="compose"><input name="text" maxlength="2000" required aria-label="Sua resposta" placeholder="Escreva uma resposta…"><button class="btn">Enviar</button></form><p style="margin-top:12px"><button class="link" onclick="statusTo(3)">Concluir atendimento</button></p>':'<button class="btn" onclick="statusTo(2)">'+(t.status===3?'Reabrir conversa':'Assumir atendimento')+'</button>'));const form=dc.querySelector('form');if(form)form.onsubmit=e=>{e.preventDefault();const v=form.elements.text.value.trim();if(v){t.messages.push([1,v]);save();render();openThread(id)}}}
@@ -470,6 +474,7 @@ window.addEventListener('hashchange',()=>{
  if(location.hash==='#conversas')go('chat');
  if(location.hash==='#escritorio')go('office');
  if(location.hash==='#agentes')go('agent');
+ if(location.hash==='#marketing')go('marketing');
 });
 const linkedChat=location.hash.match(/^#conversa=(\d{1,24})(?:%40|@)(lid|s\.whatsapp\.net)$/i);
 window.startCompanyPortal=async ()=>{
@@ -480,7 +485,7 @@ window.startCompanyPortal=async ()=>{
  const {connectTeam}=await import('/company-team.mjs');
  teamStore=await connectTeam(data.team,importSavedTeam);
  data.team=teamStore.team;data.teamOnServer=true;save();
- if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else if(location.hash==='#conversas')go('chat');else render();
+ if(location.hash==='#marketing')go('marketing');else if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else if(location.hash==='#conversas')go('chat');else render();
 Empresa.init().then(()=>{
   if(linkedChat && page==='home') openWhatsAppInbox('team',{jid:linkedChat[1]+'@'+linkedChat[2],name:linkedChat[1]});
   if(page==='home')welcomeCompany();

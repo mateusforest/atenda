@@ -23,14 +23,23 @@ for(const [choice,space] of [['Para mim','personal'],['Para minha empresa','comp
 
 test('nova empresa configura um Dot, abre o QR e chega ao Marketing',async({page},testInfo)=>{
   const owner='11ddbf63-56e7-4fe5-a672-82100dbc0328';
-  let changes=0;
+  let changes=0,marketingRev=1;
+  const records=[];
   const state={profile:{company:'',about:''},records:[],endpoints:[],sections:[]};
   await page.route('**/auth/v1/user',route=>route.fulfill({json:{id:owner,email:'nova@example.test',user_metadata:{atenda_quick_start:true}}}));
   await page.route('**/api/workspace*',route=>{
     const query=new URL(route.request().url()).searchParams;
     const action=query.get('action');
     if(action==='spaces'&&query.get('scope')==='preferences')return route.fulfill({json:{state:{space:'company',customer:true,internal:true}}});
-    if(action==='spaces'&&query.get('scope')==='internal')return route.fulfill({json:{state:{records:[]},allowed:['marketing'],canEdit:true,rev:1}});
+    if(action==='spaces'&&query.get('scope')==='internal'){
+      if(route.request().method()==='POST'){
+        const order=route.request().postDataJSON();
+        expect(order).toMatchObject({op:'append',rev:marketingRev,rows:[{kind:'marketing',title:'Campanha de teste',channel:'Instagram'}]});
+        records.push(...order.rows);
+        marketingRev++;
+      }
+      return route.fulfill({json:{state:{records},allowed:['marketing'],canEdit:true,rev:marketingRev}});
+    }
     if(action==='agents')return route.fulfill({json:{rev:1,team:[{id:owner,model:0,name:'Atendimento',goal:models[0].goal,greeting:models[0].greeting,licensed:true}]}});
     if(action)return route.continue();
     if(route.request().method()==='POST'){
@@ -55,8 +64,28 @@ test('nova empresa configura um Dot, abre o QR e chega ao Marketing',async({page
   await expect(page.getByRole('button',{name:'Adicionar Dot'})).toHaveCount(0);
   await page.goto('/portal');
   await page.getByRole('button',{name:'Planejar campanha',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Rotinas internas'})).toBeVisible();
-  await expect(page.getByRole('button',{name:/Planejar campanha/})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Marketing',exact:true})).toBeVisible();
+  await expect(page).toHaveURL(/#marketing$/);
+  await expect(page.getByText('Rotinas da equipe',{exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Marcar reunião'})).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Campanhas',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.screenshot({path:testInfo.outputPath('marketing.png'),fullPage:true});
+  await page.getByRole('button',{name:/Planejar campanha/}).click();
+  const campaign=page.getByRole('dialog');
+  await campaign.getByLabel('Campanha',{exact:true}).fill('Campanha de teste');
+  await campaign.getByLabel('Canal',{exact:true}).fill('Instagram');
+  await campaign.getByRole('button',{name:'Salvar',exact:true}).click();
+  await expect(page.getByText('Campanha de teste',{exact:true})).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Canal · Instagram')).toBeVisible();
+  if(await menu.isVisible())await menu.click();
+  await page.locator('#nav').getByRole('button',{name:/^WhatsApp/}).click();
+  await expect(page.getByRole('heading',{name:'Conexão do número'})).toBeVisible();
+  await expect(page).not.toHaveURL(/#marketing$/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.screenshot({path:testInfo.outputPath('whatsapp.png'),fullPage:true});
   expect(changes).toBe(1);
 });
 
