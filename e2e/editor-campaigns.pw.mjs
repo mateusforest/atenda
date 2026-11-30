@@ -178,7 +178,9 @@ test('campanhas de marcas diferentes mantêm seus próprios leads, vendas e hist
   await startDraft(page,otherTitle,otherBrand);
   const other=campaignFor(page,otherTitle);
   await other.getByRole('button',{name:'Puxar lead de teste'}).click();
-  const lead=editor.state.leads.find(item=>item.name===editorLeadName(otherBrand,otherTitle));
+  const otherLeadName=editorLeadName(otherBrand,otherTitle);
+  await expect.poll(()=>editor.state.leads.some(item=>item.name===otherLeadName)).toBe(true);
+  const lead=editor.state.leads.find(item=>item.name===otherLeadName);
   fakeSale(editor,lead,8760);
   const {handoff:otherHandoff}=await expectHandoff(other,otherTitle,otherBrand,'87,60');
   await expect(otherHandoff).toContainText('Outra marca');
