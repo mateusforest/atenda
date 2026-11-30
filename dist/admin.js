@@ -684,7 +684,13 @@
       }));
       if(!channel.activity?.length){const li=document.createElement('li');li.textContent='Nenhum envio registrado.';el('activity').append(li)}
       el('channel-message').textContent=channel.issue||'';
-    }catch(e){if(!authorized)return;el('overview-wa').textContent=el('state').textContent='Conector indisponível';el('pair').hidden=true;el('channel-message').textContent=e.message}
+    }catch(e){
+      if(!authorized)return;
+      const accessDenied=e.status===403;
+      el('overview-wa').textContent=el('state').textContent=accessDenied?'Acesso ao canal restrito':'Conector indisponível';
+      el('pair').hidden=true;
+      el('channel-message').textContent=accessDenied?'O WhatsApp do suporte está restrito à conta vinculada ao canal.':e.message;
+    }
     finally{busy=false;for(const id of ['connect','toggle','refresh','finance-toggle'])el(id).disabled=false;
       if(!el('workspace').hidden)timer=setTimeout(()=>sync(),['pairing','waiting'].includes(channel.state)?4000:45000)}
   }
