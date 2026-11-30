@@ -1,5 +1,5 @@
 import {read,write} from '../lib/billing-store.mjs';
-import {openStripeCheckout,syncStripeContract,cancelStripeContract,resumeStripeContract,openRenewalInvoice,stripeClient} from '../lib/stripe-billing.mjs';
+import {openStripeCheckout,syncStripeContract,cancelStripeContract,resumeStripeContract,openRenewalInvoice,refreshCaptureBilling,stripeClient} from '../lib/stripe-billing.mjs';
 import {reduceSeat,seatAvailability} from '../lib/stripe-seats.mjs';
 import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -39,10 +39,10 @@ async function notice(root,req){
   }
   await write(path,current.data,current.etag);
 }
-async function publicInfo(s){
+export async function publicInfo(s){
   if(!s)return null;
   const {id,amount,seats,method,status,first,invoices,code}=s;
-  return {id,amount,seats,method,status,first,awaitingFirstPayment:awaitingFirstPayment(s),
+  return {id,amount,seats,captureAmount:s.captureAmount,method,status,first,awaitingFirstPayment:awaitingFirstPayment(s),
     renewal:s.renewal,cancelAt:s.cancelAt,overdue:s.overdue,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
     qr:code?await QRCode.toDataURL(code,{margin:3,width:280}):undefined,cardForm:method==='card'&&status==='pending'?s.cardForm:undefined};
 }
@@ -117,7 +117,7 @@ export default async function billing(req,res){
       }
       if(['capture-preview','capture-confirm'].includes(order?.op)){
         const {activateCapture}=await import('../lib/stripe-seats.mjs');
-        return send(200,await activateCapture(stripeClient(),user,s,order,cfg.environment));
+        return send(200,await activateCapture(stripeClient(),user,s,order,cfg.environment,{syncBilling:refreshCaptureBilling}));
       }
       if(order?.op==='start'){
         if(order.method!=='stripe'||!cfg.stripe)throw problem(503,'Este meio de pagamento aguarda habilitação.');

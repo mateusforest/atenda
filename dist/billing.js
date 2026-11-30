@@ -113,6 +113,11 @@ class AtendaSubscription extends HTMLElement {
       const seats=document.createElement('p');seats.textContent=s.seats+(s.seats===1?' agente incluído':' agentes no plano')+' · 1 número de WhatsApp';
       const plan=document.createElement('small');plan.className='plan-label';plan.textContent='Plano mensal';
       summary.append(plan,state,amount,seats);
+      if(s.captureAmount>0&&!s.cancelAt&&(s.status==='authorized'||s.overdue)){
+        const capture=document.createElement('p');
+        capture.textContent='Captação Ativa · '+billingMoney(s.captureAmount)+'/mês incluídos no total';
+        summary.append(capture);
+      }
       if(s.awaitingFirstPayment)state.textContent='Aguardando o primeiro pagamento';
       if(s.cancelAt){
         state.textContent='Cancelamento agendado';

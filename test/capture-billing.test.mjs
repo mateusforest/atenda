@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {activateCapture,revokeCapture,seatPlan,activateSeat} from '../lib/stripe-seats.mjs';
 import {settleTerms} from '../lib/seat-term.mjs';
+import {refreshCaptureBilling} from '../lib/stripe-billing.mjs';
 import {models} from '../dist/agent-models.mjs';
 
 const premium=models.findIndex(m=>m.premium),standard=models.findIndex(m=>!m.premium);
@@ -192,4 +193,69 @@ test('suspender um Dot não cancela a oferta aberta de outro Dot sem alterar a m
   await s.suspend('outro');
   await s.run('capture-confirm',offer.id);
   assert.equal(s.state().team[1].licensed,true);assert.equal(s.approvals.outro,'available');
+});
+
+test('a mensalidade salva acompanha ativação e suspensão mesmo sem webhook e após falha de gravação',async()=>{
+  const s=scenario(),id=s.contract.id,account=s.contract.owner;
+  let stored={...s.contract,enrolled:true,checkoutId:'cs_teste',amount:49000,invoices:[]};
+  let writes=0,conflict=true,unavailable=false;
+  const storage={
+    load:async path=>{
+      assert.equal(path,'assinaturas/sandbox/contracts/'+id+'.json');
+      return {data:structuredClone(stored),etag:'v'+writes};
+    },
+    save:async(path,data,etag)=>{
+      assert.equal(etag,'v'+writes);
+      if(unavailable)throw Error('Gravação indisponível');
+      if(conflict){
+        conflict=false;writes++;
+        stored.invoices.push({id:'fatura-anterior',date:'2026-08-01',amount:49000});
+        throw Object.assign(Error('Mudança concorrente'),{status:409});
+      }
+      stored=structuredClone(data);writes++;
+    }
+  };
+  s.api.checkout={sessions:{retrieve:async checkout=>{
+    assert.equal(checkout,stored.checkoutId);
+    return {status:'complete',metadata:{app:'atenda'},client_reference_id:id,subscription:s.sub.id};
+  }}};
+  const syncBilling=(api,owner,contract,environment)=>refreshCaptureBilling(api,owner,contract,environment,storage);
+  const confirm=offer=>activateCapture(s.api,{id:account},s.contract,{op:'capture-confirm',agent:'leads',offer},'sandbox',{...s.storage,syncBilling});
+  const {offer}=await s.run('capture-preview');
+  unavailable=true;
+  await assert.rejects(confirm(offer.id),/Gravação indisponível/);
+  assert.equal(s.state().activation.processing,true);
+  unavailable=false;
+  await confirm(offer.id);
+  assert.equal(stored.amount,88000);assert.equal(stored.captureAmount,39000);
+  assert.equal(stored.invoices[0].id,'fatura-anterior');
+  assert.equal(s.calls.update.length,1);
+  await s.suspend('outro',{syncBilling:()=>assert.fail('Dot sem cobrança')});
+  unavailable=true;
+  await assert.rejects(s.suspend('leads',{syncBilling}),/Gravação indisponível/);
+  assert.equal(s.state().activation.kind,'capture-revoke');
+  unavailable=false;
+  await s.suspend('leads',{syncBilling});await s.suspend('leads',{syncBilling});
+  assert.equal(stored.amount,49000);assert.equal(stored.captureAmount,0);
+  assert.equal(s.calls.update.length,2);
+  await assert.rejects(syncBilling(s.api,'outra-conta',id,'sandbox'),{status:409});
+  s.sub.livemode=true;
+  await assert.rejects(syncBilling(s.api,account,id,'sandbox'),{status:409});
+});
+
+test('a suspensão durante uma renovação em atraso atualiza o próximo valor e preserva a dívida da fatura',async()=>{
+  const s=scenario();
+  const doc={...s.contract,enrolled:true,checkoutId:'cs_teste',amount:88000,seats:1,captureAmount:39000,invoices:[]};
+  const metadata={app:'atenda',contract:doc.id};
+  s.api.checkout={sessions:{retrieve:async()=>({status:'complete',client_reference_id:doc.id,metadata,subscription:s.sub.id})}};
+  s.sub.status='past_due';
+  s.sub.latest_invoice={id:'fatura-em-aberto',status:'open',currency:'brl',billing_reason:'subscription_cycle',
+    amount_remaining:88000,parent:{subscription_details:{subscription:s.sub.id}}};
+  let updated;
+  await refreshCaptureBilling(s.api,doc.owner,doc.id,'sandbox',{
+    load:async()=>({data:structuredClone(doc),etag:'v1'}),save:async(path,data)=>{updated=data}
+  });
+  assert.equal(updated.overdue.amount,88000);
+  assert.equal(updated.amount,49000);assert.equal(updated.captureAmount,0);
+  assert.equal(updated.status,'review');assert.equal(updated.seats,1);
 });

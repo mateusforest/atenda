@@ -172,8 +172,9 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
       const {read:readBilling}=await import('../lib/billing-store.mjs');
       const cfg=billingConfig();
       const contractOf=async id=>(await readBilling('assinaturas/'+cfg.environment+'/contracts/'+id+'.json'))?.data;
-      const api=cfg.stripe?(await import('../lib/stripe-billing.mjs')).stripeClient():null;
-      return send(200,await revokeCapture(api,body.account,body.agent,cfg.environment,{contractOf}));
+      const {stripeClient,refreshCaptureBilling}=await import('../lib/stripe-billing.mjs');
+      const api=cfg.stripe?stripeClient():null;
+      return send(200,await revokeCapture(api,body.account,body.agent,cfg.environment,{contractOf,syncBilling:refreshCaptureBilling}));
     }
     if(action==='luna'&&req.method==='POST'){await saveLunaKey(body.key);return send(200,{configured:true})}
     if(action==='luna'&&req.method==='GET')return send(200,{configured:!!await lunaKey()});
