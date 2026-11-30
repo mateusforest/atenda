@@ -15,7 +15,6 @@ button.light { border-color:var(--color-line-strong); background:transparent; }
 }
 #key-form label{font-weight:var(--weight-semibold)}#key-form .actions{margin-top:6px}#luna-key{flex:1;min-width:12em;max-width:32em;padding:10px 12px;font:inherit;border:1px solid var(--color-line-strong);border-radius:8px}
 .admin-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem;margin-top:20px}.admin-metrics>div{padding:15px 18px;background:var(--color-surface-tint);border-radius:12px;color:var(--color-ink-2)}.admin-metrics strong{display:block;font:var(--weight-regular) var(--text-2xl)/1.35 var(--font-serif);color:var(--color-ink)}.section-head>a{color:var(--color-accent);font-weight:var(--weight-semibold)}
-#meta-form{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));margin:16px 0}#meta-form label{display:grid;gap:4px}#meta-form input{width:100%;min-width:0}#meta-form[hidden]{display:none}#meta code{overflow-wrap:anywhere}
 body{display:grid;grid-template-columns:228px minmax(0,1fr);min-height:100vh}
 .sidebar{position:sticky;top:0;align-self:start;height:100dvh;display:flex;flex-direction:column;padding:24px 14px;background:var(--color-surface-tint);border-right:1px solid var(--color-line)}
 .sidebar .brand{margin:0 10px 38px}.sidebar nav{display:grid;gap:4px}.sidebar nav a,.client-link{display:block;padding:12px 14px;text-decoration:none;border-radius:12px;color:var(--color-ink);font-size:var(--text-md);font-weight:var(--weight-semibold)}
@@ -23,7 +22,7 @@ body{display:grid;grid-template-columns:228px minmax(0,1fr);min-height:100vh}
 .content{min-width:0}.content header{min-height:58px;padding:10px clamp(18px,4vw,60px);background:var(--color-paper)}.portal{color:var(--color-ink-2)}
 main{max-width:1280px;margin:0 auto;padding:clamp(25px,4vw,60px) clamp(16px,4vw,60px)}#visao{background:transparent;border:0;padding:0}.admin-metrics{margin:0;grid-template-columns:repeat(4,minmax(0,1fr))}.admin-metrics>div,.overview-channels{background:var(--color-surface);border:1px solid var(--color-line);border-radius:18px;padding:20px}.admin-metrics strong{margin-top:8px}
 .overview-channels{margin-top:22px}.overview-channels h2{margin-bottom:12px}.overview-channels a{display:flex;justify-content:space-between;gap:12px;padding:16px 0;border-bottom:1px solid var(--color-line);color:inherit;text-decoration:none}.overview-channels a:last-child{border-bottom:0}.overview-channels strong{font-size:var(--text-sm);color:var(--color-ink-2)}.overview-channels a:hover span{text-decoration:underline}
-#meta-form input{font:inherit;border:1px solid var(--color-line-strong);border-radius:8px;padding:10px}.actions>button,form button{font-family:inherit}#oficial #pair{background:var(--color-surface-soft);margin:18px 0;padding:18px;border-radius:14px}#qr{background:white}
+.actions>button,form button{font-family:inherit}#oficial #pair{background:var(--color-surface-soft);margin:18px 0;padding:18px;border-radius:14px}#qr{background:white}
 #editor-brand {max-width:100%;border:1px solid var(--color-line-strong);border-radius:9px;padding:9px 12px;background:var(--color-surface);color:inherit;font:inherit}
 #editor-posts {list-style:none;padding:0}
 #editor-posts li {display:flex;justify-content:space-between;align-items:baseline;gap:4px 20px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--color-line);overflow-wrap:anywhere}
@@ -43,3 +42,11 @@ main{max-width:1280px;margin:0 auto;padding:clamp(25px,4vw,60px) clamp(16px,4vw,
   #workspace button {min-height:44px}
   .scroll {max-width:100%}
 }
+
+#visao .admin-hero{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-height:0;padding:clamp(20px,3vw,36px);background:var(--color-surface);border:1px solid var(--color-line);border-radius:20px}
+#visao .workspace-intro{max-width:none}
+#visao .admin-metrics{position:static;width:100%;gap:10px}
+#visao .admin-metrics>div{padding:14px 16px;background:var(--color-surface-soft);border-radius:12px}
+#visao .overview-channels{margin-top:16px}
+#visao .overview-channels a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+@media(max-width:700px){#visao .admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
