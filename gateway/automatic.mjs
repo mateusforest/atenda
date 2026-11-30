@@ -1,3 +1,4 @@
+import {portalAction} from './worker-portal.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {privateJid,uuid,fault} from '../lib/wa-transport.mjs';
 import {workerToken} from '../lib/official-channel.mjs';
@@ -14,7 +15,7 @@ export function fitMessage(text){
 }
 
 export async function cloudDraft(profile,history,owner,op,turn){
-  const r=await fetch('https://atendadot.com/api/admin?action=auto-reply',{
+  const r=await fetch(portalAction('auto-reply'),{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(55000),
     headers:{Authorization:'Bearer '+workerToken('atenda-luna-autoreply-v1'),'Content-Type':'application/json'},
     body:JSON.stringify({profile,history,owner,op,turn})

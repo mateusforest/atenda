@@ -1,3 +1,4 @@
+import {portalAction} from './worker-portal.mjs';
 import {fault,uuid} from '../lib/wa-transport.mjs';
 import {workerToken} from '../lib/official-channel.mjs';
 
@@ -6,7 +7,7 @@ const day=86400000;
 const period=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'});
 
 async function fetchLeads(owner,agent){
-  const response=await fetch('https://atendadot.com/api/admin?action=capture-leads',{
+  const response=await fetch(portalAction('capture-leads'),{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
     headers:{Authorization:'Bearer '+workerToken('atenda-capture-v1'),'Content-Type':'application/json'},
     body:JSON.stringify({owner,agent})

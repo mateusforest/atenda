@@ -1,10 +1,11 @@
+import {portalAction} from './worker-portal.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {workerToken} from '../lib/official-channel.mjs';
 import {fault,privateJid} from '../lib/wa-transport.mjs';
 
 const hash=s=>createHash('sha256').update(s).digest('hex');
 async function cloud(body){
-  const r=await fetch('https://atendadot.com/api/admin?action=personal-message',{method:'POST',redirect:'error',signal:AbortSignal.timeout(48000),
+  const r=await fetch(portalAction('personal-message'),{method:'POST',redirect:'error',signal:AbortSignal.timeout(48000),
     headers:{Authorization:'Bearer '+workerToken('atenda-personal-v1'),'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!r.ok)throw fault(503,'Sincronização pessoal pendente.');
   return r.json();

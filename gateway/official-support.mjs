@@ -1,3 +1,4 @@
+import {workerPortal} from './worker-portal.mjs';
 import {personalDot} from './personal-dot.mjs';
 import {createHash} from 'node:crypto';
 import {officialSession,workerToken} from '../lib/official-channel.mjs';
@@ -6,7 +7,7 @@ import {cloudDraft} from './automatic.mjs';
 import {voiceService} from './voice.mjs';
 
 const sessionPath='sessions/'+officialSession;
-const portal='https://atendadot.com';
+const portal=workerPortal();
 const welcome='Oi! Aqui é o Dot, do suporte da Atenda. Este número foi informado no cadastro para receber orientações. Abra seu portal em '+portal+'/portal para começar. Se tiver uma dúvida, pode responder por aqui. Para receber avisos da mensalidade, responda SIM. Para encerrar as mensagens, responda PARAR.';
 const billing='Há uma atualização na sua mensalidade da Atenda. Consulte Assinatura no portal: '+portal+'/portal. Para interromper as mensagens, responda PARAR.';
 const profile={name:'Suporte da Atenda',goal:'Orientar os usuários da Atenda em português, com passos curtos.',knowledge:'Login em '+portal+'/login. Menu WhatsApp conecta o número da empresa. Em Conversas a equipe revisa e envia respostas. Em Agentes > Configurar o modelo Personalizado combina funções. Em Assinatura o plano anunciado é R$ 490 por mês com um agente e um número; cada agente separado adicional custa R$ 190. A habilitação de cobrança depende do que o portal mostra. Para confirmar um pagamento consulte Assinatura no portal.',guidelines:'Atenda somente dúvidas sobre a Atenda. Você não pode ver dados privados, fazer pagamentos, alterar cadastro ou abrir chamados externos. Nunca peça senha, token, QR, documentos ou dados de cartão. Quando faltar informação, explique o que o usuário consegue verificar no portal.'};

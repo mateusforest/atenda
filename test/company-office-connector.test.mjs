@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -8,6 +9,7 @@ import {models} from '../dist/agent-models.mjs';
 import {localDotBudget} from '../lib/local-dot-budget.mjs';
 import {localCompanyConnector} from './fixtures/local-wa-company.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
+import {handoffs} from '../gateway/n8n/handoffs.mjs';
 
 test('canal da empresa usa os Dots e as regras salvas, conserva autores e retoma após o teto',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'atenda-conector-'));
@@ -26,7 +28,10 @@ test('canal da empresa usa os Dots e as regras salvas, conserva autores e retoma
   }};
   let connector=await localCompanyConnector(options);
   const read=()=>connector.execute({owner:user,op:'history',jid});
+  const source=new DatabaseSync(join(dir,'connector.sqlite'),{readOnly:true});
+  const notices=new DatabaseSync(':memory:');
   try{
+    const queue=handoffs(source,notices,'empresa-'+user.id);
     const id=randomUUID();
     connector.incoming(jid,id,'Quero consultar o catálogo.');await connector.tick();
     connector.incoming(jid,id,'Quero consultar o catálogo.');await connector.tick();
@@ -40,15 +45,31 @@ test('canal da empresa usa os Dots e as regras salvas, conserva autores e retoma
     budget.limits(team[2].id,{previousAccount:v.accountLimit,previousDot:v.dotLimit,accountLimit:v.accountLimit,dotLimit:v.dotUsed});
     connector.incoming(jid,randomUUID(),'A tecla falha.');await connector.tick();await connector.tick();
     const held=await read();assert.equal(held.withTeam,true);assert.equal(held.messages.length,6);
+    assert.equal(held.messages.at(-2).text,'A tecla falha.');
     assert.equal((await connector.execute({op:'chats',scope:'team',owner:user})).chats[0].jid,jid);
+    const [{id:noticeId}]=queue.due();
+    const delivered=[];
+    const notify=async job=>{delivered.push(job.jid)};
+    assert.equal(await queue.deliver(noticeId,notify),'accepted');
+    assert.equal(await queue.deliver(noticeId,notify),'skipped');
+    assert.deepEqual(delivered,[jid]);
     const foreign={id:randomUUID(),email:'outra@example.test'};
     await assert.rejects(connector.execute({op:'history',jid,owner:foreign}),{status:409});
-    await connector.execute({op:'release',jid,owner:user,messageId:held.messages.at(-1).id});
-    await connector.tick();assert.equal((await read()).messages.length,6);
+    connector.incoming(jid,randomUUID(),'É o modelo azul.');await connector.tick();
+    const waiting=await read();assert.equal(waiting.withTeam,true);
+    assert.equal(waiting.messages.at(-1).text,'É o modelo azul.');
+    assert.equal(calls.length,2);
+    const reply={op:'send',jid,owner:user,requestId:randomUUID(),text:'Aqui é a Bia. Vou verificar o modelo azul.'};
+    const sent=await connector.execute(reply);
+    assert.deepEqual(await connector.execute(reply),sent);
+    const answered=await read();assert.equal(answered.messages.length,8);
+    assert.equal(answered.messages.at(-1).text,reply.text);
+    await connector.execute({op:'release',jid,owner:user,messageId:answered.messages.at(-1).id});
+    await connector.tick();assert.equal((await read()).messages.length,8);
     budget.limits(team[2].id,{previousAccount:v.accountLimit,previousDot:v.dotUsed,accountLimit:v.accountLimit,dotLimit:v.dotLimit});
     connector.incoming(jid,randomUUID(),'Preciso continuar o reparo.');await connector.tick();
     assert.equal((await read()).messages.at(-1).speaker,'Oficina');
-  }finally{connector.close()}
+  }finally{notices.close();source.close();connector.close()}
 });
 
 test('nota de voz chega ao Orçamento e volta ao histórico com autor e áudio original',async t=>{

@@ -1,3 +1,4 @@
+import {portalAction} from '../worker-portal.mjs';
 import {createServer} from 'node:http';
 import {timingSafeEqual} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
@@ -11,7 +12,7 @@ source.exec('PRAGMA busy_timeout=3000');
 const queue=handoffs(source,state,WA_AKG_SESSION);
 const expected=Buffer.from('Bearer '+N8N_ATENDA_SECRET);
 async function send(job) {
-  const res=await fetch('https://atendadot.com/api/admin?action=handoff-mail',{
+  const res=await fetch(portalAction('handoff-mail'),{
     method:'POST', redirect:'error', signal:AbortSignal.timeout(30000),
     headers:{authorization:'Bearer '+ATENDA_MAIL_TOKEN,'content-type':'application/json'},
     body:JSON.stringify({...job,ownerId:source.prepare('SELECT user_id FROM owner WHERE session=?').get(encodeURIComponent(WA_AKG_SESSION))?.user_id})

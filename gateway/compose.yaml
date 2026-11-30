@@ -45,6 +45,7 @@ services:
       - gateway
     environment:
       WA_AKG_API_KEY: ${WA_AKG_API_KEY:-}
+      ATENDA_WORKER_PORTAL_URL: ${ATENDA_WORKER_PORTAL_URL:-https://atendadot.com}
       WA_AKG_SESSION: ${WA_AKG_SESSION:?}
       WA_OWNER_EMAIL: ${WA_OWNER_EMAIL:?}
       SUPABASE_URL: ${SUPABASE_URL:?}

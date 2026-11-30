@@ -4,7 +4,23 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {automaticAgent} from '../gateway/automatic.mjs';
 import {receiver} from '../gateway/receiver.mjs';
+import {workerPortal,portalAction} from '../gateway/worker-portal.mjs';
 import {requestsTeam,teamQueueText} from '../dist/agent-rules.mjs';
+
+test('o conector usa o portal de teste configurado para chamadas de Luna e da fila',()=>{
+  const previous=process.env.ATENDA_WORKER_PORTAL_URL;
+  try{
+    process.env.ATENDA_WORKER_PORTAL_URL='https://atenda-qa.example.test/';
+    assert.equal(portalAction('auto-reply'),'https://atenda-qa.example.test/api/admin?action=auto-reply');
+    assert.equal(portalAction('handoff-mail'),'https://atenda-qa.example.test/api/admin?action=handoff-mail');
+    assert.equal(workerPortal('http://127.0.0.1:8140'),'http://127.0.0.1:8140');
+    assert.throws(()=>workerPortal('http://atenda-qa.example.test'));
+    assert.throws(()=>workerPortal('https://atenda-qa.example.test/api'));
+  }finally{
+    if(previous===undefined)delete process.env.ATENDA_WORKER_PORTAL_URL;
+    else process.env.ATENDA_WORKER_PORTAL_URL=previous;
+  }
+});
 
 test('o conector atende sem navegador, preserva a fila e cancela rascunhos ultrapassados',async()=>{
   const owner={id:randomUUID(),email:'conta@example.test'},agent=randomUUID(),jid='5511111111111@lid',db=new DatabaseSync(':memory:');
