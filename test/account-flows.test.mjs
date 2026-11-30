@@ -17,7 +17,7 @@ function page(url,signupResponse){
   const location=new URL(url);let destination;
   location.replace=value=>{destination=value};
   const result={access_token:'test-session',refresh_token:'test-refresh'};
-  const auth={forgetDevice:async()=>{},restore:async()=>false,finishLogin:async value=>{auth.session=value},request:async(...args)=>{calls.push(args);return result},save:value=>{auth.session=value},clear:()=>{auth.session=null}};
+  const auth={finishPendingForget:async()=>{},forgetDevice:async()=>{},restore:async()=>false,finishLogin:async value=>{auth.session=value},request:async(...args)=>{calls.push(args);return result},save:value=>{auth.session=value},clear:()=>{auth.session=null}};
   auth.changePassword=async(password,token)=>{calls.push(['change-password',password,token])};
   vm.runInNewContext(code,{location,URLSearchParams,history:{replaceState(){}},sessionStorage:{setItem(){}},
     document:{getElementById:field,createElement:()=>({})},AtendaAuth:auth,AtendaEmail:{init:()=>false},fetch:async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return signupResponse||{ok:true,json:async()=>({accepted:true})}}});

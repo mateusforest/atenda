@@ -307,16 +307,19 @@ function setMenu(open) {
   menuButton.setAttribute('aria-expanded', String(open));
 }
 menuButton.onclick = () => setMenu(menuButton.getAttribute('aria-expanded') !== 'true');
-function go(p) {
+const portalHashes={home:'#visao-geral',office:'#escritorio',agent:'#agentes',chat:'#conversas',panel:'#painel',settings:'#configuracoes',channel:'#whatsapp',quotes:'#cotacoes',integrations:'#integracoes',billing:'#assinatura',setup:'#configurar-agente'};
+function routeFromHash(){
+  return Object.keys(portalHashes).find(key=>portalHashes[key]===location.hash)||(location.hash.startsWith('#conversa=')?'chat':'home');
+}
+function go(p,fromHistory=false) {
   if(PortalSpaces.mode!=='customer')p='home';
+  if(!fromHistory&&PortalSpaces.mode==='customer'&&routeFromHash()!==p&&portalHashes[p]){
+    history.pushState(null,'',portalHashes[p]);
+  }
   if (p === 'billing') {
     Empresa.selectSubscription();
     p = 'settings';
   }
-  if(p==='home'&&location.hash!=='#visao-geral')history.replaceState(null,'','#visao-geral');
-  else if(p==='chat'&&location.hash!=='#conversas'&&!location.hash.startsWith('#conversa='))history.replaceState(null,'','#conversas');
-  else if(p==='office'&&location.hash!=='#escritorio')history.replaceState(null,'','#escritorio');
-  else if(((p!=='office'&&location.hash==='#escritorio')||(p!=='chat'&&location.hash==='#conversas')))history.replaceState(null,'',p==='agent'?'#agentes':location.pathname+location.search);
   page = p;
   setMenu(false);
   render();
@@ -443,21 +446,20 @@ function startTest(id){specialist=catalog.find(a=>a.id===id);if(specialist&&!dat
 function testView(){modal(trial.agentName,bubbles(trial)+'<form class="compose" id="testform"><input required maxlength="500" name="text" placeholder="Responda como viajante" aria-label="Resposta do viajante"><button class="btn">Enviar</button></form>');testform.onsubmit=e=>{e.preventDefault();const v=testform.elements.text.value.trim();if(!v)return;trial.messages.push([0,v]);const script=specialist?.questions||questions;if(step===script.length||/\b(humano|atendente|consultor)\b/i.test(v)){trial.messages.push([1,'Vou encaminhar seu atendimento para um consultor da agência.']);if(!specialist){trial.trip=trial.messages.filter(([out])=>!out).map(([,msg])=>msg);if(/\b(humano|atendente|consultor)\b/i.test(v))trial.trip.pop();trial.stage=0}trial.status=0;data.threads.unshift(trial);save();go('agent');openThread(trial.id);return}trial.messages.push([1,script[step++]]);testView()}}
 window.addEventListener('hashchange',()=>{
  if(!teamStore)return;
- if(location.hash==='#visao-geral')go('home');
- if(location.hash==='#conversas')go('chat');
- if(location.hash==='#escritorio')go('office');
- if(location.hash==='#agentes')go('agent');
+ go(routeFromHash(),true);
 });
 const linkedChat=location.hash.match(/^#conversa=(\d{1,24})(?:%40|@)(lid|s\.whatsapp\.net)$/i);
 window.startCompanyPortal=async ()=>{
  await PortalSpaces.init();
  if(PortalSpaces.mode!=='customer'){render();return}
- const initialOffice=await PortalSpaces.request('office').catch(()=>null);
+ const [initialOffice,team]=await Promise.all([
+   PortalSpaces.request('office').catch(()=>null),
+   import('/company-team.mjs').then(({connectTeam})=>connectTeam(data.team,importSavedTeam))
+ ]);
  if(initialOffice){OfficeIdentities.load(initialOffice.draft?.identities);window.initialDotOffice=initialOffice}
- const {connectTeam}=await import('/company-team.mjs');
- teamStore=await connectTeam(data.team,importSavedTeam);
+ teamStore=team;
  data.team=teamStore.team;data.teamOnServer=true;save();
- if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else if(location.hash==='#conversas')go('chat');else render();
+ if(linkedChat)render();else go(routeFromHash(),true);
 Empresa.init().then(()=>{
   if(linkedChat && page==='home') openWhatsAppInbox('team',{jid:linkedChat[1]+'@'+linkedChat[2],name:linkedChat[1]});
 });

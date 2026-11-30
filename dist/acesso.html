@@ -71,6 +71,7 @@
   document.getElementById('forgot-link').hidden=signup;
   if(fragment.size){history.replaceState(null,'',location.pathname+location.search);notice.textContent=fragment.has('error')?'O link expirou ou não é válido. Tente entrar com seu e-mail.':fragment.has('access_token')?'Seu e-mail foi confirmado. Entre com sua senha.':''}
   send.disabled=false;
+  if(!invited)AtendaAuth.finishPendingForget().catch(()=>{});
   form.onsubmit=async event=>{
     event.preventDefault();if(send.disabled)return;
     if(signup&&pass.value!==confirm.value){confirm.setCustomValidity('As senhas precisam coincidir.');confirm.reportValidity();return}
@@ -102,7 +103,7 @@
   }
   if(!signup&&AtendaEmail.init({form,send,pass,notice,finish,context}))return;
   if(!invited&&!connecting&&!signup&&!fragment.size&&(AtendaAuth.session||AtendaAuth.hasDevice)){
-    send.disabled=true;AtendaAuth.restore().then(active=>active?AtendaAuth.verify().then(()=>location.replace(destination)):null)
+    send.disabled=true;AtendaAuth.restore().then(active=>{if(active)location.replace(destination)})
       .catch(e=>{notice.textContent=e.message}).finally(()=>send.disabled=false);
   }
 })();
