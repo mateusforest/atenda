@@ -98,7 +98,7 @@ class AutomaticReplies extends HTMLElement {
   async connectedCallback(){
     this.innerHTML='<h2>Respostas automáticas com Luna</h2><p role="status">Consultando o agente do número…</p><p class="wa-auto-issue" role="status" hidden></p><label class="field">Agente do WhatsApp<select></select></label><div class="actions"><button class="btn" data-enable disabled>Ativar respostas automáticas</button><button class="btn light" data-pause hidden>Pausar respostas</button></div>';
     const select=this.querySelector('select'),enable=this.querySelector('[data-enable]'),pause=this.querySelector('[data-pause]'),message=this.querySelector('p'),issue=this.querySelector('.wa-auto-issue');
-    for(const a of data.team.filter(a=>a.licensed&&!a.paused&&!a.archived&&(!selectedWhatsApp||selectedWhatsApp===a.id)))select.add(new Option(a.name,a.id));
+    for(const a of data.team.filter(a=>a.licensed&&!a.paused&&!a.archived&&!a.needsBriefing&&(!selectedWhatsApp||selectedWhatsApp===a.id)))select.add(new Option(a.name,a.id));
     const paint=result=>{
       this.status=result;
       if(Array.from(select.options).some(o=>o.value===result.agent))select.value=result.agent;

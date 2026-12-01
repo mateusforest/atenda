@@ -64,8 +64,13 @@ function makeAgent(model,first=false){
  const m=models[model];
  return {id:crypto.randomUUID(),model,avatarHue:nextDotHue(),name:m.name,goal:m.goal,greeting:m.greeting,question:m.questions.join('\n'),tone:'Humanizado',pace:'Direto',knowledge:'',handoff:'',licensed:first,paused:false};
 }
+function makeUnconfiguredDot(first=false){
+ const dot=makeAgent(0,first);
+ return {...dot,name:first?'Meu Dot':'Dot '+(data.team.filter(item=>!item.archived).length+1),
+   avatarHue:first?Math.floor(Math.random()*360):dot.avatarHue,goal:'',greeting:'',question:'',needsBriefing:true};
+}
 if(!data.team){
- const base=makeAgent(0,true);
+ const base=oldWorkspace?makeAgent(0,true):makeUnconfiguredDot(true);
  if(oldWorkspace){Object.assign(base,{name:data.name,greeting:data.greeting,question:models[0].questions[0],paused:!data.enabled,legacy:true})}
  else{data.threads=[]}
  data.team=[base];
@@ -111,11 +116,13 @@ function testAgentAI(id){
    finally{input.disabled=withTeam;button.disabled=withTeam;if(form.isConnected&&!withTeam)input.focus()}
  };
 }
-async function newDraft(i,additional=false){const a=makeAgent(i);if(i===customModel)a.functions=Object.fromEntries(serviceRoles.filter(r=>['atendimento','suporte','consultoria'].includes(r.key)).map(r=>[r.key,models[r.model].questions[0]]));try{await saveTeam([...data.team,a]);dialog.close();go('agent');configure(a.id,additional)}catch(e){modal('Não foi possível adicionar o agente',esc(e.message))}}
+async function newDraft(i){const a=makeAgent(i);try{await saveTeam([...data.team,a]);dialog.close();go('agent');configure(a.id)}catch(e){modal('Não foi possível adicionar o agente',esc(e.message))}}
 function field(label,key,value,area=false){return '<label class="field">'+label+(area?'<textarea name="'+key+'" maxlength="2000">'+esc(value)+'</textarea>':'<input name="'+key+'" value="'+esc(value)+'" maxlength="240" required>')+'</label>'}
 function select(label,key,values,current){return '<label class="field">'+label+'<select name="'+key+'" aria-label="'+esc(label)+'">'+values.map(v=>'<option '+(v===current?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'}
 function configure(id,additional=false){
- const a=findMember(id),identity=officeIdentity(a,models[a.model].key);
+ const a=findMember(id);
+ if(a.needsBriefing)return configureBriefing(a,{additional});
+ const identity=officeIdentity(a,models[a.model].key);
  const modelChoice=models[a.model].premium?'<p class="model-name">Captação e Leads · Premium</p>':a.model===customModel?'<div class="field">Modelo <strong>Personalizado</strong></div>':
    select('Modelo','model',[(models[a.model].label||models[a.model].name),models[customModel].name],(models[a.model].label||models[a.model].name));
  const modelSettings='<div data-model-settings '+(a.model===customModel?'':'hidden')+'>'+ (a.model===customModel?roleEditor(a):'')+'</div>';
@@ -207,6 +214,8 @@ function configure(id,additional=false){
  const sample=()=>{
    form.querySelector('#sample').textContent=AgentRules.opening({name:form.elements.name.value,greeting:form.elements.greeting.value});
    form.querySelector('[data-style]').textContent=AgentRules.toneGuide[form.elements.tone.value]+' '+AgentRules.paceGuide[form.elements.pace.value];
+   form.dataset.pace=form.elements.pace.value;
+   form.dataset.tone=form.elements.tone.value;
  };
  sample();form.oninput=sample;
  const modelInput=form.elements.namedItem('model');
@@ -250,6 +259,7 @@ async function requestSeat(op,agent,offer){
 const seatMoney=cents=>(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 async function activateDialog(id){
  const a=findMember(id);if(a.archived)return;if(models[a.model].premium)return openCapture(id);
+ if(a.needsBriefing)return configureBriefing(a,{additional:a!==data.team[0]});
  if(a===data.team[0])return activateIncludedDot(id);
  modal('Ativar '+a.name,'<p role="status" data-seat-loading>Consultando as vagas da assinatura…</p>');
  const loading=dc.querySelector('[data-seat-loading]');
@@ -277,7 +287,9 @@ async function activateDialog(id){
  }catch(e){if(stillOpen())modal('Ativação do agente',esc(e.message)+'<p><a href="/checkout">Ver assinatura</a></p>')}
 }
 function tryMember(id,roleKey){
- const a=findMember(id),roles=memberRoles(a),role=roles.find(r=>r.key===roleKey);
+ const a=findMember(id);
+ if(a.needsBriefing)return configureBriefing(a);
+ const roles=memberRoles(a),role=roles.find(r=>r.key===roleKey);
  if(roles.length&&!role){
    modal('Testar roteiro · '+a.name,'<p class="sub">Escolha a função que quer testar.</p><div class="options"></div>');
    const options=dc.querySelector('.options');
@@ -536,7 +548,7 @@ async function answer(topic){const team=data.team.filter(a=>!a.archived), first=
  case 'integrations':return ['Cadastre os endpoints do portal e escolha quem pode consultar ou enviar cadastros.',['Abrir integrações',()=>go('integrations')]];
  case 'test':return first?['Podemos testar '+first.name+'. Responda como cliente para conferir a abertura e as perguntas seguintes.',['Testar '+first.name,()=>tryMember(first.id)]]:['Adicione um agente para começar.',['Adicionar agente',chooseModel]];
  case 'new':return ['Escolha o tipo de agente e personalize o nome, o objetivo e a primeira mensagem.',['Escolher tipo de agente',chooseModel]];
- case 'team':return ['Sua equipe tem '+team.length+' agente(s), com '+team.filter(a=>a.licensed&&!a.paused).length+' ativo(s). Em Configurar, você pode ajustar as perguntas e o tom de voz.',['Gerenciar agentes',()=>go('agent')]];
+ case 'team':return ['Sua equipe tem '+team.length+' agente(s), com '+team.filter(a=>a.licensed&&!a.paused&&!a.needsBriefing).length+' ativo(s). Em Configurar, você pode ajustar as perguntas e o tom de voz.',['Gerenciar agentes',()=>go('agent')]];
  case 'auto':return ['Abra WhatsApp, selecione o agente em Respostas automáticas com Luna e ative o atendimento. Configure os termos de encaminhamento na ficha do agente.',['Abrir WhatsApp',()=>go('channel')]];
  case 'wa':return ['Abra WhatsApp para consultar a sessão. Clique em Conectar WhatsApp e escaneie pelo menu Aparelhos conectados do telefone.',['Abrir WhatsApp',()=>go('channel')]];
  case 'plan':return ['Em Configurações, abra Assinatura para gerenciar as vagas da equipe. Captação Ativa custa mais R$ 390 por mês. Peça a ativação à equipe comercial em Captação e Leads.',['Ver assinatura',()=>go('billing')]];

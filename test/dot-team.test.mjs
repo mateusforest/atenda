@@ -10,6 +10,21 @@ import {activateSeat} from '../lib/stripe-seats.mjs';
 import {models} from '../dist/agent-models.mjs';
 import {pausePublished,settleTerms} from '../lib/seat-term.mjs';
 
+test('o Dot incluído preserva cor e identidade da criação até a escolha da função',async()=>{
+  const user={id:randomUUID(),email_confirmed_at:'yes'};
+  const dot={id:randomUUID(),model:0,avatarHue:215,name:'Meu Dot',licensed:true,needsBriefing:true,
+    goal:'',greeting:'',question:'',tone:'Humanizado',pace:'Direto',knowledge:'',handoff:''};
+  let doc,version=0;
+  const storage={read:async()=>doc,store:async(path,state)=>{const rev=String(++version);doc={rev,state};return rev}};
+  const seeded=await companyTeam(user,'POST',{mode:'seed',rev:'',team:[dot]},storage);
+  assert.deepEqual(seeded.team.map(a=>[a.id,a.avatarHue,a.needsBriefing]),[[dot.id,215,true]]);
+  const configured={...dot,needsBriefing:false,model:3,goal:'Orientar o cliente',greeting:'Olá!',question:'O que aconteceu?'};
+  await companyTeam(user,'POST',{mode:'save',rev:seeded.rev,team:[configured]},storage);
+  const {team:[saved]}=await companyTeam(user,'GET',null,storage);
+  assert.equal(saved.id,dot.id);assert.equal(saved.avatarHue,215);
+  assert.equal(saved.model,3);assert.equal(saved.licensed,true);assert.ok(!saved.needsBriefing);
+});
+
 test('redução pausa só o Dot afetado e encerramento retenta a pausa nos números próprios',async()=>{
   const owner={id:randomUUID(),email:'qa@example.test'},a=randomUUID(),b=randomUUID();
   const published=new Map([['',b],[a,a],[b,b]]);

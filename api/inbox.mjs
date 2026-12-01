@@ -94,6 +94,7 @@ export async function handleInbox(req,res,relay) {
           if(state?.subscriptionEnd?.closed)throw fault(409,'A assinatura foi encerrada.');
           const member=state?.team?.find(a=>a.id===body.agent&&!a.archived&&a.licensed&&!a.paused);
           if(!member)throw fault(409,'Selecione um Dot ativo da sua equipe.');
+          if(member.needsBriefing)throw fault(409,'Configure a função do Dot antes de ativar o atendimento.');
           if(channel&&channel!==member.id)throw fault(409,'Selecione o Dot vinculado a este número.');
           const {models}=await import('../dist/agent-models.mjs');
           if(models[member.model]?.premium){

@@ -170,7 +170,7 @@ test('conta existente mantém sua equipe e não refaz o primeiro acesso',async({
 });
 
 
-test('duas vagas sem agentes abrem a prévia Stripe e só ativam após confirmar',async({page})=>{
+test('três vagas abrem o briefing e só ativam o adicional após confirmar a cotação',async({page})=>{
   const owner='11ddbf63-56e7-4fe5-a672-82100dbc0328';
   let team=[{id:owner,model:0,name:'Atendimento',goal:models[0].goal,greeting:models[0].greeting,licensed:true}];
   let rev=1;
@@ -198,13 +198,17 @@ test('duas vagas sem agentes abrem a prévia Stripe e só ativam após confirmar
   });
   await page.goto('/portal#agentes');
   const slots=page.getByRole('button',{name:/^Contratar Dot adicional, opção/});
-  await expect(slots).toHaveCount(2);
+  await expect(slots).toHaveCount(3);
   await slots.first().click();
   await expect(page.getByRole('heading',{name:'Contratar Dot adicional'})).toBeVisible();
   await expect(page.getByText('Captação Ativa · + R$ 390/mês')).toHaveCount(0);
   expect(team).toHaveLength(1);
   expect(billing).toEqual([]);
-  await page.getByRole('button',{name:/^Suporte/}).click();
+  await page.getByRole('button',{name:'Fechar',exact:true}).click();
+  await expect(slots).toHaveCount(3);
+  expect(team).toHaveLength(1);
+  await slots.first().click();
+  await page.getByLabel('Função principal').selectOption('suporte');
   await page.getByRole('button',{name:'Salvar e ver contratação'}).click();
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByText(/680,00/)).toBeVisible();
@@ -213,6 +217,44 @@ test('duas vagas sem agentes abrem a prévia Stripe e só ativam após confirmar
   expect(team.at(-1).licensed).toBe(false);
   await dialog.getByRole('button',{name:'Confirmar valor e ativar'}).click();
   await expect(page.getByText('Ativo no plano',{exact:true})).toBeVisible();
-  await expect(slots).toHaveCount(1);
+  await expect(slots).toHaveCount(2);
   expect(billing).toEqual(['seat-preview','seat-confirm']);
+});
+
+test('Dot incluído conserva a aparência e salva o briefing sem contratar uma vaga',async({page})=>{
+  let team=[],rev='';
+  const writes=[],charges=[];
+  await page.route('**/api/workspace?action=spaces&scope=preferences',route=>route.fulfill({json:{state:{space:'company',customer:true,internal:true}}}));
+  await page.route('**/api/workspace?action=agents',route=>{
+    if(route.request().method()==='POST'){
+      const body=route.request().postDataJSON();
+      writes.push(body.mode);team=body.team;rev=String(writes.length);
+    }
+    return route.fulfill({json:{team,rev}});
+  });
+  page.on('request',request=>{if(request.method()==='POST'&&request.url().endsWith('/api/billing'))charges.push(request.url())});
+  await page.goto('/portal#agentes');
+  await expect(page.getByText('A configurar',{exact:true})).toBeVisible();
+  expect(team[0]).toMatchObject({licensed:true,needsBriefing:true,goal:''});
+  const hue=team[0].avatarHue,id=team[0].id;
+  await page.reload();
+  await page.getByRole('button',{name:'Configurar Dot',exact:true}).click();
+  await expect(page.getByLabel('Função principal')).toHaveValue('');
+  await page.getByLabel('Função principal').selectOption('atendimento');
+  await page.getByLabel('Segunda função').selectOption('agendamento');
+  await page.getByLabel('Qual é o objetivo?').fill('Marcar visitas aos imóveis disponíveis.');
+  await page.getByLabel('Calmo',{exact:true}).check();
+  const preview=page.locator('[data-opening]');
+  await expect(preview).toContainText('Vamos por partes');
+  const opening=await preview.innerText();
+  await expect(page.locator('.briefing-preview')).toHaveCSS('background-color','rgb(242, 235, 247)');
+  await page.getByRole('button',{name:'Salvar configuração'}).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(team[0]).toMatchObject({id,avatarHue:hue,pace:'Calmo',greeting:opening,licensed:true,functions:{atendimento:expect.any(String),agendamento:expect.any(String)}});
+  expect(team[0].goal).toContain('Marcar visitas');
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Meu Dot',exact:true})).toBeVisible();
+  await expect(page.getByText('A configurar',{exact:true})).toHaveCount(0);
+  expect(writes).toEqual(['seed','save']);
+  expect(charges).toEqual([]);
 });

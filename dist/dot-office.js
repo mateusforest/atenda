@@ -30,7 +30,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
     consultoria:['Consultoria','Ajuda a escolher a solução.','Qual critério faz mais diferença para sua escolha?',201],
     suporte:['Suporte','Investiga e resolve o problema.','Já recebi seu relato. Vamos conferir juntos o que aconteceu.',239]
   };
-  const active = () => data.team.filter(dot => dot.licensed && !dot.paused && !dot.archived);
+  const active = () => data.team.filter(dot => dot.licensed && !dot.paused && !dot.archived && !dot.needsBriefing);
   const modelOf = key => models.find(m => m.key === key);
   function roleOf(key){
     if(roles[key])return roles[key];

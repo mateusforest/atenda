@@ -58,9 +58,18 @@ function dotAvatar(dot){
 }
 function modelLabel(model){return models[model].label||models[model].name}
 function dotState(a){
-  return a.archived?'Arquivado':!a.licensed?'Rascunho':a.paused?'Pausado':models[a.model].premium?'Premium ativo':a.seatContract?'Ativo no plano':'Ativo em teste';
+  return a.archived?'Arquivado':a.needsBriefing?'A configurar':!a.licensed?'Rascunho':a.paused?'Pausado':models[a.model].premium?'Premium ativo':a.seatContract?'Ativo no plano':'Ativo em teste';
+}
+function includedDotCard(dot){
+  const pending=dot.needsBriefing;
+  const goal=pending?'Escolha a função e o jeito de conversar do seu Dot.':dot.goal;
+  return '<section class="card pane primary-dot"><div class="primary-dot-portrait">'+dotAvatar(dot)+'</div>'+
+    '<div class="stack"><small>Dot incluído no plano</small><h2>'+esc(dot.name)+'</h2><span class="dot-state '+(!pending&&dot.licensed&&!dot.paused?'live':'')+'">'+dotState(dot)+'</span>'+
+    '<p>'+esc(goal)+'</p><div class="actions">'+action('Configurar Dot',cmd('configure',dot.id),'')+
+    (pending?'':action('Testar atendimento',cmd('tryMember',dot.id))+action('Testar IA',cmd('testAgentAI',dot.id)))+'</div></div></section>';
 }
 function teamCard(a){
+  if(a.needsBriefing&&!a.archived&&a===data.team[0])return includedDotCard(a);
   const status=dotState(a);
   const op=(name,fn,style='light')=>action(name,cmd(fn,a.id),style);
   const extras=a.archived?op('Restaurar','restoreDot'):op('Testar roteiro','tryMember')+op('Testar IA','testAgentAI')+
@@ -76,7 +85,7 @@ function teamCard(a){
 }
 function availableDotCount(){
   const extras=data.team.slice(1).filter(dot=>!dot.archived&&!models[dot.model]?.premium);
-  return Math.max(0,2-extras.length);
+  return Math.max(0,3-extras.length);
 }
 function additionalDotSlots(){
   const count=availableDotCount();
@@ -89,38 +98,91 @@ function teamPage(){
   if(quickCompany()){
     const [dot,...extras]=data.team;
     const visible=extras.filter(item=>!!item.archived===showArchivedDots);
-    return operationHeading('Meu Dot','Personalize como o Dot atende no WhatsApp.')+(dot&&!dot.archived?'<section class="card pane primary-dot"><div class="primary-dot-portrait">'+dotAvatar(dot)+'</div><div class="stack"><span class="dot-state '+(dot.licensed&&!dot.paused?'live':'')+'">'+dotState(dot)+'</span><h2>'+esc(dot.name)+'</h2><p>'+esc(dot.goal)+'</p><div class="actions">'+action('Configurar Dot',cmd('configure',dot.id),'')+action('Testar atendimento',cmd('tryMember',dot.id))+'</div></div></section>':'')+
+    return operationHeading('Fábrica de Dots','Personalize como seus Dots atendem no WhatsApp.')+(dot&&!dot.archived?includedDotCard(dot):'')+
       additionalDotSlots()+
       (extras.length?'<section class="dot-extra-team"><h2>Dots adicionais</h2><div class="dot-tabs">'+
         [false,true].map(value=>'<button type="button" aria-pressed="'+(value===showArchivedDots)+'" onclick="filterDots('+value+')">'+(value?'Arquivados':'Equipe')+'</button>').join('')+
-        '</div>'+(visible.length?'<div class="team-grid">'+visible.map(teamCard).join('')+'</div>':'<p class="muted">Nenhum Dot nesta lista.</p>')+'</section>':'');
+        '</div>'+(visible.length?'<div class="team-grid">'+visible.map(teamCard).join('')+'</div>':'<p class="muted">Nenhum Dot nesta lista.</p>')+'</section>':'')+captureLink();
 
   }
   const dots=data.team.filter(a=>!!a.archived===showArchivedDots);
   return '<div class="team-heading"><div>'+title('Minha equipe','Configure seus Dots e escolha como cada um atende.')+'</div>'+
     '<div class="actions">'+action('Abrir escritório',"go(&quot;office&quot;)")+action('Conectar número','chooseDotNumber()')+action('Adicionar agente','chooseModel()','')+'</div></div>'+
-    (showArchivedDots?'':additionalDotSlots())+'<div class="dot-tabs">'+[false,true].map(value=>'<button type="button" aria-pressed="'+(value===showArchivedDots)+'" onclick="filterDots('+value+')">'+(value?'Arquivados':'Equipe')+' <span>'+data.team.filter(a=>!!a.archived===value).length+'</span></button>').join('')+'</div>'+
-    (dots.length?'<div class="team-grid">'+dots.map(teamCard).join('')+'</div>':'<p class="muted">'+(showArchivedDots?'Nenhum Dot arquivado.':'Adicione um agente para montar sua equipe.')+'</p>');
+    '<div class="dot-tabs">'+[false,true].map(value=>'<button type="button" aria-pressed="'+(value===showArchivedDots)+'" onclick="filterDots('+value+')">'+(value?'Arquivados':'Equipe')+' <span>'+data.team.filter(a=>!!a.archived===value).length+'</span></button>').join('')+'</div>'+
+    (dots.length?'<div class="team-grid">'+dots.map(teamCard).join('')+'</div>':'<p class="muted">'+(showArchivedDots?'Nenhum Dot arquivado.':'Adicione um agente para montar sua equipe.')+'</p>')+
+    (showArchivedDots?'':additionalDotSlots())+captureLink();
 }
 function filterDots(value){showArchivedDots=value;render()}
+function configureBriefing(dot,{additional=false,isNew=false}={}){
+  const roles=serviceRoles.filter(role=>['atendimento','comercial','suporte','agendamento'].includes(role.key));
+  const options=roles.map(role=>'<option value="'+role.key+'">'+(role.key==='atendimento'?'Atendimento':esc(role.label))+'</option>').join('');
+  const styleChoices=(name,label,guide,current)=>'<fieldset class="briefing-style"><legend>'+label+'</legend><div>'+
+    Object.keys(guide).map(value=>'<label><input type="radio" name="'+name+'" value="'+value+'" '+(value===current?'checked':'')+'><span>'+value+'</span></label>').join('')+'</div></fieldset>';
+  modal(additional?'Contratar Dot adicional':'Configurar Dot','<form class="dot-editor dot-briefing">'+
+    '<div class="editor-identity">'+dotAvatar(dot)+field('Nome do Dot','name',dot.name)+'</div>'+
+    '<fieldset><legend>O que o Dot vai fazer?</legend><div class="dot-columns">'+
+    '<label class="field">Função principal<select required name="primary"><option value="">Escolher função</option>'+options+'</select></label>'+
+    '<label class="field">Segunda função (opcional)<select name="secondary"><option value="">Apenas a principal</option>'+options+'</select></label></div>'+
+    '<label class="field">Qual é o objetivo? (opcional)<textarea rows="2" name="focus" maxlength="1500" placeholder="Ex.: entender qual imóvel o cliente procura e combinar uma visita."></textarea></label></fieldset>'+
+    '<fieldset><legend>Como ele deve conversar?</legend>'+styleChoices('tone','Tom de voz',AgentRules.toneGuide,dot.tone)+styleChoices('pace','Ritmo',AgentRules.paceGuide,dot.pace)+
+    '<div class="briefing-preview" aria-live="polite"><small>Prévia da abertura</small><p data-opening></p><small data-style></small></div></fieldset>'+
+    '<details class="briefing-context"><summary>Informações da empresa e encaminhamento</summary>'+
+    (Empresa.company?'<small>Usando o perfil de '+esc(Empresa.company)+'.</small>':'')+
+    '<label class="field">Informações para este Dot<textarea name="knowledge" rows="2" maxlength="2000" placeholder="Serviços, horários ou orientações específicas"></textarea></label>'+
+    '<label class="field">Encaminhar à equipe ao mencionar<input name="handoff" maxlength="500" placeholder="Ex.: proposta, cancelamento"></label></details>'+
+    '<div class="editor-save"><output role="status"></output><button class="btn" type="submit">'+(additional?'Salvar e ver contratação':'Salvar configuração')+'</button></div></form>');
+  const form=dc.querySelector('.dot-briefing'),controls=form.elements;
+  const primaryRole=()=>roles.find(role=>role.key===controls.primary.value);
+  function opening(model){
+    const intro={Humanizado:'Oi!',Profissional:'Olá.',Firme:'Vamos começar.'}[controls.tone.value];
+    const question=model.greeting.replace(/^(olá|oi)[!,.:]?\s*/i,'');
+    return intro+' '+(controls.pace.value==='Calmo'?'Vamos por partes. ':'')+question.charAt(0).toLocaleUpperCase('pt-BR')+question.slice(1);
+  }
+  function preview(){
+    const primary=primaryRole();
+    if(controls.secondary.value===controls.primary.value)controls.secondary.value='';
+    controls.secondary.disabled=!primary;
+    for(const option of controls.secondary.options)option.disabled=!!primary&&option.value===primary.key;
+    form.dataset.tone=controls.tone.value;form.dataset.pace=controls.pace.value;
+    form.querySelector('[data-opening]').textContent=primary?opening(models[primary.model]):'Escolha a função principal para ver como seu Dot inicia a conversa.';
+    form.querySelector('[data-style]').textContent=AgentRules.toneGuide[controls.tone.value]+' '+AgentRules.paceGuide[controls.pace.value];
+  }
+  form.addEventListener('change',preview);preview();
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const primary=primaryRole(),secondary=roles.find(role=>role.key===controls.secondary.value);
+    const button=form.querySelector('[type="submit"]'),status=form.querySelector('output');
+    if(!primary||button.disabled)return;
+    const name=controls.namedItem('name').value.trim();
+    if(!name){status.textContent='Informe o nome do Dot.';controls.namedItem('name').focus();return}
+    const model=models[primary.model],functions=secondary?Object.fromEntries([primary,secondary].map(role=>[role.key,models[role.model].questions[0]])):undefined;
+    const profile={...dot,name,model:secondary?customModel:primary.model,functions,needsBriefing:false,
+      goal:[model.goal,secondary&&models[secondary.model].goal,controls.focus.value.trim()].filter(Boolean).join('\n'),
+      greeting:opening(model),question:model.questions.join('\n'),tone:controls.tone.value,pace:controls.pace.value,
+      knowledge:controls.knowledge.value.trim(),handoff:controls.handoff.value.trim()};
+    button.disabled=true;
+    try{
+      await saveTeam(isNew?[...data.team,profile]:data.team.map(member=>member.id===dot.id?profile:member));
+      showArchivedDots=false;dialog.close();go('agent');
+      if(additional)await activateDialog(dot.id);
+    }catch(error){status.textContent=error.message;button.disabled=false}
+  };
+}
+function captureLink(){
+  const dot=data.team.find(a=>!a.archived&&models[a.model]?.premium);
+  return '<div class="actions">'+action('Captação Ativa',dot?cmd('openCapture',dot.id):'chooseModel(false,true)','link')+'</div>';
+}
 function chooseModel(additional=false,onlyCapture=false){
+  if(!onlyCapture){
+    if(additional&&!availableDotCount())return;
+    return configureBriefing(makeUnconfiguredDot(),{additional,isNew:true});
+  }
   const premium=models.findIndex(m=>m.premium);
-  const tile=i=>'<button type="button" class="dot-model '+(models[i].premium?'premium':'')+'" data-model="'+i+'">'+dotAvatar({model:i})+
-    '<span>'+(models[i].premium?'<small>Captação Ativa · + R$ 390/mês</small>':'')+'<strong>'+esc(modelLabel(i))+'</strong><span>'+esc(models[i].description)+'</span></span></button>';
-  const groups=[['Atendimento e vendas',['atendimento','consultoria','comercial','vendas','suporte','duvidas','pos-venda']],
-    ['Operação',[]]];
-  const remaining=new Set(serviceRoles.map(r=>r.model));
-  const sections=groups.map(([label,keys],index)=>{
-    const ids=[...remaining].filter(i=>index||keys.includes(models[i].key));ids.forEach(i=>remaining.delete(i));
-    return '<section><h3>'+label+'</h3><div class="dot-model-grid">'+ids.map(tile).join('')+'</div></section>';
-  });
-  if(additional&&!availableDotCount())return;
-  modal(onlyCapture?'Captação Ativa':additional?'Contratar Dot adicional':'Adicionar agente','<div class="dot-library">'+
-    (onlyCapture?tile(premium):(additional?'<p>Escolha a função. Você confere a cobrança de hoje e a próxima mensalidade antes de confirmar.</p>':tile(premium))+sections.join('')+'<section><h3>Monte o seu</h3>'+tile(customModel)+'</section>')+'</div>');
-  dc.querySelector('.dot-library').onclick=async e=>{
-    const b=e.target.closest('[data-model]');if(!b||b.disabled)return;
-    for(const option of dc.querySelectorAll('[data-model]'))option.disabled=true;
-    showArchivedDots=false;await newDraft(Number(b.dataset.model),additional);
+  modal('Captação Ativa','<div class="dot-library"><button type="button" class="dot-model premium">'+dotAvatar({model:premium})+
+    '<span><small>Captação Ativa · + R$ 390/mês</small><strong>'+esc(modelLabel(premium))+'</strong><span>'+esc(models[premium].description)+'</span></span></button></div>');
+  dc.querySelector('.dot-model').onclick=async e=>{
+    e.currentTarget.disabled=true;
+    showArchivedDots=false;await newDraft(premium);
   };
 }
 async function duplicateDot(id){

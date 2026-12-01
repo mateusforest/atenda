@@ -471,3 +471,29 @@ dot-home .dh-jobs.space-actions {margin:16px 0 0}
 .marketing-scheduled{list-style:none;padding:0;margin:0}
 .marketing-scheduled li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:10px 0;border-top:1px solid var(--color-line)}
 .marketing-scheduled small{color:var(--color-ink-2)}
+
+.dot-editor[data-pace]{--pace-bg:#eff0ef;--pace-ink:#303937;--pace-edge:#8a9290}
+.dot-editor[data-pace="Calmo"]{--pace-bg:#f2ebf7;--pace-ink:#533d65;--pace-edge:#a88bb9}
+.dot-editor .preview,.briefing-preview{background:var(--pace-bg);color:var(--pace-ink)}
+.dot-briefing .editor-identity .field{flex:1;min-width:0}
+.team-grid>.primary-dot{grid-column:1/-1}
+.dot-briefing .briefing-style{padding:0;border:0;gap:5px}
+.briefing-style legend{font:inherit;font-weight:600;margin-bottom:5px}
+.briefing-style>div{display:flex;flex-wrap:wrap;gap:6px}
+.briefing-style label{position:relative;cursor:pointer}
+.briefing-style label input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.briefing-style label span{display:inline-flex;align-items:center;padding:7px 13px;min-height:40px;border:1px solid var(--color-line);border-radius:24px;color:var(--color-ink-2)}
+.briefing-style input:checked+span{background:var(--color-brand);border-color:var(--color-brand);color:white;font-weight:600}
+.briefing-style input[name="pace"]:checked+span{background:var(--pace-bg);border-color:var(--pace-edge);color:var(--pace-ink)}
+.briefing-style input:focus-visible+span{outline:2px solid var(--color-accent);outline-offset:3px}
+.briefing-preview{padding:14px 16px;border-radius:12px;border-inline-start:3px solid var(--pace-edge)}
+.briefing-preview p{margin:6px 0;font-weight:600;color:inherit}
+.briefing-preview small{color:inherit}
+.briefing-context{padding:14px 16px;border:1px solid var(--color-line);border-radius:14px}
+.briefing-context summary{cursor:pointer;font-weight:600}
+.briefing-context[open]>*+*{display:block;margin-top:12px}
+@media(prefers-reduced-motion:no-preference){
+  .briefing-preview,.briefing-style label span,.dot-editor .preview{transition:background-color .18s,color .18s,border-color .18s}
+  .dot-slot{transition:transform .18s,border-color .18s}
+  .dot-slot:hover{transform:translateY(-2px)}
+}
