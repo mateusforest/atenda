@@ -3,6 +3,42 @@ import {expect,test} from './editor-fixture.mjs';
 
 test.use({whatsappMode:'mock',portalReceipt:'editor-sale-message'});
 
+test('Marketing edita a peça, recupera o rascunho e exporta PNG no formato escolhido',async({page})=>{
+  await page.route('**/api/workspace*',route=>{
+    const query=new URL(route.request().url()).searchParams;
+    if(query.get('action')==='spaces'&&query.get('scope')==='preferences')return route.fulfill({json:{state:{space:'company',customer:true,internal:true}}});
+    if(query.get('action')==='spaces'&&query.get('scope')==='internal')return route.fulfill({json:{state:{records:[]},allowed:['marketing'],canEdit:true,rev:1}});
+    return route.fallback();
+  });
+  await page.goto('/portal#marketing');
+  await page.getByRole('button',{name:'Criar peça'}).click();
+  const editor=page.getByRole('dialog',{name:'Editor de peças'});
+  await editor.getByLabel('Texto da peça').fill('Um novo lugar para chamar de seu');
+  await editor.getByLabel('Formato').selectOption('story');
+  const image=Buffer.from(await page.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=c.height=32;
+    const ctx=c.getContext('2d');ctx.fillStyle='#007744';ctx.fillRect(0,0,32,32);
+    return c.toDataURL().split(',')[1];
+  }),'base64');
+  await editor.getByLabel('Foto',{exact:true}).setInputFiles({name:'foto.png',mimeType:'image/png',buffer:image});
+  await expect(editor.getByRole('button',{name:'Remover foto'})).toBeVisible();
+  await editor.getByText('Enquadramento e luz',{exact:true}).click();
+  await editor.getByLabel('Tratamento de cor').selectOption('film');
+  await editor.getByRole('button',{name:/Salvar rascunho/}).click();
+  await expect(editor.getByText('Rascunho salvo neste navegador.')).toBeVisible();
+  await editor.getByRole('button',{name:'Fechar'}).click();
+  await page.reload();
+  await page.getByRole('button',{name:'Criar peça'}).click();
+  await expect(editor.getByText('Rascunho deste navegador aberto.')).toBeVisible();
+  await expect(editor.getByLabel('Texto da peça')).toHaveValue('Um novo lugar para chamar de seu');
+  await expect(editor.getByRole('button',{name:'Remover foto'})).toBeVisible();
+  const promise=page.waitForEvent('download');await editor.getByRole('button',{name:'Baixar PNG'}).click();
+  const file=await (await promise).createReadStream(),chunks=[];
+  for await(const chunk of file)chunks.push(chunk);
+  const png=Buffer.concat(chunks);expect(png.subarray(1,4).toString()).toBe('PNG');
+  expect([png.readUInt32BE(16),png.readUInt32BE(20)]).toEqual([1080,1920]);
+});
+
 test('checkout exibe o desconto antes do aceite e libera a isenção sem pagamento',async({page})=>{
   await page.addInitScript(()=>sessionStorage.setItem('atenda.conta',JSON.stringify({access_token:'fixture',expires_at:Date.now()/1000+600})));
   let order;

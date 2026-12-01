@@ -15,7 +15,7 @@
       this.base='atenda.home.'+encodeURIComponent(AtendaAuth.user.id)+'/';
       this.marketingOnly=this.hasAttribute('marketing-only');
       this.mode=this.marketingOnly?'internal':PortalSpaces.mode;
-      this.onclick=e=>{
+      this.onclick=async e=>{
         const button=e.target.closest('button');if(!button)return;
         if(button.hasAttribute('data-personal-connect')){this.personalWhatsApp(button);return}
         if(button.dataset.monthStep){
@@ -31,6 +31,12 @@
           this.querySelector('[aria-pressed="true"][data-marketing-day]')?.focus();
         }
         else if(button.hasAttribute('data-plan-day'))this.addEntry('marketing',undefined,this.marketingDay);
+        else if(button.hasAttribute('data-create-art')){
+          button.disabled=true;
+          try{const {openEditor}=await import('/marketing-editor.mjs');await openEditor(AtendaAuth.user.id,PortalSpaces.owner||AtendaAuth.user.id)}
+          catch{this.querySelector('[data-editor-status]').textContent='Não foi possível abrir o editor. Tente novamente.'}
+          finally{button.disabled=false}
+        }
         else if(button.dataset.kind)this.addEntry(button.dataset.kind);
         else if(button.dataset.campaign)this.addEntry('marketing',this.doc.state.records.find(r=>r.id===button.dataset.campaign));
         else if(button.dataset.complete)this.complete(button.dataset.complete);
@@ -189,7 +195,8 @@
       const rows=this.entries().filter(row=>row.kind==='marketing');
       const canPlan=this.doc.canEdit!==false&&(!this.doc.allowed||this.doc.allowed.includes('marketing'));
       return `<header class="operation-heading marketing-heading"><div><h1>Marketing</h1><p class="sub">Planeje campanhas e organize suas postagens.</p></div>
-        ${canPlan?'<button type="button" class="btn" data-kind="marketing">Planejar campanha</button>':''}</header>
+        ${canPlan?'<div class="actions"><button type="button" class="btn light" data-create-art>Criar peça</button><button type="button" class="btn" data-kind="marketing">Planejar campanha</button></div>':''}</header>
+        <output role="status" data-editor-status></output>
         ${this.marketingCalendar(rows,canPlan)}
         <section class="dh-agenda space-register marketing-register" id="space-register"><h2>Campanhas</h2>
           ${rows.length?'<ul>'+this.recordList(rows)+'</ul>':'<p class="dh-empty">Suas campanhas vão aparecer aqui.</p>'}<output role="status"></output></section>
