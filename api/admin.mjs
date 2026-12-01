@@ -158,6 +158,10 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
     if(action==='visit'&&req.method==='POST'){await registerAccount(user);return send(200,{admin:allowed})}
     if(!allowed)throw fault(403,'Esta área é exclusiva do proprietário da Atenda.');
     if(action==='access'&&req.method==='GET')return send(200,{admin:true});
+    if(action==='benefit'&&['GET','POST'].includes(req.method)){
+      const {manageBenefit}=await import('../lib/account-benefit.mjs');
+      return send(200,await manageBenefit(user.id,req.method==='GET'?{account:params.get('account'),op:'read'}:body));
+    }
     if(action==='verify-team-mail'&&req.method==='POST'){
       const {verifyTeamMail}=await import('../lib/notification-email.mjs');
       return send(200,await verifyTeamMail());

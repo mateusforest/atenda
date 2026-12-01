@@ -595,6 +595,73 @@
     if(e.status===401){showWorkspace(false);location.replace('/login?next=admin');return true}
     if(e.status===403){showWorkspace(false);el('access').textContent=e.message;return true}return false;
   }
+  function editAccountBenefit(account,position){
+    const dialog=document.createElement('dialog');
+    dialog.className='account-benefit';
+    dialog.innerHTML=`<form><h2>Benefício da conta</h2><p data-account></p>
+      <label>Tipo <select name="kind"><option value="discount">Desconto na assinatura</option><option value="bonus">Bônus na primeira mensalidade</option><option value="exemption">Isenção temporária do Dot</option></select></label>
+      <label data-unit>Formato <select name="unit"><option value="percent">Percentual (%)</option><option value="amount">Valor em reais (R$)</option></select></label>
+      <label data-value>Valor <input name="amount" type="number" min="0.01" step="0.01" required></label>
+      <label data-cycles>Mensalidades com desconto <input name="cycles" type="number" min="1" step="1" value="1" required></label>
+      <label>Válido até <input name="until" type="date" required></label>
+      <p data-help></p><output role="status"></output>
+      <div class="actions"><button type="submit" disabled>Salvar benefício</button><button type="button" class="light" data-revoke hidden>Revogar</button><button type="button" class="light" data-close>Fechar</button></div></form>`;
+    const form=dialog.querySelector('form'),fields=form.elements,out=form.querySelector('output');
+    const submit=form.querySelector('[type=submit]'),revoke=form.querySelector('[data-revoke]');
+    let revision='';
+    form.querySelector('[data-account]').textContent=account.email||account.company||account.id;
+    const adjust=()=>{
+      const {kind,unit}=fields,discount=kind.value==='discount',exempt=kind.value==='exemption';
+      form.querySelector('[data-unit]').hidden=unit.disabled=!discount;
+      form.querySelector('[data-value]').hidden=fields.amount.disabled=exempt;
+      form.querySelector('[data-cycles]').hidden=fields.cycles.disabled=!discount;
+      const percent=discount&&unit.value==='percent';
+      fields.amount.step=percent?'1':'0.01';
+      fields.amount.min=percent?'1':'0.01';
+      fields.amount.max=percent?'99':'';
+      form.querySelector('[data-help]').textContent=exempt?
+        'Libera o uso do Dot até a data escolhida, sem contratar ou gerar cobrança.':
+        'Vale para uma contratação iniciada até essa data. A cobrança volta ao preço normal ao fim do benefício.';
+    };
+    const update=async payload=>{
+      submit.disabled=revoke.disabled=true;
+      try{
+        await api('benefit',{account:account.id,revision,...payload});
+        dialog.close();await accounts(position);
+      }catch(error){out.textContent=error.message;submit.disabled=revoke.disabled=false}
+    };
+    form.onchange=adjust;
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const {kind,unit,amount,until,cycles}=fields;
+      const data={kind:kind.value,until:until.value};
+      if(kind.value!=='exemption'){
+        data.unit=kind.value==='bonus'?'amount':unit.value;
+        data.value=data.unit==='amount'?Math.round(amount.valueAsNumber*100):amount.valueAsNumber;
+        data.cycles=kind.value==='bonus'?1:cycles.valueAsNumber;
+      }
+      update({op:'save',...data});
+    };
+    revoke.onclick=()=>{
+      if(confirm('Revogar o benefício desta conta? Contratações já iniciadas mantêm os termos aceitos.'))update({op:'revoke'});
+    };
+    form.querySelector('[data-close]').onclick=()=>dialog.close();
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);dialog.showModal();adjust();
+    out.textContent='Consultando benefício…';
+    api('benefit&account='+encodeURIComponent(account.id)).then(result=>{
+      if(!dialog.open)return;
+      revision=result.revision;
+      const saved=result.benefit;
+      if(saved){
+        fields.kind.value=saved.kind;fields.until.value=saved.until;
+        if(saved.unit)fields.unit.value=saved.unit;
+        if(saved.value)fields.amount.value=saved.unit==='amount'?(saved.value/100).toFixed(2):saved.value;
+        if(saved.cycles)fields.cycles.value=saved.cycles;
+      }
+      revoke.hidden=!saved;submit.disabled=false;out.textContent='';adjust();
+    }).catch(error=>{if(dialog.open)out.textContent=error.message});
+  }
   async function accounts(position){
     try{
       const d=await api('overview&offset='+position);offset=d.offset;
@@ -630,6 +697,12 @@
         detail('Mensalidade',s?(s.amount/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'—');
         if(s)detail('Agentes no plano',String(s.seats));
         card.append(identity,fields);rows.append(card);
+        if(a.email){
+          const benefit=document.createElement('button');
+          benefit.type='button';benefit.className='light';benefit.textContent='Gerenciar benefício';
+          benefit.onclick=()=>editAccountBenefit(a,position);
+          card.append(benefit);
+        }
         for(const dot of a.capture||[]){
           const premium=document.createElement('button');premium.type='button';
           premium.textContent=dot.name+' · '+(dot.status==='approved'?'Suspender captação':'Liberar captação');

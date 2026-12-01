@@ -8,6 +8,7 @@ import {basePrice,extraPrice,awaitingFirstPayment,billingConfig,stripePublishabl
 import {sicredi} from '../lib/sicredi.mjs';
 import {verifyNotice,cardNotice,cancelCard} from '../lib/lyra.mjs';
 import {readWorkspace} from '../lib/workspace-blob.mjs';
+import {benefitPath,currentBenefit,checkoutBenefit} from '../lib/account-benefit.mjs';
 
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export async function userOf(req){
@@ -44,7 +45,7 @@ async function publicInfo(s){
   if(!s)return null;
   const {id,amount,seats,method,status,first,invoices,code}=s;
   return {id,amount,seats,method,status,first,awaitingFirstPayment:awaitingFirstPayment(s),
-    renewal:s.renewal,cancelAt:s.cancelAt,overdue:s.overdue,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),code,
+    renewal:s.renewal,cancelAt:s.cancelAt,overdue:s.overdue,resumeOffer:s.resumeOffer,endedAt:s.endedAt,invoices:invoices.slice(-24),benefit:s.benefit,code,
     qr:code?await QRCode.toDataURL(code,{margin:3,width:280}):undefined,cardForm:method==='card'&&status==='pending'?s.cardForm:undefined};
 }
 function cronAuthorized(req){
@@ -103,6 +104,10 @@ export default async function billing(req,res){
     if(pointer&&(!current||current.data.owner!==user.id))throw problem(409,'Vínculo da assinatura inconsistente.');
     let s=current?.data,etag=current?.etag;
     const configuredSeats=configuredTeamSeats((await readWorkspace('empresas/'+user.id+'/agentes.json'))?.state.team);
+    const canStart=!s||['canceled','expired','rejected'].includes(s.status);
+    const offer=canStart?currentBenefit((await read(benefitPath(cfg.environment,user.id)))?.data):null;
+    const benefit=offer?.kind==='exemption'?{kind:offer.kind,until:offer.until}:
+      checkoutBenefit(offer,basePrice+(configuredSeats-1)*extraPrice);
     let stripeCheckout;
     const save=async()=>{etag=await write(path,s,etag)};
     if(s&&!s.enrolled){s.enrolled=true;await save()}
@@ -121,8 +126,11 @@ export default async function billing(req,res){
         if(order.method!=='stripe'||!cfg.stripe)throw problem(503,'Este meio de pagamento aguarda habilitação.');
         if(s&&!['canceled','expired','rejected'].includes(s.status))throw problem(409,'Já existe uma contratação em andamento nesta conta.');
         if(order.seats!==configuredSeats)throw problem(409,'Sua equipe mudou. Atualize o checkout para conferir o novo total.');
+        if(benefit?.kind==='exemption')throw problem(409,'Sua isenção está vigente. A contratação estará disponível após o término.');
+        if((order.benefitId??null)!==(benefit?.id??null))throw problem(409,'O benefício mudou. Confira o total antes de autorizar.');
+        if(benefit&&benefit.total<50)throw problem(409,'O benefício excede o total disponível para cobrança. Solicite um ajuste à equipe.');
         const request=prepare(order,user.email);
-        s={...request.subscription,owner:user.id,ownerEmail:user.email,enrolled:false};
+        s={...request.subscription,owner:user.id,ownerEmail:user.email,enrolled:false,...(benefit?{benefit}:{})};
         path=root+'contracts/'+s.id+'.json';etag=undefined;
         await save();
         await write(account,{id:s.id},pointer?.etag);
@@ -168,7 +176,7 @@ export default async function billing(req,res){
       if(before!==JSON.stringify(s))await save();
     }
     const capacity=s?.method==='stripe'&&s.status==='authorized'?await seatAvailability(user,s):undefined;
-    send(200,{config:cfg,basePrice,extraPrice,subscription:await publicInfo(s),configuredSeats,capacity,stripeCheckout});
+    send(200,{config:cfg,basePrice,extraPrice,subscription:await publicInfo(s),configuredSeats,benefit,capacity,stripeCheckout});
   }catch(e){
     if(e.type==='StripeInvalidRequestError'||e.type==='StripePermissionError'){
       const requestId=/^req_[a-zA-Z0-9]+$/.test(e.requestId)?e.requestId:'';

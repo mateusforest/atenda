@@ -3,6 +3,27 @@ import {expect,test} from './editor-fixture.mjs';
 
 test.use({whatsappMode:'mock',portalReceipt:'editor-sale-message'});
 
+test('checkout exibe o desconto antes do aceite e libera a isenção sem pagamento',async({page})=>{
+  await page.addInitScript(()=>sessionStorage.setItem('atenda.conta',JSON.stringify({access_token:'fixture',expires_at:Date.now()/1000+600})));
+  let order;
+  let benefit={id:'beneficio-teste',kind:'discount',cycles:2,reduction:9800,total:39200};
+  await page.route('**/api/billing',route=>{
+    if(route.request().method()==='POST')order=route.request().postDataJSON();
+    return route.fulfill({json:{config:{stripe:true},basePrice:49000,extraPrice:19000,configuredSeats:1,benefit}});
+  });
+  await page.goto('/checkout');
+  await expect(page.locator('[data-total]')).toHaveText(/392,00/);
+  await expect(page.locator('[data-benefit-term]')).toHaveText(/2 mensalidades.*490,00/);
+  await page.getByRole('checkbox',{name:/Autorizo/}).check();
+  await page.getByRole('button',{name:'Continuar para pagamento'}).click();
+  await expect.poll(()=>order).toMatchObject({op:'start',benefitId:'beneficio-teste',accepted:true});
+  benefit={kind:'exemption',until:'2026-12-31'};
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Isenção temporária'})).toBeVisible();
+  await expect(page.getByText(/31\/12\/2026/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Continuar para pagamento'})).toHaveCount(0);
+});
+
 test('checkout confirma o total dos Dots cadastrados e mostra a opção de Captação',async({page})=>{
   await page.addInitScript(()=>sessionStorage.setItem('atenda.conta',JSON.stringify({access_token:'fixture',expires_at:Date.now()/1000+600})));
   let order;

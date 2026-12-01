@@ -102,12 +102,21 @@ class AtendaSubscription extends HTMLElement {
     this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:'resume',id:s.id,offer:s.resumeOffer,confirmed:true});
     this.content.querySelector('[data-back]').onclick=()=>this.run();
   }
-  async show({subscription:s,config,basePrice,extraPrice,stripeCheckout,capacity,configuredSeats}){
+  async show({subscription:s,config,basePrice,extraPrice,stripeCheckout,capacity,configuredSeats,benefit}){
     this.checkout?.destroy();this.checkout=null;
     this.content.replaceChildren();
     const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;this.content.append(el);return el};
     const button=(text,fn)=>{const b=add('button',text);b.type='button';b.className='btn light';b.onclick=fn;return b};
     if(config.environment==='sandbox'&&(config.stripe))add('p','Ambiente de homologação');
+    if(benefit?.kind==='exemption'){
+      const box=add('section','');box.className='summary subscription-summary';
+      const title=document.createElement('h2');title.textContent='Isenção temporária';
+      const description=document.createElement('p');
+      description.textContent='Use o Dot sem mensalidade até '+benefit.until.split('-').reverse().join('/')+'.';
+      const link=document.createElement('a');link.className='btn';link.href='/portal#agentes';link.textContent='Abrir meus Dots';
+      box.append(title,description,link);
+      return;
+    }
     if(s){
       const summary=add('section','');summary.className='summary subscription-summary';
       const state=document.createElement('h2');state.textContent=s.status==='authorized'?'Assinatura ativa':billingStates[s.status]||'Em conferência';
@@ -115,6 +124,11 @@ class AtendaSubscription extends HTMLElement {
       const seats=document.createElement('p');seats.textContent=s.seats+(s.seats===1?' agente incluído':' agentes no plano')+' · 1 número de WhatsApp';
       const plan=document.createElement('small');plan.className='plan-label';plan.textContent='Plano mensal';
       summary.append(plan,state,amount,seats);
+      if(s.benefit&&['creating','pending'].includes(s.status)){
+        const note=document.createElement('p');
+        note.textContent=billingMoney(s.benefit.total)+' por '+(s.benefit.cycles===1?'1 mensalidade':s.benefit.cycles+' mensalidades')+' com o benefício.';
+        summary.append(note);
+      }
       if(s.status==='authorized'&&Number.isInteger(configuredSeats)){
         const team=document.createElement('small');team.textContent='Equipe: '+configuredSeats+' Dots padrão configurados.';
         summary.append(team);
@@ -214,7 +228,9 @@ class AtendaSubscription extends HTMLElement {
       <section class="summary"><h2>Contratar Empresa</h2><p>A primeira contratação considera os Dots padrão da equipe, inclusive rascunhos. <a href="/portal#agentes">Ver equipe</a></p>
         <div class="price-line"><span>Mensalidade base</span><strong data-base></strong></div>
         <p class="seat-count" data-count aria-live="polite"></p>
+        <div class="price-line" data-benefit hidden><span></span><strong></strong></div>
         <div class="total"><span>Total por mês</span><strong data-total></strong></div>
+        <p data-benefit-term hidden></p>
         <div class="checkout-addon"><h3>Captação Ativa</h3><strong>+ R$ 390/mês</strong><p>Dot dedicado incluído. A ativação é feita pela equipe comercial.</p><a href="/portal?adicional=captacao#agentes">Ver Captação e Leads</a></div>
       </section>
       <section class="payment"><h2>Pagamento</h2><p>A assinatura é mensal. Você pode cancelar as próximas cobranças pelo portal.</p>
@@ -226,19 +242,27 @@ class AtendaSubscription extends HTMLElement {
     const valid=Number.isInteger(configuredSeats)&&configuredSeats>=1&&configuredSeats<=100;
     const extra=valid?configuredSeats-1:0;
     const amount=basePrice+extraPrice*extra;
+    if(benefit){
+      const row=form.querySelector('[data-benefit]'),term=form.querySelector('[data-benefit-term]');
+      row.firstElementChild.textContent=benefit.kind==='bonus'?'Bônus':'Desconto';
+      row.lastElementChild.textContent='− '+billingMoney(benefit.reduction);
+      row.hidden=term.hidden=false;
+      term.textContent='Por '+(benefit.cycles===1?'1 mensalidade':benefit.cycles+' mensalidades')+'. Depois, '+billingMoney(amount)+' por mês.';
+    }
     form.querySelector('[data-base]').textContent=billingMoney(basePrice);
     form.querySelector('[data-count]').textContent=this.guest?'Entre para consultar os Dots da sua empresa.':valid?configuredSeats+' Dots padrão · 1 incluído'+(extra?' + '+extra+' adicionais':''):'Não foi possível conferir a quantidade de Dots.';
-    form.querySelector('[data-total]').textContent=valid?billingMoney(amount):'Após entrar';
-    form.querySelector('[data-availability]').textContent=config.stripe?'Escolha o meio de pagamento no formulário seguro da Stripe.':'A contratação estará disponível após a ativação da Stripe pela Atenda.';
+    const invalidBenefit=benefit&&benefit.total<50;
+    form.querySelector('[data-total]').textContent=invalidBenefit?'Revisar benefício':valid?billingMoney(benefit?.total??amount):'Após entrar';
+    form.querySelector('[data-availability]').textContent=invalidBenefit?'Peça à equipe para ajustar o benefício ao total da assinatura.':config.stripe?'Escolha o meio de pagamento no formulário seguro da Stripe.':'A contratação estará disponível após a ativação da Stripe pela Atenda.';
     consent.required=!this.guest&&config.stripe;
     form.querySelector('[data-consent]').hidden=!consent.required;
     submit.textContent=this.guest?'Entrar na minha conta':config.stripe?'Continuar para pagamento':'Aguardando ativação';
-    submit.disabled=!this.guest&&(!valid||!config.stripe);
+    submit.disabled=!this.guest&&(!valid||!config.stripe||!!invalidBenefit);
     form.onsubmit=e=>{
       e.preventDefault();
       if(submit.disabled)return;
       if(this.guest){location.assign('/login?next=checkout');return}
-      this.run({op:'start',method:'stripe',seats:configuredSeats,amount,accepted:consent.checked});
+      this.run({op:'start',method:'stripe',seats:configuredSeats,amount,accepted:consent.checked,...(benefit?{benefitId:benefit.id}:{})});
     };
   }
 }
