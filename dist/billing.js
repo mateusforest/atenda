@@ -280,7 +280,7 @@ class AtendaSubscription extends HTMLElement {
     const guest=this.guest;
     capture.onchange=()=>{consent.checked=false;update()};
     form.querySelector('[data-base]').textContent=billingMoney(basePrice);
-    if(!personal)form.querySelector('[data-count]').textContent=this.guest?'Entre para consultar os Dots da sua empresa.':valid?configuredSeats+' Dots padrão · 1 incluído'+(extra?' + '+extra+' adicionais':''):'Não foi possível conferir a quantidade de Dots.';
+    if(!personal)form.querySelector('[data-count]').textContent=this.guest?'Entre para consultar os Dots da sua empresa.':valid?configuredSeats+(configuredSeats===1?' Dot padrão':' Dots padrão')+' · 1 incluído'+(extra?' + '+extra+(extra===1?' adicional':' adicionais'):''):'Não foi possível conferir a quantidade de Dots.';
     update();
     consent.required=!this.guest&&config.stripe;
     form.querySelector('[data-consent]').hidden=!consent.required;

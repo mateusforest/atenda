@@ -13,6 +13,7 @@ test('Marketing edita a peça, recupera o rascunho e exporta PNG no formato esco
   await page.goto('/portal#marketing');
   await page.getByRole('button',{name:'Criar peça'}).click();
   const editor=page.getByRole('dialog',{name:'Editor de peças'});
+  await expect(editor.locator('[data-remove="photo"]')).toBeHidden();
   await editor.getByLabel('Texto da peça').fill('Um novo lugar para chamar de seu');
   await editor.getByLabel('Formato').selectOption('story');
   const image=Buffer.from(await page.evaluate(()=>{

@@ -1,4 +1,5 @@
 /* Atenda: variáveis de design compartilhadas. Carregue este arquivo antes de qualquer outro CSS. */
+[hidden]:not([hidden="until-found"]) { display: none !important; }
 :root {
   /* Tinta */
   --color-ink: #352338;

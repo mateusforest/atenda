@@ -21,18 +21,24 @@
   const eyes=[.339,.630].map(u=>{const cx=Math.round(size*u),cy=Math.round(size*.461);const bead=patch(cx,cy);bg.drawImage(patch(cx,cy-radius*2),cx-radius,cy-radius);return {cx,cy,bead}});
   face.style.cssText=source.closest('#pet')?'display:block;width:100%;height:auto;animation:breathe 3.8s ease-in-out infinite;transform-origin:50% 86%':'width:44px;height:44px;flex:none;animation:dot-breath 4s ease-in-out infinite';
   face.setAttribute('aria-hidden','true'); display.drawImage(original,0,0);source.replaceWith(face);
-  let aimX=0,aimY=0,x=0,y=0,next=0,blink=-1000,last=0,visible=true;
-  document.addEventListener('pointermove',event=>{const r=face.getBoundingClientRect();if(!visible)return;aimX=Math.max(-1,Math.min(1,(event.clientX-r.left-r.width/2)/Math.max(r.width*.7,100)));aimY=Math.max(-1,Math.min(1,(event.clientY-r.top-r.height/2)/Math.max(r.height*.7,100)))},{passive:true});
-  new IntersectionObserver(([entry])=>visible=entry.isIntersecting).observe(face);
-  function draw(time){requestAnimationFrame(draw);if(!visible||document.hidden||time-last<40)return;last=time;
-   if(quiet.matches){display.clearRect(0,0,size,size);display.drawImage(original,0,0);return}
+  let aimX=0,aimY=0,x=0,y=0,next=0,blink=-1000,last=0,visible=false,frame=0;
+  document.addEventListener('pointermove',event=>{if(!frame)return;const r=face.getBoundingClientRect();aimX=Math.max(-1,Math.min(1,(event.clientX-r.left-r.width/2)/Math.max(r.width*.7,100)));aimY=Math.max(-1,Math.min(1,(event.clientY-r.top-r.height/2)/Math.max(r.height*.7,100)))},{passive:true});
+  function updateMotion(){
+   const active=visible&&!document.hidden&&!quiet.matches;
+   face.style.animationPlayState=active?'running':'paused';
+   if(active&&!frame)frame=requestAnimationFrame(draw);
+   if(!active&&frame){cancelAnimationFrame(frame);frame=0;display.clearRect(0,0,size,size);display.drawImage(original,0,0)}
+  }
+  new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;updateMotion()}).observe(face);
+  document.addEventListener('visibilitychange',updateMotion);
+  quiet.addEventListener('change',updateMotion);
+  function draw(time){frame=requestAnimationFrame(draw);if(time-last<40)return;last=time;
    if(time>next){blink=time;next=time+2700+Math.random()*2400}
    x+=(aimX-x)*.32;y+=(aimY-y)*.32;
    const t=time-blink, closure=t<180?Math.sin(Math.PI*t/180):0;
    display.clearRect(0,0,size,size);display.drawImage(base,0,0);
    for(const {cx,cy,bead} of eyes){const h=radius*(1-.89*closure);display.drawImage(bead,cx-radius+x*size*.009,cy-h+y*size*.007,radius*2,h*2)}
   }
-  requestAnimationFrame(draw);
  }
  if(source.complete)setup();else source.addEventListener('load',setup,{once:true});
 })();

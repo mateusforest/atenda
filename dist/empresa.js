@@ -216,7 +216,10 @@ const Empresa = (() => {
       if(op==='login'||op==='signup')return accountForm(op==='signup');
       if(op==='reload')return reload();
       if(op==='logout'){document.body.classList.add('signing-out');try{await AtendaAuth.logout();location.replace('/login')}catch(e){document.body.classList.remove('signing-out');throw e}return}
-      if(op==='settingsTab'){settingsTab=id;return render()}
+      if(op==='settingsTab'){
+        settingsTab=id;
+        return go(id==='Assinatura'?'billing':'settings');
+      }
       if(op==='section'){section=id;searchText='';return render()}
       if(op==='payments'){section='payments';searchText='';return go('panel')}
       if(!email)return accountForm(false);
@@ -241,5 +244,5 @@ const Empresa = (() => {
   });
   document.addEventListener('input',e=>{if(e.target.matches('[data-wsearch]')){searchText=e.target.value;document.getElementById('ws-rows').innerHTML=recordList()}});
   document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.wform!=='profile')return;e.preventDefault();progress(f,async()=>{await api('profile',Object.fromEntries(new FormData(f)));document.querySelector('.portal-name').textContent=state.profile.company||data.workspace;f.querySelector('output').textContent='Alterações salvas.'})});
-  return {saveQuickProfile(company,about){return api('profile',{company,about})},openLeads(){section='leads';searchText='';go('panel')},settings,selectSubscription(){settingsTab='Assinatura'},integrations,panel,dotContact,agentTools,bindTrial,fact,runForm,allowed,init:reload,get company(){return state.profile.company},get companyFacts(){const p=state.profile;return email?[p.company,p.sector,p.about,p.phone&&'Telefone comercial: '+p.phone,p.website].filter(Boolean).join('\n').slice(0,2000):''},get guidelines(){return email?state.profile.guidelines:''},get privatePage(){return isPrivatePage()},get logged(){return !!email}};
+  return {saveQuickProfile(company,about){return api('profile',{company,about})},openLeads(){section='leads';searchText='';go('panel')},settings,selectSubscription(selected){if(selected)settingsTab='Assinatura';else if(settingsTab==='Assinatura')settingsTab='Empresa'},integrations,panel,dotContact,agentTools,bindTrial,fact,runForm,allowed,init:reload,get company(){return state.profile.company},get companyFacts(){const p=state.profile;return email?[p.company,p.sector,p.about,p.phone&&'Telefone comercial: '+p.phone,p.website].filter(Boolean).join('\n').slice(0,2000):''},get guidelines(){return email?state.profile.guidelines:''},get privatePage(){return isPrivatePage()},get logged(){return !!email}};
 })();

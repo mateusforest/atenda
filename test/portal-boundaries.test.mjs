@@ -11,6 +11,24 @@ function response(){
   return {headers:{},setHeader(key,value){this.headers[key]=value},writeHead(code){this.statusCode=code},end(body){this.data=JSON.parse(body)}};
 }
 
+test('admin exige simultaneamente o UID e o e-mail do proprietário',async t=>{
+  const id='11111111-1111-4111-8111-111111111111';
+  const env={ATENDA_ADMIN_ID:id,SUPABASE_URL:'https://auth.example.test',SUPABASE_PUBLISHABLE_KEY:'fixture'};
+  for(const [key,value] of Object.entries(env)){
+    const previous=process.env[key];
+    t.after(()=>{if(previous===undefined)delete process.env[key];else process.env[key]=previous});
+    process.env[key]=value;
+  }
+  let identity;
+  t.mock.method(globalThis,'fetch',async()=>Response.json({...identity,email_confirmed_at:'now'}));
+  for(const [uid,email,status] of [[id,'cliente@example.test',403],['22222222-2222-4222-8222-222222222222','hub@groupmf.com.br',403],[id,'hub@groupmf.com.br',200]]){
+    identity={id:uid,email};
+    const res=response();
+    await admin({method:'GET',url:'/api/admin?action=access',headers:{authorization:'Bearer fixture'}},res);
+    assert.equal(res.statusCode,status);
+  }
+});
+
 test('o painel do WhatsApp só aceita as operações previstas e o cadastro identifica um corpo inválido',async()=>{
   for(const [url,method,code] of [['/api/whatsapp?operation=outra','POST',404],['/api/whatsapp?operation=reply','GET',405]]){
     const res=response();

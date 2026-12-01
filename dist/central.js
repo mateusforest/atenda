@@ -325,18 +325,16 @@ function setMenu(open) {
   menuButton.setAttribute('aria-expanded', String(open));
 }
 menuButton.onclick = () => setMenu(menuButton.getAttribute('aria-expanded') !== 'true');
-function go(p) {
+function go(p, historyMode='push') {
   if(PortalSpaces.mode!=='customer'||p==='marketing'&&!PortalSpaces.areas.internal)p='home';
+  const hash=PortalRoutes.hash(p);
   if (p === 'billing') {
-    Empresa.selectSubscription();
+    Empresa.selectSubscription(true);
     p = 'settings';
+  }else if(p==='settings')Empresa.selectSubscription(false);
+  if(hash!==location.hash&&!(p==='chat'&&PortalRoutes.conversation(location.hash))){
+    history[historyMode==='push'?'pushState':'replaceState'](null,'',location.pathname+location.search+hash);
   }
-  if(p==='home'&&location.hash!=='#visao-geral')history.replaceState(null,'','#visao-geral');
-  else if(p==='chat'&&location.hash!=='#conversas'&&!location.hash.startsWith('#conversa='))history.replaceState(null,'','#conversas');
-  else if(p==='office'&&location.hash!=='#escritorio')history.replaceState(null,'','#escritorio');
-  else if(p==='agent'&&location.hash!=='#agentes')history.replaceState(null,'','#agentes');
-  else if(p==='marketing'&&location.hash!=='#marketing')history.replaceState(null,'','#marketing');
-  else if((p!=='marketing'&&location.hash==='#marketing')||(p!=='office'&&location.hash==='#escritorio')||(p!=='chat'&&location.hash==='#conversas')||(p!=='agent'&&location.hash==='#agentes'))history.replaceState(null,'',location.pathname+location.search);
   page = p;
   setMenu(false);
   render();
@@ -495,13 +493,11 @@ function startTest(id){specialist=catalog.find(a=>a.id===id);if(specialist&&!dat
 function testView(){modal(trial.agentName,bubbles(trial)+'<form class="compose" id="testform"><input required maxlength="500" name="text" placeholder="Responda como viajante" aria-label="Resposta do viajante"><button class="btn">Enviar</button></form>');testform.onsubmit=e=>{e.preventDefault();const v=testform.elements.text.value.trim();if(!v)return;trial.messages.push([0,v]);const script=specialist?.questions||questions;if(step===script.length||/\b(humano|atendente|consultor)\b/i.test(v)){trial.messages.push([1,'Vou encaminhar seu atendimento para um consultor da agência.']);if(!specialist){trial.trip=trial.messages.filter(([out])=>!out).map(([,msg])=>msg);if(/\b(humano|atendente|consultor)\b/i.test(v))trial.trip.pop();trial.stage=0}trial.status=0;data.threads.unshift(trial);save();go('agent');openThread(trial.id);return}trial.messages.push([1,script[step++]]);testView()}}
 window.addEventListener('hashchange',()=>{
  if(!teamStore)return;
- if(location.hash==='#visao-geral')go('home');
- if(location.hash==='#conversas')go('chat');
- if(location.hash==='#escritorio')go('office');
- if(location.hash==='#agentes')go('agent');
- if(location.hash==='#marketing')go('marketing');
+ const chat=PortalRoutes.conversation(location.hash);
+ if(chat){openWhatsAppInbox('team',{jid:chat[1]+'@'+chat[2],name:chat[1]});return}
+ go(PortalRoutes.page(location.hash)||'home','replace');
 });
-const linkedChat=location.hash.match(/^#conversa=(\d{1,24})(?:%40|@)(lid|s\.whatsapp\.net)$/i);
+const linkedChat=PortalRoutes.conversation(location.hash);
 window.startCompanyPortal=async ()=>{
  await PortalSpaces.init();
  if(PortalSpaces.mode!=='customer'){render();return}
@@ -512,7 +508,8 @@ window.startCompanyPortal=async ()=>{
  if(initialOffice){OfficeIdentities.load(initialOffice.draft?.identities);window.initialDotOffice=initialOffice}
  teamStore=connectedTeam;
  data.team=teamStore.team;data.teamOnServer=true;save();
- if(location.hash==='#marketing')go('marketing');else if(location.hash==='#assinatura')go('billing');else if(location.hash==='#agentes')go('agent');else if(location.hash==='#escritorio')go('office');else if(location.hash==='#conversas')go('chat');else render();
+ const initialPage=PortalRoutes.page(location.hash);
+ if(initialPage)go(initialPage,'replace');else render();
  const entry=new URL(location.href);
  if(page==='agent'&&entry.searchParams.get('adicional')==='captacao'){
   entry.searchParams.delete('adicional');history.replaceState(null,'',entry);

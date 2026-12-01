@@ -3,7 +3,7 @@
   const text=gate.querySelector('p');
   const legacySession=!!AtendaAuth.session && !sessionStorage.getItem('atenda.auth.v2');
   const invited=new URLSearchParams(location.search).get('empresa');
-  const login='/login'+(invited?'?empresa='+encodeURIComponent(invited):'')+location.hash;
+  const login='/login'+(invited?'?empresa='+encodeURIComponent(invited):'')+PortalRoutes.destination(location.hash);
   if(invited){
     const actions=gate.querySelector('div');
     const loginLink=actions.querySelector('a');

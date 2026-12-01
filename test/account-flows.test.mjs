@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 
 const html=readFileSync(new URL('../dist/acesso.html',import.meta.url),'utf8');
-const code=html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+const code=readFileSync(new URL('../dist/portal-routes.js',import.meta.url),'utf8')+'\n'+html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
 function page(url,signupResponse){
   const elements=new Map(),calls=[];
   function field(name){
@@ -30,6 +30,13 @@ test('cadastro solicita confirmação, login usa a senha e abre o destino',async
     await p.submit();
     if(signup){assert.equal(p.calls[0][0],'/api/admin?action=signup');assert.match(p.field('notice').textContent,/Confirme o cadastro/)}
     else{assert.equal(p.calls[0][0],'token?grant_type=password');assert.equal(p.destination(),'/checkout')}
+  }
+});
+test('login preserva as seções reconhecidas do portal e descarta fragmentos desconhecidos',async()=>{
+  for(const [hash,expected] of [['#marketing','#marketing'],['#meu-painel','#meu-painel'],['#atividades','#atividades'],['#access_token=teste','']]){
+    const p=page('https://atendadot.com/login'+hash);
+    await p.submit();assert.equal(p.destination(),'/portal'+expected);
+    assert.equal(p.field('switch').hash,expected);
   }
 });
 test('cadastro pessoal e empresa com rotinas internas enviam a escolha ao servidor',async()=>{
