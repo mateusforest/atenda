@@ -37,6 +37,14 @@ test('somente a conta que opera a Atenda dispensa a mensalidade',async()=>{
   await assert.rejects(requireServiceAccess(user,{env:{BILLING_ENV:'production'},read:async()=>null,now}),{status:402});
 });
 
+test('Captação exige adicional pago no contrato vinculado e respeita o encerramento',async()=>{
+  const options={env:{BILLING_ENV:'production'},now,captureContract:contract};
+  assert.equal(await hasCurrentPayment(user,{...options,read:store('production',paid)}),false);
+  assert.equal(await hasCurrentPayment(user,{...options,read:store('production',paid,{capture:true})}),true);
+  assert.equal(await hasCurrentPayment(user,{...options,read:store('production',paid,{capture:true,cancelAt:now()/1000})}),false);
+  assert.equal(await hasCurrentPayment(user,{...options,captureContract:randomUUID(),read:store('production',paid,{capture:true})}),false);
+});
+
 test('o conector não obtém resposta do Dot para conta sem mensalidade',async(t)=>{
   const saved={secret:process.env.WA_BRIDGE_SECRET,billing:process.env.BILLING_ENV,admin:process.env.ATENDA_ADMIN_ID};
   t.after(()=>{for(const [name,value] of [['WA_BRIDGE_SECRET',saved.secret],['BILLING_ENV',saved.billing],['ATENDA_ADMIN_ID',saved.admin]]){if(value===undefined)delete process.env[name];else process.env[name]=value}});

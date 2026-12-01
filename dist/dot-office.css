@@ -28,6 +28,7 @@ dot-office svg,#office-editor svg {width:18px;height:18px;flex:none;vertical-ali
 .of-floorfoot span {display:inline-flex;align-items:center;gap:8px}
 .of-floorfoot svg {width:15px;height:15px}
 .of-map {list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:4px auto 16px;padding:0 4.5%;width:100%}
+.of-map:not(.of-branches)>.of-seat:only-child{grid-column:1/-1}
 .of-seat {grid-column:var(--col);grid-row:var(--row);display:flex;justify-content:center;position:relative;min-width:0;padding:10px 0 11px}
 .of-seat button {position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;border-radius:22px;color:#fff9ff;max-width:100%;padding:1px 4px 3px;background:transparent}
 .of-seat button:focus-visible,.of-toolbar select:focus-visible {outline:3px solid #e8d6ff;outline-offset:3px}

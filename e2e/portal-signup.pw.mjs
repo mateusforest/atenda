@@ -29,15 +29,31 @@ test('checkout confirma o total dos Dots cadastrados e mostra a opção de Capta
   let order;
   await page.route('**/api/billing',route=>{
     if(route.request().method()==='POST')order=route.request().postDataJSON();
-    return route.fulfill({json:{config:{stripe:true},basePrice:49000,extraPrice:19000,configuredSeats:3}});
+    return route.fulfill({json:{config:{stripe:true},basePrice:49000,extraPrice:19000,capturePrice:39000,configuredSeats:3,
+      subscription:{method:'stripe',status:'expired',invoices:[]}}});
   });
   await page.goto('/checkout');
   await expect(page.getByText('3 Dots padrão · 1 incluído + 2 adicionais')).toBeVisible();
   await expect(page.locator('[data-total]')).toHaveText(/870,00/);
-  await expect(page.getByRole('link',{name:'Ver Captação e Leads'})).toHaveAttribute('href','/portal?adicional=captacao#agentes');
+  await expect(page.getByRole('heading',{name:'Expirada'})).toHaveCount(0);
+  await page.getByRole('checkbox',{name:/Adicionar por/}).check();
+  await expect(page.locator('[data-total]')).toHaveText(/1.260,00/);
   await page.getByRole('checkbox',{name:/Autorizo/}).check();
   await page.getByRole('button',{name:'Continuar para pagamento'}).click();
-  await expect.poll(()=>order).toMatchObject({op:'start',seats:3,amount:87000,accepted:true});
+  await expect.poll(()=>order).toMatchObject({op:'start',seats:3,amount:126000,capture:true,accepted:true});
+});
+
+test('Escritório mostra só o Dot ativo mesmo com um rascunho antigo de demonstração',async({page})=>{
+  const id='11ddbf63-56e7-4fe5-a672-82100dbc0328';
+  const team=[{id,model:0,name:'Dot da empresa',licensed:true},
+    {id:'11ddbf63-56e7-4fe5-a672-82100dbc0329',model:3,name:'Dot pausado',licensed:true,paused:true}];
+  await page.route('**/api/workspace?action=agents',route=>route.fulfill({json:{rev:'1',team}}));
+  await page.route('**/api/workspace?action=spaces&scope=office',route=>route.fulfill({json:{rev:'1',draft:{flow:'recepcao',
+    orders:{recepcao:[{role:'atendimento',id},{role:'suporte',id:''},{role:'orcamento',id:''}]}}}}));
+  await page.goto('/portal#escritorio');
+  await expect(page.locator('dot-office .of-map .of-seat')).toHaveCount(1);
+  await expect(page.locator('dot-office .of-map')).toContainText('Dot da empresa');
+  await expect(page.getByText('Modelo de exemplo',{exact:true})).toHaveCount(0);
 });
 
 test('login e cadastro aplicam a tipografia e a cor do botão principal',async({page})=>{

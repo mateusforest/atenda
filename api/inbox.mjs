@@ -104,8 +104,8 @@ export async function handleInbox(req,res,relay) {
           if(channel&&channel!==member.id)throw fault(409,'Selecione o Dot vinculado a este número.');
           const {models}=await import('../dist/agent-models.mjs');
           if(models[member.model]?.premium){
-            const {captureAccess}=await import('../lib/capture-access.mjs');
-            if((await captureAccess(user.id,member.id)).status!=='approved')throw fault(403,'A captação aguarda liberação comercial.');
+            const {captureContext}=await import('../lib/capture-access.mjs');
+            await captureContext(user.id,member.id);
           }
           if(!await lunaKey())throw fault(409,'Cadastre a chave do Luna na administração da Atenda.');
         }

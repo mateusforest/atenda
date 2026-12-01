@@ -116,7 +116,7 @@ function testAgentAI(id){
    finally{input.disabled=withTeam;button.disabled=withTeam;if(form.isConnected&&!withTeam)input.focus()}
  };
 }
-async function newDraft(i){const a=makeAgent(i);try{await saveTeam([...data.team,a]);dialog.close();go('agent');configure(a.id)}catch(e){modal('Não foi possível adicionar o agente',esc(e.message))}}
+async function newDraft(i){const a=makeAgent(i);try{await saveTeam([...data.team,a]);dialog.close();go('agent');await activateDialog(a.id)}catch(e){modal('Não foi possível adicionar o agente',esc(e.message))}}
 function field(label,key,value,area=false){return '<label class="field">'+label+(area?'<textarea name="'+key+'" maxlength="2000">'+esc(value)+'</textarea>':'<input name="'+key+'" value="'+esc(value)+'" maxlength="240" required>')+'</label>'}
 function select(label,key,values,current){return '<label class="field">'+label+'<select name="'+key+'" aria-label="'+esc(label)+'">'+values.map(v=>'<option '+(v===current?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'}
 function configure(id,additional=false){
@@ -258,33 +258,35 @@ async function requestSeat(op,agent,offer){
 }
 const seatMoney=cents=>(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 async function activateDialog(id){
- const a=findMember(id);if(a.archived)return;if(models[a.model].premium)return openCapture(id);
+ const a=findMember(id);if(a.archived)return;
+ const capture=models[a.model].premium;
+ if(capture&&a.licensed&&a.seatContract)return openCapture(id);
  if(a.needsBriefing)return configureBriefing(a,{additional:a!==data.team[0]});
  if(a===data.team[0])return activateIncludedDot(id);
  modal('Ativar '+a.name,'<p role="status" data-seat-loading>Consultando as vagas da assinatura…</p>');
  const loading=dc.querySelector('[data-seat-loading]');
  const stillOpen=()=>dialog.open&&loading.isConnected;
  try{
-   const result=await requestSeat('seat-preview',id);
+   const result=await requestSeat(capture?'capture-preview':'seat-preview',id);
    data.team=await teamStore.refresh();save();
    if(!stillOpen())return;
-   if(result.activated){dialog.close();go('agent');return}
+   if(result.activated){if(capture)return openCapture(id);dialog.close();go('agent');return}
    const q=result.offer;
    const date=new Date(q.renewal*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
    modal('Ativar '+a.name,'<div class="stack">'+(q.environment==='sandbox'?'<small>Ambiente de teste · sem cobrança real</small>':'')+
-     '<p>'+(q.upgrade?'Adicionar uma vaga para este agente até a próxima renovação.':'Este agente vai usar uma vaga já paga da sua assinatura.')+'</p>'+
+     '<p>'+(capture?(q.upgrade?'Adicionar Captação Ativa com um Dot dedicado.':'Ativar o Dot dedicado já incluído na sua assinatura.'):(q.upgrade?'Adicionar uma vaga para este agente até a próxima renovação.':'Este agente vai usar uma vaga já paga da sua assinatura.'))+'</p>'+
      '<div class="listrow">Cobrança hoje<b>'+seatMoney(q.due)+'</b></div>'+
      '<div class="listrow">Mensalidade a partir de '+date+'<b>'+seatMoney(q.monthly)+'</b></div>'+
-     '<p>'+(q.until?'Vaga paga até '+new Date(q.until*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})+'. O agente volta para rascunho nessa data.':q.target+' agentes no plano.')+'</p><button class="btn" type="button" id="confirm-seat">'+
-     (q.processing?'Concluir ativação':q.upgrade?'Confirmar valor e ativar':'Usar vaga e ativar')+'</button></div>');
+     (capture?'':'<p>'+(q.until?'Vaga paga até '+new Date(q.until*1000).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})+'. O agente volta para rascunho nessa data.':q.target+' agentes no plano.')+'</p>')+'<button class="btn" type="button" id="confirm-seat">'+
+     (q.processing?'Concluir ativação':q.upgrade?'Confirmar valor e ativar':capture?'Ativar Dot dedicado':'Usar vaga e ativar')+'</button></div>');
    dc.querySelector('#confirm-seat').onclick=async e=>{
      const button=e.currentTarget;button.disabled=true;
      try{
-       await requestSeat('seat-confirm',id,q.id);
-       data.team=await teamStore.refresh();save();dialog.close();go('agent');
+       await requestSeat(capture?'capture-confirm':'seat-confirm',id,q.id);
+       data.team=await teamStore.refresh();save();dialog.close();go('agent');if(capture)await openCapture(id);
      }catch(error){modal('Confira a ativação',esc(error.message)+'<p>'+action('Consultar novamente',cmd('activateDialog',id))+'</p>')}
    };
- }catch(e){if(stillOpen())modal('Ativação do agente',esc(e.message)+'<p><a href="/checkout">Ver assinatura</a></p>')}
+ }catch(e){if(stillOpen())modal('Ativação do agente',esc(e.message)+'<p><a href="/checkout'+(capture?'?captacao=1':'')+'">Ver assinatura</a></p>')}
 }
 function tryMember(id,roleKey){
  const a=findMember(id);
@@ -551,7 +553,7 @@ async function answer(topic){const team=data.team.filter(a=>!a.archived), first=
  case 'team':return ['Sua equipe tem '+team.length+' agente(s), com '+team.filter(a=>a.licensed&&!a.paused&&!a.needsBriefing).length+' ativo(s). Em Configurar, você pode ajustar as perguntas e o tom de voz.',['Gerenciar agentes',()=>go('agent')]];
  case 'auto':return ['Abra WhatsApp, selecione o agente em Respostas automáticas com Luna e ative o atendimento. Configure os termos de encaminhamento na ficha do agente.',['Abrir WhatsApp',()=>go('channel')]];
  case 'wa':return ['Abra WhatsApp para consultar a sessão. Clique em Conectar WhatsApp e escaneie pelo menu Aparelhos conectados do telefone.',['Abrir WhatsApp',()=>go('channel')]];
- case 'plan':return ['Em Configurações, abra Assinatura para gerenciar as vagas da equipe. Captação Ativa custa mais R$ 390 por mês. Peça a ativação à equipe comercial em Captação e Leads.',['Ver assinatura',()=>go('billing')]];
+ case 'plan':return ['Em Configurações, abra Assinatura para gerenciar as vagas. Você pode adicionar Captação Ativa por R$ 390 por mês pelo checkout ou na Fábrica de Dots.',['Ver assinatura',()=>go('billing')]];
  case 'quotes':return [data.threads.some(t=>t.trip)?'Há fichas de viagem no portal. Abra Cotações para consultar o pedido e atualizar a etapa.':'Ainda não há fichas de viagem neste painel. Elas aparecem quando o agente de viagens encaminha um pedido.',['Ver conversas',()=>inbox()]];
  default:return ['Você está em '+currentPage()+'. Posso consultar a fila, mostrar sua equipe, iniciar um teste ou orientar a conexão do WhatsApp.']
  }}

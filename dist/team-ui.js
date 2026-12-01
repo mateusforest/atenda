@@ -241,36 +241,16 @@ async function loadDotNumbers(){
     }
   }catch(e){if(select.isConnected)select.closest('.number-bar').querySelector('small').textContent=e.message}
 }
-async function captureAccessRequest(agent,request=false){
-  const r=await fetch('/api/workspace?action=capture&agent='+encodeURIComponent(agent),{method:request?'POST':'GET',headers:{Authorization:'Bearer '+await AtendaAuth.access()},cache:'no-store'});
-  const d=await r.json();if(!r.ok)throw Error(d.error||'Falha ao consultar a ativação comercial.');return d.status;
-}
 async function activateIncludedDot(id){
   try{await updateMember({...findMember(id),licensed:true,paused:false});dialog.close();go('agent')}
   catch(e){modal('Ativar Dot incluído',esc(e.message))}
 }
-async function activatePremiumDot(id){
-  const button=dc.querySelector('.capture-body button');if(button)button.disabled=true;
-  try{data.team=await teamStore.activateCapture(id);save();render();await openCapture(id)}
-  catch(e){modal('Ativar Dot premium',esc(e.message))}
-}
 async function openCapture(id){
   const dot=findMember(id);
-  modal('Captação e Leads','<div class="capture-body stack"><p role="status">Consultando acesso…</p></div>');
+  if(!dot.licensed)return activateDialog(id);
+  modal('Captação e Leads','<div class="capture-body stack"></div>');
   const box=dc.querySelector('.capture-body');
   try{
-    const status=await captureAccessRequest(id);
-    if(!box.isConnected)return;
-    if(status!=='approved'){
-      box.innerHTML=dotAvatar(dot)+'<h3>Captação Ativa · + R$ 390/mês</h3><p>Dot dedicado incluído. Uma campanha ativa e até 300 contatos únicos por mês. O planejamento de campanhas já faz parte do Empresa.</p><p>O Dot inicia conversas com leads que autorizaram contato e acompanha as respostas no WhatsApp.</p>'+
-        (status==='requested'?'<p role="status">Solicitação de ativação enviada à equipe comercial.</p>':'<button type="button" class="btn">Solicitar ativação comercial</button>');
-      const button=box.querySelector('button');
-      if(button)button.onclick=async()=>{button.disabled=true;try{await captureAccessRequest(id,true);await openCapture(id)}catch(e){button.disabled=false;box.append(document.createTextNode(e.message))}};
-      return;
-    }
-    if(!dot.licensed){
-      box.innerHTML='<p>A equipe comercial liberou este Dot para ativação.</p>'+action('Ativar Dot',cmd('activatePremiumDot',id),'');return;
-    }
     if(dot.paused){box.innerHTML='<p>Retome este Dot para configurar a captação.</p>';return}
     const scope=selectedWhatsApp===id?id:'';
     box.innerHTML='<label class="field">Número de envio<select><option value="">Principal da empresa</option><option value="'+esc(id)+'">Número próprio do Dot</option></select></label><div class="stack" data-campaign></div>';

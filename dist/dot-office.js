@@ -30,7 +30,8 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
     consultoria:['Consultoria','Ajuda a escolher a solução.','Qual critério faz mais diferença para sua escolha?',201],
     suporte:['Suporte','Investiga e resolve o problema.','Já recebi seu relato. Vamos conferir juntos o que aconteceu.',239]
   };
-  const active = () => data.team.filter(dot => dot.licensed && !dot.paused && !dot.archived && !dot.needsBriefing);
+  const demo = () => document.documentElement.hasAttribute('data-local-office-demo');
+  const active = () => data.team.filter(dot => dot.licensed && !dot.paused && !dot.archived && !dot.needsBriefing && (demo()||!models[dot.model]?.premium));
   const modelOf = key => models.find(m => m.key === key);
   function roleOf(key){
     if(roles[key])return roles[key];
@@ -38,6 +39,9 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
     return [m.name,m.description,m.greeting,(models.indexOf(m)*53)%360];
   }
   function defaultSteps(key){
+    if(!demo()&&key!=='recepcao'){
+      return active().map(dot=>({role:models[dot.model].key,id:dot.id}));
+    }
     if(key==='recepcao'){
       const s=session;
       return flows.recepcao.roles.map(role=>{
@@ -54,6 +58,16 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
   }
   function assignment(step){
     return step.id ? active().find(dot=>dot.id===step.id) : active().find(dot=>models[dot.model].key===step.role);
+  }
+  function teamSteps(steps){
+    if(demo())return steps;
+    const ids=new Set();
+    return steps.flatMap(step=>{
+      const dot=assignment(step);
+      if(!dot||ids.has(dot.id))return [];
+      ids.add(dot.id);
+      return [{...step,id:dot.id}];
+    });
   }
   function workingIndex(steps,activity){
     if(!activity?.id)return -1;
@@ -108,8 +122,8 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
       if(Array.isArray(steps)&&steps.length&&steps.every(s=>s&&modelOf(s.role)&&typeof s.id==='string'))orders[name]=steps;
     }
     // Older saved offices retain their custom sequences when reception first appears.
-    const flow=saved.receptionVersion===1&&Object.hasOwn(flows,saved.flow)?saved.flow:'recepcao';
-    if(orders.recepcao){
+    const flow=demo()?(saved.receptionVersion===1&&Object.hasOwn(flows,saved.flow)?saved.flow:'recepcao'):'equipe';
+    if(demo()&&orders.recepcao){
       const expected=flows.recepcao.roles;
       const savedSteps=orders.recepcao;
       if(savedSteps.every((step,i)=>step.role===expected[i])){
@@ -129,7 +143,10 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
     if(!s.loading)s.loading=(window.initialDotOffice?Promise.resolve(window.initialDotOffice):PortalSpaces.request('office')).then(doc=>{
       delete window.initialDotOffice;
       OfficeIdentities.load(doc.draft?.identities);
-      if(doc.draft){s.graphs=doc.draft.graphs||{};s.orders=doc.draft.orders;s.namedFlows=doc.draft.namedFlows||{};s.flow=doc.draft.flow;resetRun(s)}
+      if(doc.draft){
+        s.graphs=doc.draft.graphs||{};s.orders=doc.draft.orders;s.namedFlows=doc.draft.namedFlows||{};
+        s.flow=demo()||Object.hasOwn(s.namedFlows,doc.draft.flow)||doc.draft.flow==='personalizado'?doc.draft.flow:'equipe';resetRun(s);
+      }
       s.rev=doc.rev;s.loaded=true;
     }).finally(()=>{s.loading=null});
     return s.loading;
@@ -319,8 +336,8 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
       const option=(key,name)=>'<button type="button" data-act="flow" data-key="'+esc(key)+'" aria-pressed="'+(s.flow===key)+'">'+esc(name)+(s.flow===key?glyph('check'):'')+'</button>';
       return '<details class="of-picker"><summary name="office-flow"><small>Fluxo de atendimento</small><strong>'+esc(this.flow.name)+'</strong>'+glyph('down')+'</summary><div class="of-choices">'+
         '<b>Meus fluxos</b>'+Object.entries(s.namedFlows).map(([key,name])=>option(key,name)).join('')+
-        '<button data-act="new-flow">'+glyph('plus')+' Novo fluxo</button><b>Modelos da mesa</b>'+
-        Object.entries(flows).map(([key,f])=>option(key,f.name)).join('')+'</div></details>';
+        '<button data-act="new-flow">'+glyph('plus')+' Novo fluxo</button>'+
+        (demo()?'<b>Modelos da mesa</b>'+Object.entries(flows).map(([key,f])=>option(key,f.name)).join(''):option('equipe',flows.equipe.name))+'</div></details>';
     }
     async openOffice(){
       const s=this.state;
@@ -378,7 +395,10 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
     }
     disconnectedCallback(){this.clearPath();this.room?.dispose();clearTimeout(this.receptionTimer);clearTimeout(this.activityTimer)}
     get automatic(){return this.state.flow==='recepcao'}
-    get baseSteps(){return this.state.orders[this.state.flow]||defaultSteps(this.state.flow)}
+    get baseSteps(){
+      const {flow,orders}=this.state;
+      return teamSteps(!demo()&&flow==='equipe'?[...(orders[flow]||[]),...defaultSteps(flow)]:orders[flow]||defaultSteps(flow));
+    }
     get localGraph(){
       if(!this.localRoom||!this.state.loaded)return null;
       const key=this.state.flow;
@@ -824,7 +844,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
       const s=this.state,dot=assignment(step),[name,,,tone]=roleOf(step.role);
       const hue=dot?avatarHue(dot):tone;
       const current=!s.done&&!s.reception.handoff&&s.turn===i,passed=this.pathRun?(!current&&this.pathRun.visited.includes(i)):this.automatic?(!current&&s.reception.route.includes(step.role)&&s.turn>=0):s.done||i<s.turn,selected=i===s.selected;
-      const stationName=this.localRoom?this.deskName(i):this.automatic&&i===0?'Recepção':name;
+      const stationName=this.localRoom?this.deskName(i):!demo()&&dot?dot.name:this.automatic&&i===0?'Recepção':name;
       const column=Math.floor(i/2)%2?2-i%2:1+i%2;
       const row=Math.floor(i/2)+1;
       const exit=this.automatic?'branch':i===steps.length-1?'end':(i%2?'below':column===1?'right':'left');
@@ -838,7 +858,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
     }
     inspect(steps){
       const s=this.state;
-      if(!steps.length)return '<h3>Nenhum Dot na mesa</h3><p>Edite o fluxo para incluir um modelo de exemplo ou use os Dots ativos da equipe.</p>';
+      if(!steps.length)return '<h3>Nenhum Dot ativo neste fluxo</h3><p>Configure ou retome um Dot na equipe para usar o Escritório.</p>';
       const i=s.selected,step=steps[i],dot=assignment(step),[name,goal]=roleOf(step.role);
       const next=steps[i+1];
       const stationName=this.localRoom?this.deskName(i):this.automatic&&i===0?'Recepção':name;
@@ -911,7 +931,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
         (this.localRoom&&steps.length?'<div class="floor-guide"><span>'+ (this.placing!=null?'Toque no piso para colocar a mesa. Esc cancela.':'Arraste a mesa ou use as setas do teclado. Toque no Dot para ver a atividade.')+'</span><button data-act="room-reset">Repor posições</button></div>':'')+
         (document.documentElement.hasAttribute('data-local-office-demo')?'<div class="office-room"><div class="room-shell" aria-hidden="true"><div class="room-back"><i class="room-window"></i><i class="room-lamp"></i><i class="room-shelf"></i><i class="room-door"></i></div><i class="room-plane"></i><i class="room-side"></i></div>':'')+
         (steps.length?'<ol class="of-map '+(this.automatic?'of-branches':'')+'" aria-label="'+(this.automatic?'Destinos da recepção':'Ordem das estações')+'">'+steps.map((step,i)=>this.station(step,i,steps)).join('')+'</ol>':
-          '<div class="of-empty"><img src="/dot-landing.webp" alt="" width="95" height="95"><p>Seu escritório está pronto para receber os Dots.</p><button class="btn light" data-act="edit">Adicionar estação</button></div>')+
+          '<div class="of-empty"><p>Nenhum Dot ativo neste fluxo.</p><button class="btn light" onclick="go(&quot;agent&quot;)">Gerenciar Dots</button></div>')+
         (document.documentElement.hasAttribute('data-local-office-demo')?'</div>':'')+
         (!this.automatic&&s.turn>=0&&!s.done?'<div class="of-mapquote"><b>'+esc(roleOf(steps[s.turn].role)[0])+'</b> '+esc(this.message(steps[s.turn]))+'</div>':'')+
         (!this.automatic&&steps.length?'<div class="of-arrange"><span>Etapa '+(s.selected+1)+' · <b>'+esc(roleOf(steps[s.selected].role)[0])+'</b></span><div class="of-order-controls"><button data-act="earlier" '+(s.selected===0?'disabled':'')+'>← Antecipar</button><button data-act="later" '+(s.selected===steps.length-1?'disabled':'')+'>Adiar →</button></div></div>':'')+
@@ -1060,7 +1080,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
               (step.id&&!candidates.some(d=>d.id===step.id)?'<option value="'+esc(step.id)+'" selected>Dot indisponível</option>':'')+
               candidates.map(d=>'<option value="'+esc(d.id)+'" '+(d.id===step.id?'selected':'')+'>'+esc(numberLabel(d))+'</option>').join('')+'</select></label></div></li>';
         }).join('')+'</ol><div class="of-edittools"><button class="btn light" type="button" data-edit="add">'+glyph('plus')+' Adicionar etapa</button><button type="button" class="link" data-edit="restore">Repor ordem sugerida</button></div>'+
-        '<p class="of-edithint">O modo automático usa um Dot ativo com a função escolhida. Quando a equipe ainda não tem esse Dot, a simulação usa o modelo.</p>'+
+        '<p class="of-edithint">'+(demo()?'Na simulação, as estações sem Dot podem usar um modelo.':'O escritório mostra os Dots ativos selecionados para este fluxo.')+'</p>'+
         '<div class="of-editsave"><button type="button" data-edit="cancel" class="btn light">Cancelar</button><button class="btn" type="submit" '+(!draft.length?'disabled':'')+'>Salvar fluxo</button></div>';
         if(field){
           const row=form.querySelector('[data-row="'+index+'"]');
@@ -1107,6 +1127,9 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
       };
       form.onsubmit=e=>{
         e.preventDefault();if(!draft.length)return;
+        if(!demo()&&teamSteps(draft).length!==draft.length){
+          form.querySelector('.of-edithint').textContent='Escolha um Dot ativo diferente para cada etapa.';return;
+        }
         if(Object.hasOwn(flows,flowKey)&&JSON.stringify(draft)===JSON.stringify(defaultSteps(flowKey)))delete s.orders[flowKey];
         else s.orders[flowKey]=draft;
         resetRun(s);s.note='Fluxo ajustado.';save(s);dialog.close();document.querySelector('dot-office')?.paint('edit');
@@ -1117,7 +1140,7 @@ import {receptionIntent,specialistGreeting,quoteTurn,simulatedPaymentMethod,afte
     connectedCallback(){
       const s=workspace();
       if(!s.loaded){loadDraft(s).then(()=>{if(this.isConnected)this.connectedCallback()}).catch(e=>{this.textContent=e.message});return}
-      this.steps=s.orders[s.flow]||defaultSteps(s.flow);
+      this.steps=teamSteps(!demo()&&s.flow==='equipe'?[...(s.orders[s.flow]||[]),...defaultSteps(s.flow)]:s.orders[s.flow]||defaultSteps(s.flow));
       const localDemo=document.documentElement.hasAttribute('data-local-office-demo');
       this.receptionIndex=this.steps.findIndex(step=>step.role==='atendimento');
       this.examples=[];

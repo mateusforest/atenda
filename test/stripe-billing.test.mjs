@@ -11,6 +11,15 @@ const email='qa@example.invalid';
 function contract(){
   return {...prepare({method:'stripe',seats:3,amount:87000,accepted:true},email).subscription,enrolled:true};
 }
+test('checkout separa o Dot dedicado das vagas padrão e autoriza o valor completo',()=>{
+  const order={method:'stripe',seats:1,amount:88000,accepted:true,capture:true};
+  const {subscription}=prepare(order,email);
+  const params=checkoutParams(subscription,email);
+  assert.equal(subscription.seats,1);
+  assert.deepEqual(params.line_items.map(l=>[l.price_data.unit_amount,l.quantity]),[[49000,1],[39000,1]]);
+  assert.equal(params.payment_method_options.pix.mandate_options.amount,88000);
+  assert.throws(()=>prepare({...order,amount:49000},email),{status:400});
+});
 test('checkout embutido calcula os itens em BRL e preserva a sessão ao retomar',async()=>{
   const s=contract(),params=checkoutParams(s,email);
   assert.equal(params.ui_mode,'embedded_page');assert.equal(params.mode,'subscription');

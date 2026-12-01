@@ -5,8 +5,8 @@ const invoiceStates={ATIVA:'Agendada',CRIADA:'Criada',CONCLUIDA:'Paga',REJEITADA
 class AtendaPlans extends HTMLElement {
   connectedCallback(){
     this.innerHTML=`<section class="plan-grid" aria-label="Planos da Atenda">
-      <article class="plan-card"><h2>Pessoal</h2><strong>Grátis</strong><p>Agenda e registro de despesas. Escolha o espaço Pessoal no cadastro.</p></article>
-      <article class="plan-card plan-card-company"><h2>Empresa</h2><strong>R$ 490/mês</strong><p>1 Dot padrão, 1 WhatsApp e planejamento de campanhas.</p><p><b>R$ 190/mês</b> por Dot padrão adicional.</p><details><summary>Franquia mensal</summary><small>3.000 respostas, 300 minutos de áudio e 1.000 automações. Cada Dot extra soma 1.000 respostas, 100 minutos e 300 automações.</small></details></article>
+      <article class="plan-card"><h2>Pessoal básico</h2><strong>Grátis</strong><p>Agenda e registro manual de despesas no espaço Pessoal.</p></article>
+      <article class="plan-card plan-card-company"><h2>Empresa</h2><strong>R$ 490/mês</strong><p>Inclui 1 Dot padrão de atendimento, 1 WhatsApp e planejamento de campanhas.</p><p><b>R$ 190/mês</b> por Dot padrão adicional.</p><details><summary>Franquia mensal</summary><small>3.000 respostas, 300 minutos de áudio e 1.000 automações. Cada Dot extra soma 1.000 respostas, 100 minutos e 300 automações.</small></details></article>
       <article class="plan-card"><h2>Adicional da Empresa</h2><strong>Captação Ativa</strong><p><b>+ R$ 390/mês</b> com Dot dedicado, uma campanha ativa e até 300 contatos autorizados por mês.</p></article>
     </section>`;
   }
@@ -102,7 +102,7 @@ class AtendaSubscription extends HTMLElement {
     this.content.querySelector('[data-confirm]').onclick=()=>this.run({op:'resume',id:s.id,offer:s.resumeOffer,confirmed:true});
     this.content.querySelector('[data-back]').onclick=()=>this.run();
   }
-  async show({subscription:s,config,basePrice,extraPrice,stripeCheckout,capacity,configuredSeats,benefit}){
+  async show({subscription:s,config,basePrice,extraPrice,capturePrice=39000,stripeCheckout,capacity,configuredSeats,benefit,captureBenefit}){
     this.checkout?.destroy();this.checkout=null;
     this.content.replaceChildren();
     const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;this.content.append(el);return el};
@@ -117,6 +117,7 @@ class AtendaSubscription extends HTMLElement {
       box.append(title,description,link);
       return;
     }
+    if(s?.method==='stripe'&&s.status==='expired'&&!s.invoices?.some(i=>i.status==='CAPTURED'))s=null;
     if(s){
       const summary=add('section','');summary.className='summary subscription-summary';
       const state=document.createElement('h2');state.textContent=s.status==='authorized'?'Assinatura ativa':billingStates[s.status]||'Em conferência';
@@ -124,6 +125,13 @@ class AtendaSubscription extends HTMLElement {
       const seats=document.createElement('p');seats.textContent=s.seats+(s.seats===1?' agente incluído':' agentes no plano')+' · 1 número de WhatsApp';
       const plan=document.createElement('small');plan.className='plan-label';plan.textContent='Plano mensal';
       summary.append(plan,state,amount,seats);
+      if(s.capture){
+        const note=document.createElement('p');note.textContent='Inclui Captação Ativa com 1 Dot dedicado.';summary.append(note);
+      }
+      if(s.status==='authorized'&&!s.cancelAt){
+        const link=document.createElement('a');link.className='btn light';link.href='/portal?adicional=captacao#agentes';
+        link.textContent=s.capture?'Configurar Captação Ativa':'Adicionar Captação Ativa';summary.append(link);
+      }
       if(s.benefit&&['creating','pending'].includes(s.status)){
         const note=document.createElement('p');
         note.textContent=billingMoney(s.benefit.total)+' por '+(s.benefit.cycles===1?'1 mensalidade':s.benefit.cycles+' mensalidades')+' com o benefício.';
@@ -225,44 +233,55 @@ class AtendaSubscription extends HTMLElement {
     }
     const form=add('form','');form.className='order';
     form.innerHTML=`
-      <section class="summary"><h2>Contratar Empresa</h2><p>A primeira contratação considera os Dots padrão da equipe, inclusive rascunhos. <a href="/portal#agentes">Ver equipe</a></p>
+      <section class="summary"><h2>Contratar Empresa</h2><p>A mensalidade inclui 1 Dot padrão. O total considera os Dots padrão cadastrados na sua equipe. <a href="/portal#agentes">Ver equipe</a></p>
         <div class="price-line"><span>Mensalidade base</span><strong data-base></strong></div>
         <p class="seat-count" data-count aria-live="polite"></p>
         <div class="price-line" data-benefit hidden><span></span><strong></strong></div>
+        <div class="checkout-addon"><h3>Captação Ativa</h3><p>Inclui 1 Dot dedicado, uma campanha ativa e até 300 contatos autorizados por mês.</p><label><input name="capture" type="checkbox"> Adicionar por + <strong data-capture-price></strong>/mês</label></div>
         <div class="total"><span>Total por mês</span><strong data-total></strong></div>
         <p data-benefit-term hidden></p>
-        <div class="checkout-addon"><h3>Captação Ativa</h3><strong>+ R$ 390/mês</strong><p>Dot dedicado incluído. A ativação é feita pela equipe comercial.</p><a href="/portal?adicional=captacao#agentes">Ver Captação e Leads</a></div>
       </section>
       <section class="payment"><h2>Pagamento</h2><p>A assinatura é mensal. Você pode cancelar as próximas cobranças pelo portal.</p>
         <p data-availability role="status"></p>
         <label data-consent><input name="consent" type="checkbox"> Autorizo a cobrança recorrente do total indicado.</label>
         <button class="btn" type="submit"></button>
       </section>`;
-    const {consent}=form.elements, submit=form.querySelector('[type=submit]');
+    const {consent,capture}=form.elements, submit=form.querySelector('[type=submit]');
     const valid=Number.isInteger(configuredSeats)&&configuredSeats>=1&&configuredSeats<=100;
     const extra=valid?configuredSeats-1:0;
-    const amount=basePrice+extraPrice*extra;
-    if(benefit){
+    const amount=()=>basePrice+extraPrice*extra+(capture.checked?capturePrice:0);
+    const selectedBenefit=()=>capture.checked?captureBenefit:benefit;
+    capture.checked=new URLSearchParams(location.search).get('captacao')==='1';
+    capture.disabled=this.guest||!config.stripe;
+    form.querySelector('[data-capture-price]').textContent=billingMoney(capturePrice);
+    function update(){
+      const selected=selectedBenefit(),total=amount();
       const row=form.querySelector('[data-benefit]'),term=form.querySelector('[data-benefit-term]');
-      row.firstElementChild.textContent=benefit.kind==='bonus'?'Bônus':'Desconto';
-      row.lastElementChild.textContent='− '+billingMoney(benefit.reduction);
-      row.hidden=term.hidden=false;
-      term.textContent='Por '+(benefit.cycles===1?'1 mensalidade':benefit.cycles+' mensalidades')+'. Depois, '+billingMoney(amount)+' por mês.';
+      row.hidden=term.hidden=!selected;
+      if(selected){
+        row.firstElementChild.textContent=selected.kind==='bonus'?'Bônus':'Desconto';
+        row.lastElementChild.textContent='− '+billingMoney(selected.reduction);
+        term.textContent='Por '+(selected.cycles===1?'1 mensalidade':selected.cycles+' mensalidades')+'. Depois, '+billingMoney(total)+' por mês.';
+      }
+      const invalid=selected&&selected.total<50;
+      form.querySelector('[data-total]').textContent=invalid?'Revisar benefício':valid?billingMoney(selected?.total??total):'Após entrar';
+      form.querySelector('[data-availability]').textContent=invalid?'Peça à equipe para ajustar o benefício ao total da assinatura.':config.stripe?'Escolha o meio de pagamento no formulário seguro da Stripe.':'A contratação estará disponível após a ativação da Stripe pela Atenda.';
+      submit.disabled=!guest&&(!valid||!config.stripe||!!invalid);
     }
+    const guest=this.guest;
+    capture.onchange=()=>{consent.checked=false;update()};
     form.querySelector('[data-base]').textContent=billingMoney(basePrice);
     form.querySelector('[data-count]').textContent=this.guest?'Entre para consultar os Dots da sua empresa.':valid?configuredSeats+' Dots padrão · 1 incluído'+(extra?' + '+extra+' adicionais':''):'Não foi possível conferir a quantidade de Dots.';
-    const invalidBenefit=benefit&&benefit.total<50;
-    form.querySelector('[data-total]').textContent=invalidBenefit?'Revisar benefício':valid?billingMoney(benefit?.total??amount):'Após entrar';
-    form.querySelector('[data-availability]').textContent=invalidBenefit?'Peça à equipe para ajustar o benefício ao total da assinatura.':config.stripe?'Escolha o meio de pagamento no formulário seguro da Stripe.':'A contratação estará disponível após a ativação da Stripe pela Atenda.';
+    update();
     consent.required=!this.guest&&config.stripe;
     form.querySelector('[data-consent]').hidden=!consent.required;
     submit.textContent=this.guest?'Entrar na minha conta':config.stripe?'Continuar para pagamento':'Aguardando ativação';
-    submit.disabled=!this.guest&&(!valid||!config.stripe||!!invalidBenefit);
     form.onsubmit=e=>{
       e.preventDefault();
       if(submit.disabled)return;
       if(this.guest){location.assign('/login?next=checkout');return}
-      this.run({op:'start',method:'stripe',seats:configuredSeats,amount,accepted:consent.checked,...(benefit?{benefitId:benefit.id}:{})});
+      const selected=selectedBenefit();
+      this.run({op:'start',method:'stripe',seats:configuredSeats,amount:amount(),accepted:consent.checked,...(capture.checked?{capture:true}:{}),...(selected?{benefitId:selected.id}:{})});
     };
   }
 }
