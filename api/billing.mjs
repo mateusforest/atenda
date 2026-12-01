@@ -4,7 +4,7 @@ import {reduceSeat,seatAvailability} from '../lib/stripe-seats.mjs';
 import {list} from '@vercel/blob';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import QRCode from 'qrcode';
-import {basePrice,extraPrice,capturePrice,awaitingFirstPayment,billingConfig,stripePublishableKey,prepare,reconcilePix,problem,todayBR,configuredTeamSeats} from '../lib/subscriptions.mjs';
+import {basePrice,extraPrice,capturePrice,personalPrice,awaitingFirstPayment,billingConfig,stripePublishableKey,prepare,reconcilePix,problem,todayBR,configuredTeamSeats} from '../lib/subscriptions.mjs';
 import {sicredi} from '../lib/sicredi.mjs';
 import {verifyNotice,cardNotice,cancelCard} from '../lib/lyra.mjs';
 import {readWorkspace} from '../lib/workspace-blob.mjs';
@@ -96,15 +96,13 @@ export default async function billing(req,res){
     }
     const user=await userOf(req);
     const {accountType}=await import('../lib/account-type.mjs');
-    if(await accountType(user)!=='company'){
-      if(req.method==='GET')return send(200,{accountType:'personal'});
-      throw problem(403,'A contratação empresarial requer uma conta Empresa.');
-    }
+    const type=await accountType(user),personal=type==='personal';
     const account=root+'accounts/'+user.id+'.json',pointer=await read(account);
     let path=pointer?root+'contracts/'+pointer.data.id+'.json':null, current=path?await read(path):null;
     if(pointer&&(!current||current.data.owner!==user.id))throw problem(409,'Vínculo da assinatura inconsistente.');
     let s=current?.data,etag=current?.etag;
-    const configuredSeats=configuredTeamSeats((await readWorkspace('empresas/'+user.id+'/agentes.json'))?.state.team);
+    if(s&&(s.plan==='personal')!==personal)throw problem(409,'A assinatura vinculada pertence a outro tipo de conta.');
+    const configuredSeats=personal?1:configuredTeamSeats((await readWorkspace('empresas/'+user.id+'/agentes.json'))?.state.team);
     const syncingPending=req.method==='GET'&&s?.method==='stripe'&&cfg.stripe&&['creating','pending'].includes(s.status);
     if(syncingPending){
       const before=JSON.stringify(s);
@@ -114,7 +112,7 @@ export default async function billing(req,res){
     }
     const canStart=!s||['canceled','expired','rejected'].includes(s.status);
     const offer=canStart?currentBenefit((await read(benefitPath(cfg.environment,user.id)))?.data):null;
-    const configuredTotal=basePrice+(configuredSeats-1)*extraPrice;
+    const configuredTotal=personal?personalPrice:basePrice+(configuredSeats-1)*extraPrice;
     const benefit=offer?.kind==='exemption'?{kind:offer.kind,until:offer.until}:checkoutBenefit(offer,configuredTotal);
     const captureBenefit=checkoutBenefit(offer,configuredTotal+capturePrice);
     let stripeCheckout;
@@ -125,6 +123,7 @@ export default async function billing(req,res){
     }
     if(req.method==='POST'){
       const order=jsonBody(req);
+      if(personal&&!['start','open','cancel','resume','recover-card'].includes(order?.op))throw problem(403,'Esta alteração pertence ao plano Empresa.');
       if(['reduce-preview','reduce-confirm','undo-preview','undo-confirm'].includes(order?.op))
         return send(200,await reduceSeat(stripeClient(),user,s,order,cfg.environment));
       if(['seat-preview','seat-confirm','capture-preview','capture-confirm'].includes(order?.op)){
@@ -146,7 +145,7 @@ export default async function billing(req,res){
         const selectedBenefit=order.capture===true?captureBenefit:benefit;
         if((order.benefitId??null)!==(selectedBenefit?.id??null))throw problem(409,'O benefício mudou. Confira o total antes de autorizar.');
         if(selectedBenefit&&selectedBenefit.total<50)throw problem(409,'O benefício excede o total disponível para cobrança. Solicite um ajuste à equipe.');
-        const request=prepare(order,user.email);
+        const request=prepare(order,user.email,undefined,type);
         s={...request.subscription,owner:user.id,ownerEmail:user.email,enrolled:false,...(selectedBenefit?{benefit:selectedBenefit}:{})};
         path=root+'contracts/'+s.id+'.json';etag=undefined;
         await save();
@@ -192,8 +191,8 @@ export default async function billing(req,res){
       else if(Date.now()>=Date.parse(s.acceptedAt)+7200000)s.status='expired';
       if(before!==JSON.stringify(s))await save();
     }
-    const capacity=s?.method==='stripe'&&s.status==='authorized'?await seatAvailability(user,s):undefined;
-    send(200,{config:cfg,basePrice,extraPrice,capturePrice,subscription:await publicInfo(s),configuredSeats,benefit,captureBenefit,capacity,stripeCheckout});
+    const capacity=!personal&&s?.method==='stripe'&&s.status==='authorized'?await seatAvailability(user,s):undefined;
+    send(200,{accountType:type,config:cfg,basePrice:personal?personalPrice:basePrice,...(!personal?{extraPrice,capturePrice,captureBenefit,capacity}:{}),subscription:await publicInfo(s),configuredSeats,benefit,stripeCheckout});
   }catch(e){
     if(e.type==='StripeInvalidRequestError'||e.type==='StripePermissionError'){
       const requestId=/^req_[a-zA-Z0-9]+$/.test(e.requestId)?e.requestId:'';

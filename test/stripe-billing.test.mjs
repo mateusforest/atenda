@@ -8,6 +8,17 @@ import {settleTerms} from '../lib/seat-term.mjs';
 import {cancelStripeContract,resumeStripeContract,checkoutParams,openStripeCheckout,openRenewalInvoice,stripeEvent,syncStripeContract} from '../lib/stripe-billing.mjs';
 
 const email='qa@example.invalid';
+test('preço e itens da assinatura pessoal dependem do tipo de conta validado',()=>{
+  const order={method:'stripe',seats:1,amount:8990,accepted:true};
+  assert.throws(()=>prepare(order,email),{status:400});
+  assert.throws(()=>prepare({...order,capture:true},email,undefined,'personal'),{status:400});
+  const s=prepare(order,email,undefined,'personal').subscription;
+  const params=checkoutParams(s,email);
+  assert.equal(s.plan,'personal');assert.equal(params.line_items.length,1);
+  assert.equal(params.line_items[0].price_data.product_data.name,'Atenda · Pessoal');
+  assert.equal(params.line_items[0].price_data.unit_amount,8990);
+  assert.equal(params.payment_method_options.pix.mandate_options.amount,8990);
+});
 function contract(){
   return {...prepare({method:'stripe',seats:3,amount:87000,accepted:true},email).subscription,enrolled:true};
 }

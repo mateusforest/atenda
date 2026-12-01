@@ -1,5 +1,5 @@
 atenda-plans{display:block;margin:18px 0 26px}.plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:14px}.plan-card{border:1px solid var(--color-line);border-radius:16px;padding:20px;background:var(--color-surface);color:var(--color-ink)}.plan-card h2{font-weight:var(--weight-semibold);font-family:inherit;font-size:var(--text-md);margin:0 0 7px}.plan-card>strong{display:block;font:normal var(--text-2xl)/1.2 var(--font-serif)}.plan-card p,.plan-card small{display:block;font-size:var(--text-sm);line-height:1.55;margin:12px 0 0;color:var(--color-ink-2)}
-atenda-plans .plan-grid{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+atenda-plans .plan-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .plan-grid .plan-card{min-height:0;padding:clamp(16px,2.5vw,24px)}
 .plan-grid .plan-card-company{background:var(--color-surface-tint);border-color:var(--color-line-strong)}
 .plan-card details{margin-top:12px;font-size:var(--text-sm)}

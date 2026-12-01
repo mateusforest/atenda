@@ -82,6 +82,7 @@ const PortalSpaces=(()=>{
     const list=AtendaAuth.accounts().map(a=>'<button class="ws-row" type="button" data-account="'+esc(a.id)+'" '+(a.id===AtendaAuth.user.id?'disabled':'')+'><span><b>'+esc(a.email)+'</b><small>'+esc(names[a.type]||'Conta Atenda')+'</small></span>'+(a.id===AtendaAuth.user.id?'Conta atual':'Entrar')+'</button>').join('');
     modal('Contas conectadas','<div class="stack" id="account-options">'+list+
       '<a class="btn" href="/login?conectar=1">Conectar outra conta</a>'+
+      (prefs.state.space==='personal'?'<a class="btn light" href="/checkout">Gerenciar assinatura pessoal</a>':'')+
       (AtendaAuth.trusted?'<p>Contas lembradas neste navegador. Use Sair para desconectá-las.</p>':'<button class="btn light" data-trust>Manter contas conectadas neste navegador</button>')+
       '<div data-directory role="status"></div>'+
       (prefs.state.space==='company'?'<details><summary>Áreas desta empresa</summary><form class="stack"><label><input type="checkbox" name="customer"> Atendimento a clientes</label><label><input type="checkbox" name="internal"> Marketing e atividades internas</label><button class="btn">Salvar áreas</button></form>'+ (prefs.state.internal&&mode==='customer'?'<a class="link" href="/portal#atividades" onclick="event.preventDefault();PortalSpaces.switchTo(&quot;internal&quot;)">Abrir atividades internas</a>':'')+'</details>':'')+

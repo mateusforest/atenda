@@ -34,6 +34,7 @@ test('checkout confirma o total dos Dots cadastrados e mostra a opção de Capta
   });
   await page.goto('/checkout');
   await expect(page.getByText('3 Dots padrão · 1 incluído + 2 adicionais')).toBeVisible();
+  await expect(page.getByRole('heading',{name:/Pessoal/i})).toHaveCount(0);
   await expect(page.locator('[data-total]')).toHaveText(/870,00/);
   await expect(page.getByRole('heading',{name:'Expirada'})).toHaveCount(0);
   await page.getByRole('checkbox',{name:/Adicionar por/}).check();
@@ -41,6 +42,23 @@ test('checkout confirma o total dos Dots cadastrados e mostra a opção de Capta
   await page.getByRole('checkbox',{name:/Autorizo/}).check();
   await page.getByRole('button',{name:'Continuar para pagamento'}).click();
   await expect.poll(()=>order).toMatchObject({op:'start',seats:3,amount:126000,capture:true,accepted:true});
+});
+
+test('conta Pessoal contrata somente sua mensalidade de R$ 89,90',async({page})=>{
+  await page.addInitScript(()=>sessionStorage.setItem('atenda.conta',JSON.stringify({access_token:'fixture',expires_at:Date.now()/1000+600})));
+  let order;
+  await page.route('**/api/billing',route=>{
+    if(route.request().method()==='POST')order=route.request().postDataJSON();
+    return route.fulfill({json:{accountType:'personal',config:{stripe:true},basePrice:8990,configuredSeats:1}});
+  });
+  await page.goto('/checkout?captacao=1');
+  await expect(page.getByRole('heading',{name:'Assinatura pessoal'})).toBeVisible();
+  await expect(page.locator('[data-total]')).toHaveText(/89,90/);
+  await expect(page.getByText(/Captação Ativa|Contratar Empresa|Grátis/)).toHaveCount(0);
+  await page.getByRole('checkbox',{name:/Autorizo/}).check();
+  await page.getByRole('button',{name:'Continuar para pagamento'}).click();
+  await expect.poll(()=>order).toMatchObject({op:'start',seats:1,amount:8990,accepted:true});
+  expect(order.capture).toBeUndefined();
 });
 
 test('Escritório mostra só o Dot ativo mesmo com um rascunho antigo de demonstração',async({page})=>{
