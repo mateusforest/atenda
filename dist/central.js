@@ -408,7 +408,7 @@ function showFirstSteps(){
 }
 function startWhatsAppSetup(){
   selectedWhatsApp='';
-  modal('Conectar WhatsApp','<div class="stack"><p>No celular, abra <strong>Aparelhos conectados</strong> no WhatsApp e toque em <strong>Conectar aparelho</strong>.</p><atenda-whatsapp account start-on-open></atenda-whatsapp></div>');
+  modal('Conectar WhatsApp','<div class="stack"><p>No celular, abra <strong>Aparelhos conectados</strong> no WhatsApp e toque em <strong>Conectar aparelho</strong>. Escolha abaixo como vincular este dispositivo.</p><atenda-whatsapp account start-on-open></atenda-whatsapp></div>');
 }
 function welcomeCompany(){
   const key='atenda.local.quick-start.skip.'+AtendaAuth.user.id;

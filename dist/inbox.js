@@ -143,7 +143,7 @@ class WhatsAppOverview extends HTMLElement {
       return;
     }
     heading.textContent=pair?'Conecte o WhatsApp da empresa':'Receba sua primeira mensagem';
-    detail.textContent=pair?'Abra o QR Code da Atenda e escaneie pelo WhatsApp que vai atender seus clientes.':'Seu número está conectado. Envie um oi de outro celular e acompanhe a chegada em Conversas.';
+    detail.textContent=pair?'Abra a conexão e vincule o WhatsApp que vai atender seus clientes.':'Seu número está conectado. Envie um oi de outro celular e acompanhe a chegada em Conversas.';
     button.textContent=pair?'Abrir conexão do WhatsApp':'Abrir conversas';
     button.onclick=()=>go(pair?'channel':'chat');
   }

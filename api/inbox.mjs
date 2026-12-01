@@ -67,13 +67,19 @@ export async function handleInbox(req,res,relay) {
       }
     } else if(req.method==='POST'){
       const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
-      if(body?.op==='connect'){
+      if(['connect','pairPhone'].includes(body?.op)){
         if(channel){
           const {readWorkspace}=await import('../lib/workspace-blob.mjs');
           const team=(await readWorkspace('empresas/'+user.id+'/agentes.json'))?.state.team||[];
           if(!team.some(a=>a.id===channel&&!a.archived))throw fault(404,'Dot indisponível nesta equipe.');
         }
-        command={op:'connect',owner};
+        command={op:body.op,owner};
+        if(body.op==='pairPhone'){
+          if(typeof body.phone!=='string'||body.phone.length>32)throw fault(400,'Informe um número de WhatsApp válido.');
+          const phone=body.phone.replace(/[\s().-]/g,'');
+          if(!/^\+?[1-9]\d{7,14}$/.test(phone))throw fault(400,'Informe o número com código do país e DDD.');
+          command.phone=phone;
+        }
       }else if(body?.op==='captureConfigure'){
         if(!uuid.test(body.agent)||typeof body.enabled!=='boolean'||typeof body.message!=='string'||body.message.length>1200)throw fault(400,'Configuração de captação inválida.');
         if(body.enabled){
@@ -133,7 +139,7 @@ export async function handleInbox(req,res,relay) {
       }
     } else throw fault(405,'Método inválido.');
     if(meta?.active && ['captureStatus','captureConfigure'].includes(command.op))throw fault(409,'Selecione um número conectado por QR para a captação.');
-    if(meta?.active && ['pairing','connect'].includes(command.op))throw fault(409,'Este canal usa a API da Meta e não possui pareamento por QR.');
+    if(meta?.active && ['pairing','connect','pairPhone'].includes(command.op))throw fault(409,'O pareamento está disponível nos canais que usam o conector do WhatsApp.');
     json(200,await readWithConnectionHint(command,dispatch));
   } catch(error){json(error.status||503,{error:error.status?error.message:'O serviço de atendimento está indisponível.',...(error.status&&error.code==='disconnected'?{code:'disconnected'}:{})})}
 }

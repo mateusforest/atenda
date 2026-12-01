@@ -477,6 +477,8 @@ dot-home .dh-jobs.space-actions {margin:16px 0 0}
 .dot-editor .preview,.briefing-preview{background:var(--pace-bg);color:var(--pace-ink)}
 .dot-briefing .editor-identity .field{flex:1;min-width:0}
 .team-grid>.primary-dot{grid-column:1/-1}
+.wa-phone-pair:not([hidden]){display:grid;gap:12px;max-width:32rem}
+.wa-phone-pair output:not(:empty){display:inline-block;padding:8px 16px;border-radius:10px;background:var(--color-surface-tint);color:var(--color-ink);font:600 1.5rem/1.5 monospace;letter-spacing:.12em}
 .dot-briefing .briefing-style{padding:0;border:0;gap:5px}
 .briefing-style legend{font:inherit;font-weight:600;margin-bottom:5px}
 .briefing-style>div{display:flex;flex-wrap:wrap;gap:6px}

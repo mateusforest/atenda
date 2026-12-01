@@ -147,6 +147,35 @@ test('nova empresa configura um Dot, abre o QR e chega ao Marketing',async({page
   expect(changes).toBe(1);
 });
 
+test('pareamento pelo número mantém o QR disponível e aguarda a confirmação no WhatsApp',async({page})=>{
+  const attempts=[];
+  let linked=false;
+  await page.route('**/api/inbox?view=status',route=>route.fulfill({json:{state:linked?'connected':'offline',canPair:true}}));
+  await page.route('**/api/inbox?view=pairing',route=>{
+    const body=route.request().method()==='POST'?route.request().postDataJSON():{};
+    if(body.op==='pairPhone'){
+      attempts.push(body.phone);
+      return route.fulfill({json:{state:'code',code:'AB12CD34'}});
+    }
+    return route.fulfill({json:{state:'pairing',canPairByPhone:true,qr:'data:image/png;base64,YQ=='}});
+  });
+  await page.goto('/portal');
+  await page.getByRole('button',{name:'Abrir conexão do WhatsApp'}).click();
+  await page.getByRole('button',{name:'Reconectar WhatsApp'}).click();
+  const pairing=page.locator('atenda-whatsapp[account]');
+  await pairing.getByRole('button',{name:'Conectar pelo número'}).click();
+  await pairing.getByRole('button',{name:'Usar QR Code'}).click();
+  await expect(pairing.getByRole('img')).toBeVisible();
+  await pairing.getByRole('button',{name:'Conectar pelo número'}).click();
+  await pairing.getByLabel('Número do WhatsApp').fill('+55 (54) 99999-9999');
+  await pairing.getByRole('button',{name:'Gerar código'}).click();
+  await expect(pairing.getByText('AB12-CD34')).toBeVisible();
+  expect(attempts).toEqual(['+5554999999999']);
+  linked=true;
+  await expect(page.getByRole('button',{name:'Abrir conversas',exact:true})).toBeVisible({timeout:13000});
+  await expect(pairing.getByText('AB12-CD34')).toHaveCount(0);
+});
+
 test('conta existente mantém sua equipe e não refaz o primeiro acesso',async({page})=>{
   const team=['Recepção','Suporte'].map((name,index)=>({id:`11ddbf63-56e7-4fe5-a672-82100dbc032${index}`,model:0,name,goal:models[0].goal,licensed:true}));
   const writes=[];

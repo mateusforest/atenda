@@ -65,6 +65,7 @@ test('somente o dono inicia pareamento e as consultas de QR não reiniciam a ses
     if(path==='sessions')return [{sessionId:'test',status:connected?'CONNECTED':'LOGGED_OUT'}];
     if(path==='sessions/test')return {status:connected?'CONNECTED':'LOGGED_OUT'};
     if(path==='sessions/test/start'){starts++;assert.deepEqual(body,{importHistory:false});return {}}
+    if(path==='sessions/test/pair'){assert.deepEqual(body,{phoneNumber:'5554999999999'});return {pairingCode:'AB12CD34'}}
     if(path==='sessions/test/qr'){
       if(!ready)throw Object.assign(new Error('no QR'),{gatewayStatus:404});
       return {base64:'data:image/png;base64,YQ=='};
@@ -78,7 +79,12 @@ test('somente o dono inicia pareamento e as consultas de QR não reiniciam a ses
   assert.equal(starts,0);
   await Promise.all([run({op:'connect',owner}),run({op:'connect',owner})]);
   ready=true;
-  assert.deepEqual(await run({op:'pairing',owner}),{state:'pairing',qr:'data:image/png;base64,YQ=='});
+  assert.deepEqual(await run({op:'pairing',owner}),{state:'pairing',qr:'data:image/png;base64,YQ==',canPairByPhone:true});
+  const request={op:'pairPhone',owner,phone:'+5554999999999'};
+  await assert.rejects(run({...request,owner:{...owner,id:randomUUID()}}),{status:403});
+  await assert.rejects(run({...request,phone:'invalid'}),{status:400});
+  assert.deepEqual(await run(request),{state:'code',code:'AB12CD34'});
+  await assert.rejects(run(request),{status:429});
   connected=true;
   assert.deepEqual(await run({op:'pairing',owner}),{state:'connected'});
   assert.equal(starts,1);

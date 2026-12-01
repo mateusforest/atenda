@@ -27,7 +27,7 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
     const value=String(text||'');
     return value.length>max?value.slice(0,max-1)+'…':value;
   }
-  let starting, lastStart = 0;
+  let starting, lastStart = 0, lastPhoneRequest = 0;
   const channelPath = 'sessions/'+session;
   async function pairing(start) {
     const sessions = await gateway('sessions');
@@ -46,7 +46,7 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
     try {
       const qr=await gateway(channelPath+'/qr');
       if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(qr.base64)) throw fault(502,'O gateway retornou um QR inválido.');
-      return {state:'pairing',qr:qr.base64};
+      return {state:'pairing',qr:qr.base64,canPairByPhone:true};
     } catch(error) {
       if(error.gatewayStatus===404) return {state:idle && Date.now()-lastStart>20000?'stopped':'waiting'};
       if(error.gatewayStatus===400 && (await gateway('sessions')).some(item=>item.sessionId===sessionId && item.status==='CONNECTED'))return {state:'connected'};
@@ -60,6 +60,18 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
       return {state:row?.status==='CONNECTED'?'connected':'offline',...(cmd.op==='status'?{canPair:true}:{})};
     }
     verifyOwner(cmd.owner);
+    if(cmd.op==='pairPhone'){
+      if(typeof cmd.phone!=='string'||!/^\+?[1-9]\d{7,14}$/.test(cmd.phone))throw fault(400,'Informe o número com código do país e DDD.');
+      if(Date.now()-lastPhoneRequest<60000)throw fault(429,'Aguarde um minuto antes de solicitar outro código.');
+      lastPhoneRequest=Date.now();
+      const state=await pairing(false);
+      if(state.state==='connected')return state;
+      if(state.state!=='pairing')throw fault(409,'A sessão ainda está iniciando. Aguarde e tente novamente.');
+      const reply=await gateway(channelPath+'/pair',{phoneNumber:cmd.phone.replace(/^\+/,'')});
+      const code=String(reply?.pairingCode||'').replace(/-/g,'').toUpperCase();
+      if(!/^[A-Z0-9]{8}$/.test(code))throw fault(502,'O conector não retornou um código válido.');
+      return {state:'code',code};
+    }
     if(cmd.op==='pairing')return pairing(false);
     if(cmd.op==='connect'){
       starting??=pairing(true).finally(()=>{starting=null});

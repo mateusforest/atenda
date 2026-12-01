@@ -1,5 +1,14 @@
 class AtendaWhatsApp extends HTMLElement {
   connectedCallback() {
+    this.phoneMode=false;
+    this.phonePanel=document.createElement('form');
+    this.phonePanel.hidden=true;
+    this.phonePanel.className='wa-phone-pair';
+    this.phonePanel.innerHTML='<label class="field">Número do WhatsApp com código do país<input type="tel" name="phone" autocomplete="tel" inputmode="tel" required maxlength="32" placeholder="+55 54 99999-9999"></label>'+
+      '<div class="actions"><button class="btn" type="submit">Gerar código</button><button type="button" class="btn light" data-qr>Usar QR Code</button></div>'+
+      '<div aria-live="polite"><output></output><p hidden>No WhatsApp deste número, abra <strong>Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</strong> e digite o código acima.</p></div>';
+    this.phonePanel.onsubmit=event=>{event.preventDefault();this.generateCode()};
+    this.phonePanel.querySelector('[data-qr]').onclick=()=>{this.leavePhone();this.refresh()};
     this.message = document.createElement('p');
     this.message.setAttribute('role', 'status');
     this.message.textContent = 'Consultando sessão…';
@@ -15,13 +24,58 @@ class AtendaWhatsApp extends HTMLElement {
     this.historyLabel.append(this.historyChoice, ' Importar o histórico de conversas deste número');
     this.historyLabel.hidden = true;
     this.actions = document.createElement('div');
-    this.replaceChildren(this.message, this.image, this.historyLabel, this.actions);
+    this.replaceChildren(this.message, this.image, this.historyLabel, this.phonePanel, this.actions);
     this.refresh(this.hasAttribute('start-on-open'));
   }
 
   disconnectedCallback() {
     clearTimeout(this.timer);
     this.request?.abort();
+    this.leavePhone();
+  }
+
+  leavePhone(){
+    this.phoneMode=false;
+    this.phoneRequest?.abort();
+    clearTimeout(this.codeTimer);
+    this.phonePanel.hidden=true;
+    this.phonePanel.reset();
+    this.phonePanel.querySelector('output').textContent='';
+    this.phonePanel.querySelector('p').hidden=true;
+  }
+
+  showPhone(){
+    this.phoneMode=true;
+    this.phonePanel.hidden=false;
+    this.image.hidden=true;
+    this.image.removeAttribute('src');
+    this.actions.replaceChildren();
+    this.message.textContent='Informe o WhatsApp que você quer conectar à Atenda.';
+    this.phonePanel.elements.phone.focus();
+    this.refresh();
+  }
+
+  async generateCode(){
+    const form=this.phonePanel,phone=form.elements.phone.value.replace(/[\s().-]/g,'');
+    const button=form.querySelector('[type=submit]'),output=form.querySelector('output'),instructions=form.querySelector('p');
+    if(button.disabled)return;
+    clearTimeout(this.codeTimer);
+    if(!/^\+?[1-9]\d{7,14}$/.test(phone)){this.message.textContent='Inclua o código do país, o DDD e o número.';return}
+    const request=this.phoneRequest=new AbortController();
+    button.disabled=true;output.textContent='';instructions.hidden=true;
+    this.message.textContent='Solicitando código…';
+    try{
+      const result=await whatsappInboxRequest('?view=pairing',{method:'POST',body:JSON.stringify({op:'pairPhone',phone}),signal:AbortSignal.any([request.signal,AbortSignal.timeout(25000)])},this.phoneChannel);
+      if(request.signal.aborted||!this.isConnected)return;
+      if(result.state==='connected'){this.leavePhone();await this.refresh();return}
+      if(result.state!=='code'||!/^[A-Z0-9]{8}$/.test(result.code))throw Error('O conector não retornou um código válido.');
+      output.textContent=result.code.slice(0,4)+'-'+result.code.slice(4);
+      instructions.hidden=false;
+      this.message.textContent='Confirme a conexão no seu WhatsApp.';
+      clearTimeout(this.codeTimer);
+      this.codeTimer=setTimeout(()=>{output.textContent='';instructions.hidden=true;this.message.textContent='Se ainda não conectou, solicite outro código.'},120000);
+    }catch(error){if(!request.signal.aborted)this.message.textContent=error.message}
+    finally{if(this.phoneRequest===request)button.disabled=false}
   }
 
   button(label, click) {
@@ -43,7 +97,7 @@ class AtendaWhatsApp extends HTMLElement {
     try {
       const account = this.hasAttribute('account');
       const headers = account ? {Authorization:'Bearer '+await AtendaAuth.access()} : {'X-Atenda-Panel':'1'};
-      const response = await fetch(account ? inboxURL('?view=pairing') : '/api/whatsapp', {
+      const response = await fetch(account ? inboxURL(this.phoneMode?'?view=status':'?view=pairing') : '/api/whatsapp', {
         method: connect ? 'POST' : 'GET',
         headers: connect ? {...headers,'Content-Type':'application/json'} : headers,
         body: connect ? JSON.stringify(account?{op:'connect'}:{importHistory:this.historyChoice.checked}) : undefined,
@@ -56,6 +110,10 @@ class AtendaWhatsApp extends HTMLElement {
       const result = await response.json();
       if (!this.isConnected || this.request !== request) return;
       if (!response.ok) throw Error(result.error || 'Consulta indisponível.');
+      if(this.phoneMode){
+        if(result.state!=='connected'){this.timer=setTimeout(()=>this.refresh(),5000);return}
+        this.leavePhone();
+      }
       const messages = {
         missing: 'A sessão ainda não foi criada.',
         stopped: 'A sessão está parada.',
@@ -70,6 +128,10 @@ class AtendaWhatsApp extends HTMLElement {
       this.image.hidden = result.state !== 'pairing';
       if (this.image.hidden) this.image.removeAttribute('src');
       else if (this.image.getAttribute('src') !== result.qr) this.image.src = result.qr;
+      if(account&&result.canPairByPhone===true&&result.state==='pairing'){
+        this.phoneChannel=selectedWhatsApp;
+        this.button('Conectar pelo número',()=>this.showPhone());
+      }
       if (account && result.state === 'connected') {
         accountChannel.refresh();
         this.button('Abrir conversas', () => {if(this.closest('dialog')?.open)this.closest('dialog').close();go('chat')});
@@ -83,6 +145,7 @@ class AtendaWhatsApp extends HTMLElement {
       this.timer = setTimeout(() => this.refresh(), 5000);
     } catch (error) {
       if (!this.isConnected || this.request !== request) return;
+      if(this.phoneMode){this.timer=setTimeout(()=>this.refresh(),5000);return}
       this.image.hidden = true;
       this.image.removeAttribute('src');
       this.message.textContent = error.name === 'AbortError' ? 'A consulta ao servidor expirou.' : error.message;
@@ -221,7 +284,7 @@ class WhatsAppSessionIndicator extends HTMLElement {
       const reconnect = document.createElement('button');
       reconnect.className = 'btn';
       reconnect.type = 'button';
-      reconnect.textContent = selectedWhatsApp?'Conectar por QR Code':'Reconectar por QR Code';
+      reconnect.textContent = selectedWhatsApp?'Conectar WhatsApp':'Reconectar WhatsApp';
       reconnect.onclick = () => {
         const pairing = document.createElement('atenda-whatsapp');
         pairing.setAttribute('account','');
