@@ -7,3 +7,47 @@ content_path = "./supabase/templates/magic-link.html"
 [auth.email.template.confirmation]
 subject = "Confirme sua conta na Atenda"
 content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Redefina sua senha da Atenda"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.invite]
+subject = "Você recebeu um convite para a Atenda"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.email_change]
+subject = "Confirme a mudança de e-mail na Atenda"
+content_path = "./supabase/templates/email-change.html"
+
+[auth.email.template.reauthentication]
+subject = "Seu código de verificação da Atenda"
+content_path = "./supabase/templates/reauthentication.html"
+
+[auth.email.notification.password_changed]
+subject = "Sua senha da Atenda foi alterada"
+content_path = "./supabase/templates/password-changed.html"
+
+[auth.email.notification.email_changed]
+subject = "O e-mail da sua conta na Atenda mudou"
+content_path = "./supabase/templates/email-changed.html"
+
+[auth.email.notification.phone_changed]
+subject = "O telefone da sua conta na Atenda mudou"
+content_path = "./supabase/templates/phone-changed.html"
+
+[auth.email.notification.mfa_factor_enrolled]
+subject = "Novo método de verificação na Atenda"
+content_path = "./supabase/templates/mfa-factor-enrolled.html"
+
+[auth.email.notification.mfa_factor_unenrolled]
+subject = "Método de verificação removido da Atenda"
+content_path = "./supabase/templates/mfa-factor-unenrolled.html"
+
+[auth.email.notification.identity_linked]
+subject = "Nova forma de entrar na sua conta da Atenda"
+content_path = "./supabase/templates/identity-linked.html"
+
+[auth.email.notification.identity_unlinked]
+subject = "Forma de acesso removida da Atenda"
+content_path = "./supabase/templates/identity-unlinked.html"

@@ -18,6 +18,24 @@ function storage(){
   }};
 }
 const user=name=>({id:randomUUID(),email:name+'@example.test',email_confirmed_at:'confirmed'});
+test('agenda de Marketing isola a imagem, preserva o post ao editar e aceita repetição sem duplicar',async()=>{
+  const db=storage(),owner=user('empresa'),reader=user('leitura'),other=user('outra');
+  const send=(who,scope,body,company=owner.id)=>spaceResource(who,scope,body?'POST':'GET',body,company,db);
+  const post={op:'schedule-post',id:randomUUID(),campaign:randomUUID(),create:true,title:'Verão',caption:'Um novo ciclo',
+    format:'square',image:'/9j/2Q==',plannedDate:'2099-01-20',plannedTime:'17:30',rev:''};
+  const saved=await send(owner,'internal',post);
+  assert.equal((await send(owner,'internal',post)).rev,saved.rev);
+  const row=saved.state.records[0];
+  const updated=await send(owner,'internal',{op:'edit',id:row.id,value:{title:'Campanha de verão'},rev:saved.rev});
+  assert.deepEqual(updated.state.records[0].posts,row.posts);
+  const view={op:'view-post',campaign:row.id,id:post.id};
+  await assert.rejects(send(other,'internal',view),{status:403});
+  await assert.rejects(send(other,'internal',view,other.id),{status:404});
+  await send(owner,'members',{op:'allow',email:reader.email,kinds:['marketing'],edit:false,rev:''});
+  assert.equal((await send(reader,'internal',view)).image,post.image);
+  await assert.rejects(send(reader,'internal',post),{status:403});
+  await assert.rejects(send(owner,'internal',{...post,id:randomUUID(),rev:updated.rev,plannedDate:'2000-01-01'}),{status:400});
+});
 test('espaços isolam duas contas, migram sem duplicar e revogam a escrita compartilhada',async()=>{
   const db=storage(),alice=user('alice'),bob=user('bob'),personal={...user('pessoal'),user_metadata:{atenda_spaces:{space:'personal'}}};
   const resource=(who,scope,body,owner=who.id)=>spaceResource(who,scope,body?'POST':'GET',body,owner,db);
@@ -75,7 +93,7 @@ test('Marketing mantém chaves independentes e protege a integração dos convid
   const persisted=await db.read('empresas/'+owner.id+'/marketing-integracoes.json');
   for(const secret of [openai,editor])assert.equal(JSON.stringify(persisted).includes(secret),false);
   assert.deepEqual(await access(owner,'marketing-integrations'),savedBoth);
-  assert.deepEqual((await access(other,'marketing-integrations',null,other.id)).connections,{openai:false,editor:false});
+  assert.deepEqual((await access(other,'marketing-integrations',null,other.id)).connections,{openai:false,editor:false,postiz:false});
   assert.equal((await update({op:'test',provider:'openai',rev:savedBoth.rev})).verified,true);
   assert.equal((await update({op:'test',provider:'editor',rev:savedBoth.rev})).verified,true);
   assert.deepEqual(calls,[['https://api.openai.com/v1/models','Bearer '+openai,'error'],['https://editor.example.test/api/marketing/state','Bearer '+editor,'error']]);
@@ -83,7 +101,7 @@ test('Marketing mantém chaves independentes e protege a integração dos convid
   assert.deepEqual((await access(guest,'internal')).allowed,['marketing']);
   await assert.rejects(access(guest,'marketing-integrations'),{status:403});
   await assert.rejects(update({op:'remove',provider:'editor',rev:savedAi.rev}),{status:409});
-  assert.deepEqual((await update({op:'remove',provider:'editor',rev:savedBoth.rev})).connections,{openai:true,editor:false});
+  assert.deepEqual((await update({op:'remove',provider:'editor',rev:savedBoth.rev})).connections,{openai:true,editor:false,postiz:false});
 });
 
 test('rascunho conserva a ordem personalizada separada do modelo',async()=>{
@@ -146,4 +164,45 @@ test('mesa publicada roteia no mesmo número, conserva o assunto e pausa para a 
   await assert.rejects(officeResource(company,'POST',{...publish,rev:changed.rev},deps),{status:409});
   assert.equal(automatic.status().officeVersion,live.officeVersion);
   db.close();
+});
+test('Instagram exige revisão do titular e não repete um envio incerto',async()=>{
+  const db=storage(),owner=user('titular'),member=user('colaborador');
+  const calls=[];
+  db.env={WA_BRIDGE_SECRET:'ab'.repeat(32)};
+  db.request=async(url,init)=>{
+    if(url.endsWith('/integrations'))return Response.json([
+      {id:'ig',name:'Perfil de teste',identifier:'instagram-standalone'},
+      {id:'fb',name:'Outro canal',identifier:'facebook'}
+    ]);
+    if(url.endsWith('/upload'))return Response.json({id:'imagem',path:'https://example.test/arte.jpg'});
+    assert.ok(url.endsWith('/posts'));
+    calls.push(JSON.parse(init.body));
+    throw Error('Resposta do provedor interrompida');
+  };
+  const send=(actor,op,scope='internal')=>spaceResource(actor,scope,'POST',op,owner.id,db);
+  await marketingIntegrations(owner.id,'POST',{op:'save',provider:'postiz',key:'postiz-ficticio',rev:''},db);
+  const campaign=randomUUID(),id=randomUUID();
+  const draft={op:'schedule-post',create:true,title:'Semana',campaign,id,caption:'Legenda autorizada',format:'story',
+    plannedDate:'2099-05-20',plannedTime:'08:30',image:'/9j/2Q==',rev:''};
+  const calendar=await send(owner,draft);
+  await send(owner,{op:'allow',email:member.email,kinds:['marketing'],edit:true,rev:''},'members');
+  const review=await send(owner,{op:'review-instagram',campaign});
+  assert.deepEqual(review.channels.map(c=>c.id),['ig']);
+  const approve={op:'approve-instagram',campaign,id,channel:'ig',version:review.posts[0].version};
+  await assert.rejects(send(member,approve),{status:403});
+  await assert.rejects(send(owner,{...approve,op:'postiz-schedule',rev:calendar.rev}),{status:400});
+  await assert.rejects(send(owner,{...approve,channel:'fb'}),{status:400});
+  const edited=await send(member,{op:'edit',id:campaign,value:{title:'Semana revisada'},rev:calendar.rev});
+  await assert.rejects(send(owner,approve),{status:409});
+  assert.equal(calls.length,0);
+  approve.version=(await send(owner,{op:'review-instagram',campaign})).posts[0].version;
+  const pending=await send(owner,approve);
+  assert.equal(pending.status,'pending');
+  assert.equal(pending.approval.by,owner.id);
+  assert.equal(calls[0].posts[0].settings.post_type,'story');
+  assert.equal(calls[0].date,'2099-05-20T11:30:00.000Z');
+  assert.deepEqual(await send(owner,approve),pending);
+  assert.equal(calls.length,1);
+  await send(member,{...draft,id:randomUUID(),caption:'Peça adicional',rev:edited.rev});
+  assert.deepEqual((await send(owner,{op:'review-instagram',campaign})).posts.map(p=>p.status),['pending','draft']);
 });

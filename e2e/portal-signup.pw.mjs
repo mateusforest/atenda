@@ -1,7 +1,72 @@
 import {models} from '../dist/agent-models.mjs';
 import {expect,test} from './editor-fixture.mjs';
+import {marketingIntegrations} from '../lib/marketing-integrations.mjs';
+import {spaceResource} from '../lib/portal-spaces.mjs';
+import {randomUUID} from 'node:crypto';
 
 test.use({whatsappMode:'mock',portalReceipt:'editor-sale-message'});
+
+test('Marketing agenda peça e legenda na campanha e reabre pelo calendário',async({page})=>{
+  const docs=new Map(),owner={id:randomUUID(),email:'marketing@example.test',email_confirmed_at:'ok'};
+  const storage={read:async key=>docs.get(key),store:async(key,state,expected)=>{
+    if((docs.get(key)?.rev||'')!==expected)throw Object.assign(Error('Conflito'),{status:409});
+    const rev=randomUUID();docs.set(key,{state,rev});return rev;
+  }};
+  const queued=[];
+  storage.env={WA_BRIDGE_SECRET:'aa'.repeat(32)};
+  storage.request=async(url,init)=>{
+    if(url.endsWith('/integrations'))return Response.json([{identifier:'instagram',id:'ig-teste',name:'Instagram da campanha'}]);
+    if(url.endsWith('/upload'))return Response.json({id:'arte',path:'https://example.test/arte.jpg'});
+    if(!url.endsWith('/posts'))throw Error('Chamada inesperada');
+    queued.push(JSON.parse(init.body));return Response.json([{postId:'post-'+queued.length}]);
+  };
+  await marketingIntegrations(owner.id,'POST',{op:'save',provider:'postiz',key:'chave-ficticia-de-teste',rev:''},storage);
+  await page.route('**/api/workspace*',async route=>{
+    const q=new URL(route.request().url()).searchParams;
+    if(q.get('action')!=='spaces')return route.fallback();
+    const request=route.request();
+    const result=await spaceResource(owner,q.get('scope'),request.method(),request.postDataJSON()||{},owner.id,storage);
+    return route.fulfill({json:result});
+  });
+  await page.goto('/portal#marketing');
+  const editor=page.getByRole('dialog',{name:'Editor de peças'});
+  for(const [index,caption] of ['Primeira legenda','Segunda legenda'].entries()){
+    await page.getByRole('button',{name:'Criar peça'}).click();
+    await editor.getByLabel('Texto da peça').fill('Lançamento');
+    await editor.getByText('Legenda da publicação',{exact:true}).click();
+    await editor.getByLabel('Legenda para acompanhar a imagem').fill(caption);
+    await editor.getByText('Planejar postagem na campanha').click();
+    if(!index)await editor.getByLabel('Nome da nova campanha').fill('Campanha de verão');
+    else await expect(editor.getByLabel('Campanha de destino').locator('option:checked')).toHaveText('Campanha de verão');
+    await editor.getByLabel('Data da postagem').fill('2099-01-20');
+    await editor.getByLabel('Horário de Brasília').fill('10:30');
+    await editor.getByRole('button',{name:'Salvar para revisão'}).click();
+    await expect(editor).toHaveCount(0);
+  }
+  const posts=page.getByRole('button',{name:'Ver peça e legenda'});
+  await expect(posts).toHaveCount(2);
+  await posts.last().click();
+  await expect(page.getByText('Segunda legenda',{exact:true})).toBeVisible();
+  await expect.poll(()=>page.getByAltText('Peça da campanha').evaluate(img=>img.naturalWidth)).toBe(1080);
+  await page.reload();
+  await page.getByRole('button',{name:'Ver peça · 20/01/2099 às 10:30'}).first().click();
+  await expect(page.getByText('Primeira legenda',{exact:true})).toBeVisible();
+  await page.reload();
+  await page.getByRole('button',{name:'Revisar campanha'}).click();
+  const review=page.getByRole('dialog',{name:'Aprovar publicações'});
+  await review.getByLabel('Período').selectOption({label:'Semana de 19/01/2099'});
+  await expect(review.getByText('Primeira legenda',{exact:true})).toBeVisible();
+  expect(queued).toHaveLength(0);
+  await review.getByRole('button',{name:'Aprovar 2 postagens'}).click();
+  await expect(review.getByRole('status')).toContainText('2 de 2 com agendamento confirmado');
+  expect(queued.map(p=>p.posts[0].value[0].content)).toEqual(['Primeira legenda','Segunda legenda']);
+  expect(queued.every(p=>p.type==='schedule'&&p.date==='2099-01-20T13:30:00.000Z')).toBe(true);
+  await page.reload();
+  await page.getByRole('button',{name:'Revisar campanha'}).click();
+  await expect(review.getByText('Agendada · Instagram da campanha')).toHaveCount(2);
+  await expect(review.getByRole('button',{name:'Aprovar 0 postagens'})).toBeDisabled();
+
+});
 
 test('Marketing edita a peça, recupera o rascunho e exporta PNG no formato escolhido',async({page})=>{
   await page.route('**/api/workspace*',route=>{
@@ -15,6 +80,11 @@ test('Marketing edita a peça, recupera o rascunho e exporta PNG no formato esco
   const editor=page.getByRole('dialog',{name:'Editor de peças'});
   await expect(editor.locator('[data-remove="photo"]')).toBeHidden();
   await editor.getByLabel('Texto da peça').fill('Um novo lugar para chamar de seu');
+  await editor.getByText('Lançamento',{exact:true}).click();
+  await expect(editor.getByRole('radio',{name:'Lançamento'})).toBeChecked();
+  await expect(editor.getByLabel('Texto da peça')).toHaveValue('Um novo lugar para chamar de seu');
+  await expect(editor.getByLabel('Tipografia')).toHaveValue('sans-serif');
+  await editor.getByLabel('Tamanho do título').fill('102');
   await editor.getByLabel('Formato').selectOption('story');
   const image=Buffer.from(await page.evaluate(()=>{
     const c=document.createElement('canvas');c.width=c.height=32;
@@ -25,6 +95,22 @@ test('Marketing edita a peça, recupera o rascunho e exporta PNG no formato esco
   await expect(editor.getByRole('button',{name:'Remover foto'})).toBeVisible();
   await editor.getByText('Enquadramento e luz',{exact:true}).click();
   await editor.getByLabel('Tratamento de cor').selectOption('film');
+  const preview=()=>editor.locator('canvas').evaluate(canvas=>canvas.toDataURL());
+  const photo=await preview();
+  await editor.getByLabel('Composição').selectOption('block');
+  const block=await preview();
+  expect(block).not.toBe(photo);
+  await editor.getByLabel('Composição').selectOption('quote');
+  expect(await preview()).not.toBe(block);
+  await editor.getByLabel('Linha de apoio ou autoria').fill('Equipe Aurora');
+  const illustrated=await preview();
+  await editor.getByText('Legenda da publicação',{exact:true}).click();
+  const caption=editor.getByLabel('Legenda para acompanhar a imagem');
+  await expect(editor.getByRole('button',{name:'Copiar legenda'})).toBeDisabled();
+  await caption.fill('Conheça o novo espaço da Aurora.');
+  expect(await preview()).toBe(illustrated);
+  await editor.getByRole('button',{name:'Copiar legenda'}).click();
+  await expect(editor.getByRole('status')).toHaveText(/Legenda (copiada|selecionada)/);
   await editor.getByRole('button',{name:/Salvar rascunho/}).click();
   await expect(editor.getByText('Rascunho salvo neste navegador.')).toBeVisible();
   await editor.getByRole('button',{name:'Fechar'}).click();
@@ -32,6 +118,12 @@ test('Marketing edita a peça, recupera o rascunho e exporta PNG no formato esco
   await page.getByRole('button',{name:'Criar peça'}).click();
   await expect(editor.getByText('Rascunho deste navegador aberto.')).toBeVisible();
   await expect(editor.getByLabel('Texto da peça')).toHaveValue('Um novo lugar para chamar de seu');
+  await expect(editor.getByLabel('Composição')).toHaveValue('quote');
+  await expect(editor.getByRole('radio',{name:'Lançamento'})).toBeChecked();
+  await expect(editor.getByLabel('Tamanho do título')).toHaveValue('102');
+  await expect(editor.getByLabel('Linha de apoio ou autoria')).toHaveValue('Equipe Aurora');
+  await editor.getByText('Legenda da publicação',{exact:true}).click();
+  await expect(caption).toHaveValue('Conheça o novo espaço da Aurora.');
   await expect(editor.getByRole('button',{name:'Remover foto'})).toBeVisible();
   const promise=page.waitForEvent('download');await editor.getByRole('button',{name:'Baixar PNG'}).click();
   const file=await (await promise).createReadStream(),chunks=[];
@@ -362,6 +454,31 @@ test('Dot incluído conserva a aparência e salva o briefing sem contratar uma v
   expect(charges).toEqual([]);
 });
 
+test('empresa restaura o Dot principal arquivado e recupera a consulta de consumo',async({page})=>{
+  const id='11ddbf63-56e7-4fe5-a672-82100dbc0328';
+  let team=[{id,model:0,name:'Dot Recepção',goal:models[0].goal,licensed:false,paused:true,archived:true}];
+  let reads=0;
+  await page.route('**/auth/v1/user',route=>route.fulfill({json:{id,email:'empresa@example.test',user_metadata:{atenda_quick_start:true}}}));
+  await page.route('**/api/workspace?action=spaces&scope=preferences',route=>route.fulfill({json:{state:{space:'company',customer:true,internal:true}}}));
+  await page.route('**/api/workspace?action=agents',route=>{
+    if(route.request().method()==='POST')team=route.request().postDataJSON().team;
+    return route.fulfill({json:{rev:'v1',team}});
+  });
+  await page.route('**/api/inbox?view=budget*',route=>++reads===1?route.fulfill({status:503,json:{error:'Falha temporária'}}):route.fulfill({json:{month:'2026-12',dotUsed:0,dotLimit:10000,accountUsed:0,accountLimit:50000}}));
+  await page.goto('/portal#agentes');
+  await page.getByRole('button',{name:'Abrir escritório'}).click();
+  await expect(page).toHaveURL(/#escritorio$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#agentes$/);
+  await page.getByRole('button',{name:'Arquivados'}).click();
+  await page.getByRole('button',{name:'Restaurar'}).click();
+  await page.getByRole('tab',{name:'Raciocínio e consumo'}).click();
+  const retry=page.getByRole('button',{name:'Consultar limites novamente'});
+  await retry.click();
+  await expect(page.locator('[data-dot-cap]')).toHaveValue('10000');
+  await expect(page.getByRole('button',{name:'Aplicar limites mensais'})).toBeEnabled();
+  expect(team[0]).toMatchObject({archived:false,licensed:false});
+});
 
 test('equipe organiza o Dot em abas, preserva a edição e abre a mesa',async({page},testInfo)=>{
   const id='11ddbf63-56e7-4fe5-a672-82100dbc0328';

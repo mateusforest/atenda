@@ -193,13 +193,17 @@ function configure(id,additional=false){
        panel.querySelector('[data-meter]').textContent=v.month+' · Dot: '+v.dotUsed+' / '+v.dotLimit+' · Conta: '+v.accountUsed+' / '+v.accountLimit+' tokens utilizados ou reservados.';
        if(!saved||body){saved=v;dotCap.value=v.dotLimit;acctCap.value=v.accountLimit}
      }
-     refreshBudget=()=>loadCaps().catch(e=>status.textContent=e.message);
+     refreshBudget=async()=>{
+       try{await loadCaps();status.textContent='';apply.textContent='Aplicar limites mensais'}
+       catch(e){status.textContent=e.message;if(!saved)apply.textContent='Consultar limites novamente'}
+     };
      apply.disabled=true;refreshBudget().finally(()=>apply.disabled=false);
      apply.onclick=async()=>{
-       if(!saved||!dotCap.value||!acctCap.value||!dotCap.reportValidity()||!acctCap.reportValidity())return;
+       if(!saved){apply.disabled=true;try{await refreshBudget()}finally{apply.disabled=false}return}
+       if(!dotCap.value||!acctCap.value||!dotCap.reportValidity()||!acctCap.reportValidity())return;
        apply.disabled=true;
        try{await loadCaps({dotLimit:dotCap.valueAsNumber,accountLimit:acctCap.valueAsNumber,previousDot:saved.dotLimit,previousAccount:saved.accountLimit});status.textContent='Limites aplicados.'}
-       catch(e){status.textContent=e.message}finally{apply.disabled=false}
+       catch(e){status.textContent=e.message;if(e.status===409){saved=null;apply.textContent='Consultar limites novamente'}}finally{apply.disabled=false}
      };
    }
    for(const button of buttons)button.onclick=async()=>{
@@ -310,8 +314,10 @@ async function activateDialog(id){
      const button=e.currentTarget;button.disabled=true;
      try{
        await requestSeat(capture?'capture-confirm':'seat-confirm',id,q.id);
-       data.team=await teamStore.refresh();save();dialog.close();go('agent');if(capture)await openCapture(id);
-     }catch(error){modal('Confira a ativação',esc(error.message)+'<p>'+action('Consultar novamente',cmd('activateDialog',id))+'</p>')}
+       data.team=await teamStore.refresh();save();
+       if(!button.isConnected||!dialog.open){if(page==='agent')render();return}
+       dialog.close();go('agent');if(capture)await openCapture(id);
+     }catch(error){if(button.isConnected&&dialog.open)modal('Confira a ativação',esc(error.message)+'<p>'+action('Consultar novamente',cmd('activateDialog',id))+'</p>')}
    };
  }catch(e){if(stillOpen())modal('Ativação do agente',esc(e.message)+'<p><a href="/checkout'+(capture?'?captacao=1':'')+'">Ver assinatura</a></p>')}
 }

@@ -66,7 +66,8 @@ function includedDotCard(dot){
   return '<section class="card pane primary-dot"><div class="primary-dot-portrait">'+dotAvatar(dot)+'</div>'+
     '<div class="stack"><small>Dot incluído no plano</small><h2>'+esc(dot.name)+'</h2><span class="dot-state '+(!pending&&dot.licensed&&!dot.paused?'live':'')+'">'+dotState(dot)+'</span>'+
     '<p>'+esc(goal)+'</p><div class="actions">'+action('Configurar Dot',cmd('configure',dot.id),'')+
-    (pending?'':action('Testar atendimento',cmd('tryMember',dot.id))+action('Testar IA',cmd('testAgentAI',dot.id)))+'</div></div></section>';
+    (pending?'':action('Testar atendimento',cmd('tryMember',dot.id))+action('Testar IA',cmd('testAgentAI',dot.id))+
+      (dot.licensed?action(dot.paused?'Retomar':'Pausar',cmd('toggleMember',dot.id)):action('Ativar',cmd('activateDialog',dot.id))))+'</div></div></section>';
 }
 function teamCard(a){
   if(a.needsBriefing&&!a.archived&&a===data.team[0])return includedDotCard(a);
@@ -97,10 +98,10 @@ function additionalDotSlots(){
 function teamPage(){
   if(quickCompany()){
     const [dot,...extras]=data.team;
-    const visible=extras.filter(item=>!!item.archived===showArchivedDots);
+    const visible=(showArchivedDots?data.team:extras).filter(item=>!!item.archived===showArchivedDots);
     return operationHeading('Fábrica de Dots','Personalize como seus Dots atendem no WhatsApp.')+(dot&&!dot.archived?includedDotCard(dot):'')+
-      additionalDotSlots()+
-      (extras.length?'<section class="dot-extra-team"><h2>Dots adicionais</h2><div class="dot-tabs">'+
+      '<div class="actions">'+action('Abrir escritório',"go(&quot;office&quot;)",'link')+'</div>'+additionalDotSlots()+
+      (extras.length||dot?.archived?'<section class="dot-extra-team"><h2>Equipe de Dots</h2><div class="dot-tabs">'+
         [false,true].map(value=>'<button type="button" aria-pressed="'+(value===showArchivedDots)+'" onclick="filterDots('+value+')">'+(value?'Arquivados':'Equipe')+'</button>').join('')+
         '</div>'+(visible.length?'<div class="team-grid">'+visible.map(teamCard).join('')+'</div>':'<p class="muted">Nenhum Dot nesta lista.</p>')+'</section>':'')+captureLink();
 

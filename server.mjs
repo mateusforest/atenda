@@ -143,6 +143,7 @@ http.createServer(async(req,res)=>{
  pages.set('/portal-spaces.js','portal-spaces.js');
  pages.set('/dot-home.js','dot-home.js');
  pages.set('/marketing-editor.mjs','marketing-editor.mjs');
+ pages.set('/instagram-review.mjs','instagram-review.mjs');
  pages.set('/portal-routes.js','portal-routes.js');
  pages.set('/dot-office.js','dot-office.js');
  pages.set('/office-reception.mjs','office-reception.mjs');
