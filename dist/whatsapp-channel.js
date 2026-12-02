@@ -282,7 +282,7 @@ class WhatsAppSessionIndicator extends HTMLElement {
     this.append(description);
     if (state === 'offline' && canPair) {
       const reconnect = document.createElement('button');
-      reconnect.className = 'btn';
+      reconnect.className = 'btn cta-accent';
       reconnect.type = 'button';
       reconnect.textContent = selectedWhatsApp?'Conectar WhatsApp':'Reconectar WhatsApp';
       reconnect.onclick = () => {
@@ -306,7 +306,7 @@ customElements.define('wa-session-indicator', WhatsAppSessionIndicator);
 
 class WhatsAppProfile extends HTMLElement {
   connectedCallback(){
-    this.innerHTML='<div class="wa-profile"><img alt="Foto do número conectado" hidden referrerpolicy="no-referrer"><div><h2>Perfil do WhatsApp</h2><strong data-name></strong><p data-number></p><p data-about></p></div></div><div class="actions"><button class="btn light" data-edit disabled>Editar perfil</button><button class="link" data-refresh>Atualizar</button></div><output role="status"></output>';
+    this.innerHTML='<div class="wa-profile"><span class="channel-emblem">'+icon('profile')+'</span><img alt="Foto do número conectado" hidden referrerpolicy="no-referrer"><div><h2>Perfil do WhatsApp</h2><strong data-name></strong><p data-number></p><p data-about></p></div></div><div class="actions"><button class="btn light" data-edit disabled>Editar perfil</button><button class="link" data-refresh>Atualizar</button></div><output role="status"></output>';
     this.querySelector('[data-edit]').onclick=()=>this.edit();
     this.querySelector('[data-refresh]').onclick=()=>this.load(true);
     this.channelState=null;

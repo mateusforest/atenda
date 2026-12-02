@@ -218,7 +218,7 @@ test('nova empresa configura um Dot, abre o QR e chega ao Marketing',async({page
   expect(changes).toBe(1);
 });
 
-test('pareamento pelo número mantém o QR disponível e aguarda a confirmação no WhatsApp',async({page})=>{
+test('pareamento pelo número mantém o QR disponível e aguarda a confirmação no WhatsApp',async({page},testInfo)=>{
   const attempts=[];
   let linked=false;
   await page.route('**/api/inbox?view=status',route=>route.fulfill({json:{state:linked?'connected':'offline',canPair:true}}));
@@ -232,7 +232,10 @@ test('pareamento pelo número mantém o QR disponível e aguarda a confirmação
   });
   await page.goto('/portal');
   await page.getByRole('button',{name:'Abrir conexão do WhatsApp'}).click();
-  await page.getByRole('button',{name:'Reconectar WhatsApp'}).click();
+  const reconnect=page.getByRole('button',{name:'Reconectar WhatsApp'});
+  await expect(reconnect).toHaveCSS('background-color','rgb(217, 237, 105)');
+  await page.screenshot({path:testInfo.outputPath('conectar-whatsapp.png'),fullPage:true,animations:'disabled'});
+  await reconnect.click();
   const pairing=page.locator('atenda-whatsapp[account]');
   await pairing.getByRole('button',{name:'Conectar pelo número'}).click();
   await pairing.getByRole('button',{name:'Usar QR Code'}).click();
@@ -297,15 +300,15 @@ test('três vagas abrem o briefing e só ativam o adicional após confirmar a co
     return route.fulfill({json:{activated:true}});
   });
   await page.goto('/portal#agentes');
-  const slots=page.getByRole('button',{name:/^Contratar Dot adicional, opção/});
-  await expect(slots).toHaveCount(3);
+  const slots=page.getByRole('button',{name:/Dots? adiciona.* disponív/});
+  await expect(slots).toContainText('3 Dots adicionais disponíveis');
   await slots.first().click();
   await expect(page.getByRole('heading',{name:'Contratar Dot adicional'})).toBeVisible();
   await expect(page.getByText('Captação Ativa · + R$ 390/mês')).toHaveCount(0);
   expect(team).toHaveLength(1);
   expect(billing).toEqual([]);
   await page.getByRole('button',{name:'Fechar',exact:true}).click();
-  await expect(slots).toHaveCount(3);
+  await expect(slots).toContainText('3 Dots adicionais disponíveis');
   expect(team).toHaveLength(1);
   await slots.first().click();
   await page.getByLabel('Função principal').selectOption('suporte');
@@ -317,7 +320,7 @@ test('três vagas abrem o briefing e só ativam o adicional após confirmar a co
   expect(team.at(-1).licensed).toBe(false);
   await dialog.getByRole('button',{name:'Confirmar valor e ativar'}).click();
   await expect(page.getByText('Ativo no plano',{exact:true})).toBeVisible();
-  await expect(slots).toHaveCount(2);
+  await expect(slots).toContainText('2 Dots adicionais disponíveis');
   expect(billing).toEqual(['seat-preview','seat-confirm']);
 });
 
@@ -357,4 +360,38 @@ test('Dot incluído conserva a aparência e salva o briefing sem contratar uma v
   await expect(page.getByText('A configurar',{exact:true})).toHaveCount(0);
   expect(writes).toEqual(['seed','save']);
   expect(charges).toEqual([]);
+});
+
+
+test('equipe organiza o Dot em abas, preserva a edição e abre a mesa',async({page},testInfo)=>{
+  const id='11ddbf63-56e7-4fe5-a672-82100dbc0328';
+  const team=[{id,model:0,name:'Atendente',goal:models[0].goal,greeting:models[0].greeting,licensed:true}];
+  await page.route('**/api/workspace?action=agents',route=>route.fulfill({json:{rev:'1',team}}));
+  await page.route('**/api/workspace?action=spaces&scope=preferences',route=>route.fulfill({json:{state:{space:'company',customer:true,internal:true}}}));
+  await page.route('**/api/inbox?view=budget*',route=>route.fulfill({json:{month:'2026-12',dotUsed:0,dotLimit:10000,accountUsed:0,accountLimit:50000}}));
+  async function snapshot(file){
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+    await page.screenshot({path:testInfo.outputPath(file+'.png'),fullPage:true,animations:'disabled'});
+  }
+  await page.goto('/portal#agentes');
+  await expect(page.getByRole('heading',{name:'Atendente',exact:true})).toBeVisible();
+  await snapshot('equipe');
+  await page.getByRole('button',{name:'Configurar',exact:true}).click();
+  const identity=page.getByRole('tab',{name:'Identidade e objetivo'});
+  await expect(identity).toHaveAttribute('aria-selected','true');
+  await page.getByLabel('Objetivo do Dot').fill('Entender o pedido e orientar o próximo passo.');
+  await identity.press('ArrowRight');
+  await expect(page.getByRole('tab',{name:'Raciocínio e consumo'})).toBeFocused();
+  await expect(page.locator('[data-dot-cap]')).toHaveValue('10000');
+  await snapshot('consumo');
+  await page.getByRole('tab',{name:'Apresentação na mesa'}).click();
+  await expect(page.getByLabel('Frase ao assumir a conversa')).toBeVisible();
+  await identity.click();
+  await expect(page.getByLabel('Objetivo do Dot')).toHaveValue('Entender o pedido e orientar o próximo passo.');
+  await page.getByRole('button',{name:'Fechar',exact:true}).click();
+  await page.getByRole('button',{name:'Abrir escritório'}).click();
+  await expect(page.locator('.of-seat')).toHaveCount(1);
+  await snapshot('escritorio');
+  await page.getByRole('button',{name:'Simular atendimento',exact:true}).filter({visible:true}).first().click();
+  await expect(page.locator('.of-seat.is-current')).toHaveCount(1);
 });
