@@ -44,6 +44,8 @@ async function syncEditorSales(){
 http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Frame-Options','DENY');res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
+ // Relatório do Grupo MF: chave própria, avaliada antes do login local e da prévia do Editor.
+ if(path==='/api/grupo-mf/relatorio'){const {default:report}=await import('./api/grupo-mf/relatorio.mjs');return report(req,res)}
  if(portalReceipt){
    const host='127.0.0.1:'+req.socket.localPort;
    if(req.headers.host!==host||req.headers.origin&&req.headers.origin!=='http://'+host){res.writeHead(403);return res.end()}
