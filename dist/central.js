@@ -152,7 +152,7 @@ function configure(id,additional=false){
    let refreshBudget=async()=>{};
    if(!localBoost||document.documentElement.hasAttribute('data-local-monthly-budget')){
      const panel=document.createElement('div');panel.className='dot-budget';
-     panel.innerHTML='<h4>Consumo mensal</h4><div class="dot-columns"><label class="field">Teto do Dot (tokens)<input data-dot-cap type="number" min="0" max="100000000" step="1"></label><label class="field">Teto da conta (tokens)<input data-account-cap type="number" min="0" max="100000000" step="1"></label></div><p data-meter></p><small>O saldo é compartilhado entre Padrão e Boost. Ao zerar, a geração para até o próximo mês ou o aumento do teto.</small><button class="btn light" type="button" data-apply>Aplicar limites mensais</button><output role="status"></output>';
+     panel.innerHTML='<h4>Respostas do mês</h4><div class="dot-columns"><label class="field">Teto do Dot (respostas)<input data-dot-cap type="number" min="0" step="1"></label><label class="field">Teto da conta (respostas)<input data-account-cap type="number" min="0" step="1"></label></div><p data-meter></p><small>Padrão e Boost usam a mesma franquia. Ao atingir o teto, as novas conversas passam para a equipe até o próximo mês.</small><button class="btn light" type="button" data-apply>Aplicar limites mensais</button><output role="status"></output>';
      form.querySelector('[data-boost-case]').closest('label').before(panel);
      const dotCap=panel.querySelector('[data-dot-cap]'),acctCap=panel.querySelector('[data-account-cap]'),status=panel.querySelector('output'),apply=panel.querySelector('button');
      let saved;
@@ -163,7 +163,13 @@ function configure(id,additional=false){
          const r=await fetch('/api/local-dot-budget?id='+encodeURIComponent(id),options);
          v=await r.json();if(!r.ok)throw Error(v.error);
        }else v=await whatsappInboxRequest('?view=budget&id='+encodeURIComponent(id),options,'');
-       panel.querySelector('[data-meter]').textContent=v.month+' · Dot: '+v.dotUsed+' / '+v.dotLimit+' · Conta: '+v.accountUsed+' / '+v.accountLimit+' tokens utilizados ou reservados.';
+       const n=value=>Number(value).toLocaleString('pt-BR');
+       panel.querySelector('[data-meter]').textContent=v.month+' · Dot: '+n(v.dotUsed)+' / '+n(v.dotLimit)+' · Conta: '+n(v.accountUsed)+' / '+n(v.accountLimit)+' respostas'+(v.plan?' · Franquia do plano: '+n(v.plan)+' respostas.':'.');
+       if(v.plan){dotCap.max=v.plan;acctCap.max=v.plan}
+       if(v.legacyAccountTokens!=null||v.legacyDotTokens!=null){
+         const old=[v.legacyAccountTokens!=null?'conta '+n(v.legacyAccountTokens):'',v.legacyDotTokens!=null?'Dot '+n(v.legacyDotTokens):''].filter(Boolean);
+         panel.querySelector('[data-meter]').textContent+=' Limites anteriores em tokens ('+old.join(', ')+') continuam ativos até você salvar os limites em respostas.';
+       }
        if(!saved||body){saved=v;dotCap.value=v.dotLimit;acctCap.value=v.accountLimit}
      }
      refreshBudget=()=>loadCaps().catch(e=>status.textContent=e.message);
