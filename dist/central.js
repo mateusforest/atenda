@@ -13,7 +13,7 @@ const catalog = [
  {id:'suporte',name:'Durante a viagem',type:'Suporte ao viajante',description:'Recebe imprevistos com hospedagem, transporte ou serviços e aciona a equipe.',icon:'support',welcome:'Olá! Em qual cidade você está e o que aconteceu?',questions:['Qual serviço ou reserva foi afetado?','Quando você precisa de retorno da equipe?']},
  {id:'retorno',name:'Pós-viagem',type:'Relacionamento',description:'Coleta a avaliação da experiência e encaminha sugestões para a agência.',icon:'heart',welcome:'Que bom ter você de volta! Como foi sua viagem?',questions:['O que mais gostou ou gostaria que fosse diferente?','Deseja que um consultor entre em contato?']}
 ];
-Object.assign(paths,{plane:'m3 13 18-9-6 17-3-7-9-1z M12 14l9-10',support:'M4 14v-2a8 8 0 0 1 16 0v5a3 3 0 0 1-3 3h-3 M4 12h4v6H4z M16 12h4v6h-4z',heart:'M12 20 4 12C-1 4 8 1 12 7c4-6 13-3 8 5z'});
+Object.assign(paths,{connection:'M10 13a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-2 2 M14 11a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l2-2',profile:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2',plane:'m3 13 18-9-6 17-3-7-9-1z M12 14l9-10',support:'M4 14v-2a8 8 0 0 1 16 0v5a3 3 0 0 1-3 3h-3 M4 12h4v6H4z M16 12h4v6h-4z',heart:'M12 20 4 12C-1 4 8 1 12 7c4-6 13-3 8 5z'});
 data.extras??={};
 function activeCount(){return Number(data.enabled)+catalog.filter(a=>data.extras[a.id]?.active).length}
 function agentCard(a){
@@ -131,20 +131,47 @@ function configure(id,additional=false){
  const boostFields='<fieldset class="dot-boost"><legend>Raciocínio e consumo</legend><div class="dot-columns"><label class="field">Nível de raciocínio<select name="boostLevel"><option value="standard">Padrão</option><option value="boost">Boost</option></select></label><label class="field">Tokens por resposta<input type="number" required min="64" max="2048" step="1" name="boostLimit"></label></div><small>De 64 a 2.048 tokens de geração, incluindo raciocínio. A comparação faz duas gerações com o mesmo limite.</small><label class="field">Caso de teste<textarea data-boost-case rows="3" maxlength="1500" placeholder="Descreva o pedido do cliente"></textarea></label><div class="actions"><button type="button" class="btn light" data-run="one">Testar nível escolhido</button><button type="button" class="btn" data-run="both">Comparar Padrão e Boost</button></div><div data-boost-results aria-live="polite"></div></fieldset>';
  modal('Configurar Dot','<form id="memberForm" class="dot-editor">'+
    '<div class="editor-identity">'+dotAvatar(a)+'<div><small>'+esc(models[a.model].name)+'</small><h3>'+esc(a.name)+'</h3></div></div>'+
-   '<fieldset><legend>Identidade e objetivo</legend>'+modelChoice+
+   '<div class="editor-tabs" role="tablist" aria-label="Configuração do Dot">'+
+     [['identity','Identidade e objetivo'],['budget','Raciocínio e consumo'],['conversation','Apresentação na mesa']].map(([key,label])=>
+       '<button type="button" role="tab" id="tab-'+key+'" aria-controls="panel-'+key+'">'+label+'</button>').join('')+'</div>'+
+   '<section class="editor-panel" role="tabpanel" id="panel-identity" aria-labelledby="tab-identity"><fieldset><legend>Identidade e objetivo</legend>'+modelChoice+
    field('Nome no portal','name',a.name)+
    '<label class="field">Objetivo do Dot<textarea name="goal" maxlength="4000" rows="3" required>'+esc(a.goal)+'</textarea></label>'+
    '<button type="button" data-goal class="link">Usar objetivo do modelo</button>'+modelSettings+'</fieldset>'+
-   boostFields+officeIdentityFields(identity)+
+   '</section><section class="editor-panel" role="tabpanel" id="panel-budget" aria-labelledby="tab-budget" hidden>'+boostFields+
+   '</section><section class="editor-panel" role="tabpanel" id="panel-conversation" aria-labelledby="tab-conversation" hidden>'+officeIdentityFields(identity)+
    '<fieldset><legend>Roteiro da conversa</legend>'+field('Mensagem de abertura','greeting',a.greeting,true)+
    '<output class="preview" id="sample" aria-label="Prévia da abertura"></output>'+
    field('Próximas perguntas · uma por linha','question',a.question,true)+'</fieldset>'+
    '<fieldset><legend>Estilo de resposta</legend><div class="dot-columns">'+
    select('Tom de voz','tone',['Humanizado','Profissional','Firme'],a.tone)+select('Ritmo','pace',['Direto','Calmo'],a.pace)+'</div><small data-style></small></fieldset>'+
    '<fieldset><legend>Conhecimento e equipe</legend>'+field('Informações da empresa','knowledge',a.knowledge,true)+
-   field('Encaminhar para uma pessoa ao mencionar','handoff',a.handoff,true)+'<small>Separe os termos por vírgulas.</small></fieldset>'+
+   field('Encaminhar para uma pessoa ao mencionar','handoff',a.handoff,true)+'<small>Separe os termos por vírgulas.</small></fieldset></section>'+
    '<div class="editor-save"><output role="status" data-error></output><button class="btn" type="submit">'+(additional?'Salvar e ver contratação':'Salvar configuração')+'</button></div></form>');
  const form=document.querySelector('#memberForm');
+ const tabs=[...form.querySelectorAll('[role=tab]')];
+ function showPanel(active){
+   for(const tab of tabs){
+     const selected=tab===active;
+     tab.setAttribute('aria-selected',String(selected));
+     tab.tabIndex=selected?0:-1;
+     document.getElementById(tab.getAttribute('aria-controls')).hidden=!selected;
+   }
+ }
+ for(const [index,tab] of tabs.entries()){
+   tab.onclick=()=>showPanel(tab);
+   tab.onkeydown=e=>{
+     const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[e.key];
+     if(next===undefined)return;
+     e.preventDefault();showPanel(tabs[next]);tabs[next].focus();
+   };
+ }
+ showPanel(tabs[0]);
+ form.addEventListener('invalid',e=>{
+   if(e.target!==form.querySelector(':invalid'))return;
+   const panel=e.target.closest('[role=tabpanel]');
+   if(panel)showPanel(document.getElementById(panel.getAttribute('aria-labelledby')));
+ },true);
  {
    form.elements.boostLevel.value=boost.level;form.elements.boostLimit.value=boost.limit;
    const input=form.querySelector('[data-boost-case]'),results=form.querySelector('[data-boost-results]');
@@ -462,7 +489,7 @@ function replySetup(){
 }
 function channel(){
  return operationHeading('WhatsApp','Conecte o número e escolha o Dot que responde por ele.')+numberPicker(true)+
-   '<div class="company-channel-grid"><section class="card stack"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack"></wa-account-profile><wa-automatic-replies class="card stack"></wa-automatic-replies></div>';
+   '<div class="company-channel-grid"><section class="card stack"><h2 class="channel-heading"><span class="channel-emblem">'+icon('connection')+'</span>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack"></wa-account-profile><wa-automatic-replies class="card stack"></wa-automatic-replies></div>';
 }
 document.addEventListener('atenda-reply-setup',replySetup);
 function render(){

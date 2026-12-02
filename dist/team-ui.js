@@ -74,10 +74,10 @@ function teamCard(a){
   const op=(name,fn,style='light')=>action(name,cmd(fn,a.id),style);
   const extras=a.archived?op('Restaurar','restoreDot'):op('Testar roteiro','tryMember')+op('Testar IA','testAgentAI')+
     op('Duplicar','duplicateDot')+op('Número próprio','openDotNumber')+op('Arquivar','archiveDot');
-  return '<article class="team-dot"><header>'+dotAvatar(a)+'<span class="dot-state '+(a.licensed&&!a.paused?'live':'')+'">'+status+'</span></header>'+
-    '<small>'+esc(modelLabel(a.model))+(models[a.model].premium?' · Premium':'')+'</small><h2>'+esc(a.name)+'</h2><p>'+esc(a.goal)+'</p>'+
+  return '<article class="team-dot">'+dotAvatar(a)+'<div class="team-dot-copy"><small>'+esc(modelLabel(a.model))+(models[a.model].premium?' · Premium':'')+'</small><header><h2>'+esc(a.name)+'</h2><span class="dot-state '+(a.licensed&&!a.paused?'live':'')+'">'+status+'</span></header>'+
+    '<p>'+esc(a.goal)+'</p>'+
     (memberRoles(a).length?'<small>'+memberRoles(a).map(r=>esc(r.label)).join(' · ')+'</small>':'')+
-    '<footer>'+(a.archived?extras:op('Configurar','configure','')+
+    '</div><footer>'+(a.archived?extras:op('Configurar','configure','')+
       (a.licensed?op(a.paused?'Retomar':'Pausar','toggleMember'):op('Ativar','activateDialog'))+
       (a.licensed&&a!==data.team[0]&&!a.seatContract&&!models[a.model].premium?op('Vincular ao plano','activateDialog'):'')+
       (models[a.model].premium?op('Captação','openCapture'):'')+
@@ -91,8 +91,8 @@ function additionalDotSlots(){
   const count=availableDotCount();
   if(!count)return '';
   return '<section class="dot-slots" aria-label="Dots adicionais disponíveis">'+
-    Array.from({length:count},(_,i)=>'<button type="button" class="dot-slot" aria-label="Contratar Dot adicional, opção '+(i+1)+'" onclick="chooseModel(true)">'+
-      '<span class="dot-slot-icon" aria-hidden="true">+</span><span><strong>Dot adicional disponível</strong><small>Escolher função e ver valores</small></span></button>').join('')+'</section>';
+    '<button type="button" class="dot-slot" onclick="chooseModel(true)"><span class="dot-slot-icon" aria-hidden="true">+</span>'+
+    '<span><strong>'+count+(count===1?' Dot adicional disponível':' Dots adicionais disponíveis')+'</strong><small>Escolher função e ver valores</small></span></button></section>';
 }
 function teamPage(){
   if(quickCompany()){
@@ -107,7 +107,7 @@ function teamPage(){
   }
   const dots=data.team.filter(a=>!!a.archived===showArchivedDots);
   return '<div class="team-heading"><div>'+title('Minha equipe','Configure seus Dots e escolha como cada um atende.')+'</div>'+
-    '<div class="actions">'+action('Abrir escritório',"go(&quot;office&quot;)")+action('Conectar número','chooseDotNumber()')+action('Adicionar agente','chooseModel()','')+'</div></div>'+
+    '<div class="actions">'+action('Abrir escritório',"go(&quot;office&quot;)")+action('Conectar número','chooseDotNumber()')+action('Adicionar agente','chooseModel()','cta-accent')+'</div></div>'+
     '<div class="dot-tabs">'+[false,true].map(value=>'<button type="button" aria-pressed="'+(value===showArchivedDots)+'" onclick="filterDots('+value+')">'+(value?'Arquivados':'Equipe')+' <span>'+data.team.filter(a=>!!a.archived===value).length+'</span></button>').join('')+'</div>'+
     (dots.length?'<div class="team-grid">'+dots.map(teamCard).join('')+'</div>':'<p class="muted">'+(showArchivedDots?'Nenhum Dot arquivado.':'Adicione um agente para montar sua equipe.')+'</p>')+
     (showArchivedDots?'':additionalDotSlots())+captureLink();
