@@ -1,5 +1,28 @@
 project_id = "atenda"
 
+# Segurança da autenticação. O portal só concede acesso a contas com e-mail
+# confirmado (email_confirmed_at), e o acesso de funcionários a outra empresa
+# depende disso. Estes valores precisam coincidir com o painel do projeto
+# hospedado em Authentication > Providers > Email e URL Configuration.
+[auth]
+site_url = "https://atendadot.com"
+# Somente os destinos usados pelo portal: cadastro, link mágico e recuperação.
+additional_redirect_urls = ["https://atendadot.com/login", "https://www.atendadot.com/login"]
+jwt_expiry = 3600
+enable_signup = true
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+
+[auth.email]
+enable_signup = true
+# Sem confirmação, qualquer pessoa cadastraria o e-mail de um funcionário convidado.
+enable_confirmations = true
+double_confirm_changes = true
+secure_password_change = true
+max_frequency = "1m"
+otp_length = 6
+otp_expiry = 3600
+
 [auth.email.template.magic_link]
 subject = "Seu acesso à Atenda"
 content_path = "./supabase/templates/magic-link.html"
@@ -7,3 +30,7 @@ content_path = "./supabase/templates/magic-link.html"
 [auth.email.template.confirmation]
 subject = "Confirme sua conta na Atenda"
 content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Redefina sua senha na Atenda"
+content_path = "./supabase/templates/recovery.html"
