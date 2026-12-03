@@ -276,11 +276,11 @@ test('nova empresa configura um Dot, abre o QR e chega ao Marketing',async({page
   await guide.getByRole('button',{name:'Fechar',exact:true}).click();
   const menu=page.getByRole('button',{name:'Menu',exact:true});
   if(await menu.isVisible())await menu.click();
-  await page.locator('#nav').getByRole('button',{name:'Meu Dot'}).click();
+  await page.locator('#nav').getByRole('button',{name:'Dots',exact:true}).click();
   await expect(page.getByRole('button',{name:'Configurar Dot'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Adicionar Dot'})).toHaveCount(0);
   await page.goto('/portal');
-  await page.getByRole('button',{name:'Planejar campanha',exact:true}).click();
+  await page.getByRole('button',{name:'Marketing Planejar campanha',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Marketing',exact:true})).toBeVisible();
   await expect(page).toHaveURL(/#marketing$/);
   await expect(page.getByText('Rotinas da equipe',{exact:true})).toHaveCount(0);
@@ -355,10 +355,10 @@ test('conta existente mantém sua equipe e não refaz o primeiro acesso',async({
   await page.goto('/portal#visao-geral');
   await expect(page.getByRole('heading',{name:'Visão geral'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Vamos configurar seu atendimento'})).toHaveCount(0);
-  await expect(page.getByRole('heading',{name:'Atendimento no WhatsApp'})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Planejar campanha',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Conversas recentes'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Marketing Planejar campanha',exact:true})).toBeVisible();
   await expect(page.locator('office-glimpse')).toHaveCount(0);
-  await page.getByRole('button',{name:/Gerenciar Dots/}).click();
+  await page.getByRole('button',{name:'Dots Gerenciar equipe'}).click();
   for(const dot of team)await expect(page.getByRole('heading',{name:dot.name,exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Abrir escritório'})).toBeVisible();
   expect(writes).toEqual([]);

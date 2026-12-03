@@ -36,6 +36,7 @@
       el(link.hash.slice(1)).hidden=!selected;
       if(selected)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
     }
+    el('service-nav').open=['#oficial','#luna'].includes(current.hash);
     el('page-title').textContent=current.textContent;
     placeHeading();
     if(current.hash==='#cobranca'&&AtendaAuth.session)loadFinance();

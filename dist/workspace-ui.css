@@ -226,12 +226,14 @@ body:is(.client-space,.admin-space,.channel-space) :is(.workspace-hero,.of-floor
 #fin-list details[data-priority="1"] summary small {background:var(--color-warning-bg);color:var(--color-warning)}
 #cobranca>details.fin-panel {padding:12px 18px}
 #cobranca>details.fin-panel>summary {align-content:center;font-weight:var(--weight-semibold)}
-.fin-collections {grid-row:3}
+#cobranca>.admin-secondary {margin:0;min-width:0}
+#cobranca>.admin-secondary[open] {grid-column:1/-1}
+#cobranca>.admin-secondary[open]>article {margin-top:12px}
 #fin-refresh {justify-self:start;order:8}#fin-status {order:9}
 @media(min-width:960px){
 .admin-space #workspace>#cobranca:not([hidden]) {max-width:1200px;grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);align-items:start}
-#cobranca .fin-summary {grid-column:1/-1}
-.fin-collections {grid-column:2;grid-row:2}
+#cobranca .fin-summary {grid-column:1}
+.fin-collections {grid-column:2;grid-row:1}
 }
 
 .sales-hint {font-size:var(--text-sm);margin:8px 0;color:var(--color-ink-2)}
@@ -676,3 +678,14 @@ dot-home .dh-jobs.space-actions {margin:16px 0 0}
   #memberForm .editor-panel {overflow:auto;overscroll-behavior:contain;padding:4px 6px;scroll-padding:8px}
   #memberForm .editor-save {position:static;padding-bottom:0}
 }
+
+.company-launch{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:16px 0 22px}
+.company-launch button{display:grid;justify-items:start;text-align:left;gap:6px;padding:18px;border:1px solid var(--ws-line);background:var(--ws-paper);border-radius:16px;color:var(--ws-ink);font:inherit;cursor:pointer}
+.company-launch button:hover,.company-launch button:focus-visible{border-color:var(--ws-brand);background:var(--color-surface-tint)}
+.company-launch strong{font-size:1.08rem}.company-launch small{color:var(--ws-muted)}
+.launch-icon{display:grid;place-items:center;background:#eedff0;color:#573458;border-radius:10px;width:36px;height:36px;margin-bottom:4px}
+.company-launch button:first-child .launch-icon{background:#e3edaa;color:#343821}
+.company-menu-more{border-top:1px solid #ffffff38;padding-top:6px;margin-top:8px;grid-column:1/-1}
+.company-menu-more summary{cursor:pointer;color:#fff8fd;min-height:44px;align-content:center;padding-inline:12px}
+.recent-filters [data-count]{font-variant-numeric:tabular-nums}
+@media(max-width:640px){.company-launch{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.company-launch button{padding:14px}.company-menu-more .sidebtn{width:100%}}

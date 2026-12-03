@@ -81,7 +81,7 @@
     request(body){return PortalSpaces.request('spaces',this.mode,body,PortalSpaces.owner)}
     entries(){return this.doc.state.records.slice().sort((a,b)=>Number(a.done)-Number(b.done)||b.created-a.created)}
     draw(){
-      this.innerHTML=this.marketingOnly?this.marketing():this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
+      this.innerHTML=this.marketingOnly?this.marketing():this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="link" onclick="showFirstSteps()">Primeiros passos</button></header>'+customerHome():
 
         this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
     }

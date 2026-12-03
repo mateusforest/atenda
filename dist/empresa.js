@@ -5,7 +5,7 @@ const Empresa = (() => {
   const empty=()=>({profile:{},sections:[],records:[],connections:[]});
   let state=empty(),rev='',email='',section='leads',settingsTab='Empresa',searchText='',pendingRead=null,fault='';
   const allSections=()=>({...baseSections,...Object.fromEntries(state.sections.map(s=>[s.id,s.name]))});
-  const isPrivatePage=()=>['panel','settings','integrations'].includes(page);
+  const isPrivatePage=()=>['panel','settings'].includes(page);
   const btn=(label,op,id='',primary=false)=>'<button type="button" class="btn '+(primary?'':'light')+'" data-wop="'+esc(op)+'" data-wid="'+esc(id)+'">'+esc(label)+'</button>';
   const tabs=(list,active,op)=>'<div class="ws-tabs">'+Object.entries(list).map(([id,label])=>'<button type="button" aria-pressed="'+(id===active)+'" data-wop="'+op+'" data-wid="'+esc(id)+'">'+esc(label)+'</button>').join('')+'</div>';
   const fld=(label,key,value='',type='text',extra='')=>'<label class="field">'+esc(label)+(type==='area'?'<textarea rows="3" maxlength="3000" name="'+key+'" '+extra+'>'+esc(value||'')+'</textarea>':'<input type="'+type+'" maxlength="'+(key==='secret'?4096:250)+'" name="'+key+'" value="'+esc(value||'')+'" '+extra+'>')+'</label>';
@@ -46,7 +46,7 @@ const Empresa = (() => {
     });
     return pendingRead;
   }
-  function guest(){return '<section class="card ws-gate"><h2>'+ (pendingRead?'Abrindo sua empresa…':fault?'Acesso ao painel':'Sua área privada')+'</h2><p>'+esc(pendingRead?'Carregando os dados da conta.':fault||'Entre com o e-mail da empresa para acessar seus cadastros, arquivos e integrações.')+'</p>'+(pendingRead?'':AtendaAuth.session?btn('Tentar novamente','reload')+' '+btn('Sair','logout'):btn('Entrar','login','',true)+' '+btn('Criar conta','signup'))+'</section>'}
+  function guest(){return '<section class="card ws-gate"><h2>'+ (pendingRead?'Abrindo sua empresa…':fault?'Acesso ao painel':'Sua área privada')+'</h2><p>'+esc(pendingRead?'Carregando os dados da conta.':fault||'Entre com o e-mail da empresa para acessar seus cadastros e arquivos.')+'</p>'+(pendingRead?'':AtendaAuth.session?btn('Tentar novamente','reload')+' '+btn('Sair','logout'):btn('Entrar','login','',true)+' '+btn('Criar conta','signup'))+'</section>'}
   function accountForm(signup){location.assign(signup?'/cadastro':'/login')}
   function passwordForm(){modal('Alterar senha','<form class="stack" id="ws-password">'+fld('Senha atual','old','','password','required autocomplete="current-password"')+fld('Nova senha','next','','password','required minlength="8" autocomplete="new-password"')+fld('Confirmar nova senha','confirm','','password','required minlength="8" autocomplete="new-password"')+submit('Alterar senha')+'</form>');
     const f=document.getElementById('ws-password');f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{const v=Object.fromEntries(new FormData(f));if(v.next!==v.confirm)throw Error('As novas senhas precisam coincidir.');
@@ -62,10 +62,13 @@ const Empresa = (() => {
     if(settingsTab==='Financeiro')body=fld('CPF ou CNPJ de faturamento','taxId',p.taxId)+fld('E-mail financeiro','billingEmail',p.billingEmail,'email')+fld('Faturamento mensal informado (R$)','revenue',p.revenue,'number','min="0" step=".01"')+sel('Meio de pagamento preferido','paymentMethod',choices(['','Pix','Boleto','Cartão','Transferência']),p.paymentMethod)+'<div class="ws-full">'+btn('Ver pagamentos do painel','payments')+'</div>';
     return header+(email?'<form class="card ws-fields" data-wform="profile">'+body+'<div class="ws-full">'+submit('Salvar alterações')+'</div></form>':guest());
   }
-  function recordList(){
+  function filteredRecords(){
     const s=section,q=searchText.trim().toLocaleLowerCase('pt-BR');
-    const list=state.records.filter(r=>r.section===s&&[r.name,r.contact,r.email,r.status,r.notes,r.waSummary].join(' ').toLocaleLowerCase('pt-BR').includes(q));
-    return list.map(r=>{
+    return state.records.filter(r=>r.section===s&&[r.name,r.contact,r.email,r.status,r.notes,r.waSummary].join(' ').toLocaleLowerCase('pt-BR').includes(q));
+  }
+  function recordList(){
+    const s=section,q=searchText.trim();
+    return filteredRecords().map(r=>{
       const initials=r.name.trim().split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]).join('').toUpperCase();
       const date=/^\d{4}-\d{2}-\d{2}$/.test(r.date)?r.date.split('-').reverse().join('/'):r.date;
       const detail=r.section==='payments'?moneyBR(r.amount):r.file?.name;
@@ -76,12 +79,22 @@ const Empresa = (() => {
         '<span class="record-end"><span class="badge">'+esc(r.status||'Abrir')+'</span>'+(date?'<small aria-label="Data">'+esc(date)+'</small>':'')+'</span></button>';
     }).join('')||'<p class="muted">'+(q?'Nenhum resultado para esta busca.':s==='clients'?'Nenhum cliente cadastrado.':'Nenhum registro nesta seção.')+'</p>';
   }
+  async function exportReport(){
+    const scope=section,name=allSections()[scope],rows=filteredRecords();
+    const {recordsCsv}=await import('/panel-report.mjs');
+    const blob=new Blob(['\uFEFF',recordsCsv(scope,rows)],{type:'text/csv;charset=utf-8'});
+    const url=URL.createObjectURL(blob),link=document.createElement('a');
+    link.href=url;
+    link.download='Atenda-'+name.replace(/[^\p{L}\d_-]+/gu,'-')+'.csv';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
   function paymentSummary(){const sums={Pendente:0,Pago:0};for(const r of state.records)if(r.section==='payments'&&Object.hasOwn(sums,r.status))sums[r.status]+=Number(r.amount)||0;return '<div class="ws-totals"><span>Pendente <b>'+esc(moneyBR(sums.Pendente))+'</b></span><span>Pago <b>'+esc(moneyBR(sums.Pago))+'</b></span></div>'}
   function panel(){const names={...allSections(),agenda:'Agendamento e Reservas'};if(section==='agenda')return title('Meu painel','Leads, clientes, documentos e o que sua empresa precisa acompanhar.')+tabs(names,section,'section')+(email?'<atenda-agenda></atenda-agenda>':guest());if(!names[section])section='leads';
     const openTasks=state.records.filter(r=>r.section==='tasks'&&r.status!=='Concluída').length;
     const overview='<header class="workspace-hero company-hero"><div class="workspace-intro"><h1>Meu painel</h1><p>Cadastros e registros de '+esc(state.profile.company||'sua empresa')+'.</p></div><div class="workspace-art" aria-hidden="true"></div>'+
       (email?'<dl class="workspace-pulse"><div><dt>Clientes cadastrados</dt><dd>'+state.records.filter(r=>r.section==='clients').length+'</dd></div><div><dt>Tarefas em aberto</dt><dd>'+openTasks+'</dd></div></dl>':'')+'</header>';
-    return overview+tabs(names,section,'section')+(email?'<section class="card stack"><div class="heading"><h2>'+esc(names[section])+'</h2><div class="ws-buttons">'+btn('Nova seção','addSection')+btn('Adicionar '+(singular[section]||'registro'),'editRecord','',true)+'</div></div>'+(section==='payments'?paymentSummary()+'<div class="ws-buttons">'+btn('Avisos por WhatsApp','financeSettings')+' '+btn('Enviar boleto ou nota','financeDoc')+'</div>':'')+'<input data-wsearch aria-label="Buscar nos registros" placeholder="Buscar nesta seção" value="'+esc(searchText)+'"><div id="ws-rows">'+recordList()+'</div></section>':guest());
+    return overview+tabs(names,section,'section')+(email?'<section class="card stack"><div class="heading"><h2>'+esc(names[section])+'</h2><div class="ws-buttons">'+btn('Exportar CSV','exportReport')+btn('Nova seção','addSection')+btn('Adicionar '+(singular[section]||'registro'),'editRecord','',true)+'</div></div>'+(section==='payments'?paymentSummary()+'<div class="ws-buttons">'+btn('Avisos por WhatsApp','financeSettings')+' '+btn('Enviar boleto ou nota','financeDoc')+'</div>':'')+'<input data-wsearch aria-label="Buscar nos registros" placeholder="Buscar nesta seção" value="'+esc(searchText)+'"><div id="ws-rows">'+recordList()+'</div></section>':guest());
   }
   async function financeApi(body){
     const token=await access();
@@ -171,41 +184,6 @@ const Empresa = (() => {
   }
   function addSection(){modal('Nova seção','<form class="stack" id="ws-section">'+fld('Nome da seção','name','','text','required')+submit('Criar seção')+'</form>');const f=document.getElementById('ws-section');
     f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{const name=f.elements.name.value.trim();if(Object.values(allSections()).some(v=>v.toLowerCase()===name.toLowerCase()))throw Error('Escolha outro nome.');await api('section',{name});section=state.sections.at(-1).id;searchText='';dialog.close();render()})}}
-  function integrations(){return title('Integrações','Conecte portais externos e escolha quais agentes podem consultar ou cadastrar informações.')+(email?'<section class="card stack pane"><div class="heading"><h2>Portais conectados</h2>'+btn('Adicionar integração','editConn','',true)+'</div>'+ (state.connections.map(c=>'<div class="ws-row"><span><b>'+esc(c.name)+'</b><small>'+(c.enabled?'Habilitada':'Pausada')+' · '+c.readers.length+' com consulta · '+c.writers.length+' com cadastro</small></span><div class="ws-buttons">'+(c.enabled&&(c.readers.length||c.writers.length)?btn('Usar','runConn',c.id):'')+btn('Configurar','editConn',c.id)+'</div></div>').join('')||'<p class="muted">Adicione o endpoint de uma API para começar.</p>')+'</section>':guest())}
-  function agents(c={}){return {...c.agentNames,...Object.fromEntries(data.team.map(a=>[a.id,a.name]))}}
-  function connForm(id){const c=state.connections.find(x=>x.id===id)||{},names=agents(c);
-    const perms=Object.entries(names).map(([id,name])=>'<div class="ws-perm"><b>'+esc(name)+'</b><label><input type="checkbox" name="readers" value="'+esc(id)+'" '+(c.readers?.includes(id)?'checked':'')+'> Consultar</label><label><input type="checkbox" name="writers" value="'+esc(id)+'" '+(c.writers?.includes(id)?'checked':'')+'> Cadastrar</label></div>').join('');
-    modal(id?'Configurar integração':'Adicionar integração','<form class="stack" id="ws-conn">'+fld('Nome do portal','name',c.name,'text','required')+fld('Endpoint de consulta (GET)','readUrl',c.readUrl,'url','placeholder="https://portal.exemplo.com/api/clientes"')+fld('Parâmetro de busca','queryKey',c.queryKey||'q')+fld('Endpoint de cadastro (POST JSON)','writeUrl',c.writeUrl,'url')+sel('Autenticação','auth',{none:'Sem chave',bearer:'Bearer token',key:'X-API-Key'},c.auth||'none')+fld(c.hasSecret?'Nova chave (opcional)':'Chave da API','secret','','password','autocomplete="new-password"')+'<fieldset class="ws-perms"><legend>Permissões por agente</legend>'+perms+'</fieldset><label><input type="checkbox" name="enabled" '+(c.enabled!==false?'checked':'')+'> Habilitar integração</label>'+submit('Salvar integração')+'</form>');
-    const f=document.getElementById('ws-conn');f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{const fd=new FormData(f);await api('connection',{...Object.fromEntries(fd),id,readers:fd.getAll('readers'),writers:fd.getAll('writers'),agentNames:names,enabled:fd.has('enabled')});dialog.close();render()})}}
-  function allowed(id){return state.connections.filter(c=>c.enabled&&(c.readers.includes(id)||c.writers.includes(id)))}
-  function runForm(connId,fixedAgent='',term='',back,preferredMode){
-    const cons=fixedAgent?allowed(fixedAgent).filter(c=>!preferredMode||(preferredMode==='write'?c.writers:c.readers).includes(fixedAgent)):state.connections.filter(c=>c.enabled&&(c.readers.length||c.writers.length));
-    if(!cons.length){modal('Permissão do agente','<p>Este agente não tem permissão para esta operação.</p>');return}
-    const c=cons.find(x=>x.id===connId)||cons[0],names=agents(c);
-    const ids=fixedAgent?[fixedAgent]:[...new Set([...c.readers,...c.writers])];
-    modal('Operação do agente','<form class="stack" id="ws-run">'+sel('Portal','connection',Object.fromEntries(cons.map(c=>[c.id,c.name])),c.id)+sel('Agente','agent',Object.fromEntries(ids.map(id=>[id,names[id]||'Agente cadastrado'])),ids[0])+'<div class="stack" data-run-fields></div><pre class="ws-result" aria-live="polite"></pre>'+out+'</form>');
-    const f=document.getElementById('ws-run'),fields=f.querySelector('[data-run-fields]'),result=f.querySelector('pre');
-    if(fixedAgent)f.elements.agent.disabled=true;
-    function drawMode(preferred){const agent=f.elements.agent.value, opts={};if(c.readers.includes(agent))opts.read='Consultar';if(c.writers.includes(agent))opts.write='Cadastrar';
-      const mode=opts[preferred]?preferred:Object.keys(opts)[0];result.textContent='';f.querySelector('output').textContent='';
-      fields.innerHTML=sel('Operação','mode',opts,mode)+(mode==='read'?fld('Termo de busca','term',term):sel('Preencher com contato do painel','source',{'':'Preencher manualmente',...Object.fromEntries(state.records.filter(r=>['leads','clients'].includes(r.section)).map(r=>[r.id,r.name]))},'')+fld('Dados para cadastrar (JSON)','payload','{}','area','required')+'<label><input name="confirm" type="checkbox" required> Conferi os dados e autorizo o cadastro em '+esc(c.name)+'.</label>')+'<button class="btn" type="submit">'+(mode==='read'?'Buscar no portal':'Enviar cadastro')+'</button>';
-      f.elements.mode.onchange=()=>drawMode(f.elements.mode.value);
-      if(f.elements.source)f.elements.source.onchange=()=>{const contact=state.records.find(r=>r.id===f.elements.source.value);f.elements.payload.value=JSON.stringify(contact?{nome:contact.name,telefone:contact.contact||'',email:contact.email||''}:{},null,2);f.elements.confirm.checked=false};
-      if(f.elements.payload)f.elements.payload.oninput=()=>{f.elements.confirm.checked=false};
-    }
-    f.elements.connection.onchange=()=>runForm(f.elements.connection.value,fixedAgent,term,back,preferredMode);f.elements.agent.onchange=()=>drawMode();
-    drawMode(preferredMode);if(back){const b=document.createElement('button');b.type='button';b.className='btn light';b.textContent='Voltar ao teste';b.onclick=back;f.append(b)}
-    let lastPayload='',requestId='';
-    f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{const mode=f.elements.mode.value;let payload;
-      if(mode==='write'){try{payload=JSON.parse(f.elements.payload.value)}catch{throw Error('O JSON deve ser válido.')}if(!payload||Array.isArray(payload)||typeof payload!=='object'||!Object.keys(payload).length)throw Error('Informe os campos do cadastro.');const signature=JSON.stringify([c.id,f.elements.agent.value,payload]);if(signature!==lastPayload){requestId=crypto.randomUUID();lastPayload=signature}}
-      const response=await api('run',{connection:c.id,agent:f.elements.agent.value,mode,term:f.elements.term?.value,payload,confirmed:!!f.elements.confirm?.checked,requestId});
-      result.textContent=response.result;f.querySelector('output').textContent=mode==='write'?'Cadastro enviado.':'Consulta concluída.';
-      if(mode==='write')f.elements.confirm.checked=false;
-    })}
-  }
-  function agentTools(a){return email&&allowed(a.id).length?btn('Consultar ou cadastrar no portal externo','agentRun',a.id):''}
-  let returnToTrial;
-  function bindTrial(draw){returnToTrial=draw}
   function fact(msg){const p=state.profile;
     if(/telefone|contato da empresa/i.test(msg))return p.phone?'Telefone da empresa: '+p.phone:'';
     if(/site|website/i.test(msg))return p.website||'';
@@ -231,12 +209,10 @@ const Empresa = (() => {
         document.querySelector('#finance-key').textContent='Copie a chave agora: '+result.token;
         b.textContent='Substituir chave do emissor';return;
       }
+      if(op==='exportReport'){b.disabled=true;return await exportReport()}
       if(op==='password')return passwordForm();
       if(op==='editRecord')return recordForm(id);
       if(op==='addSection')return addSection();
-      if(op==='editConn')return connForm(id);
-      if(op==='runConn')return runForm(id);
-      if(op==='agentRun')return runForm('',id,'',returnToTrial);
       if(op==='convert'){const f=b.closest('form');return progress(f,async()=>{if(!f.reportValidity())return;await api('record',{...Object.fromEntries(new FormData(f)),id,section:'clients',status:'Ativo'});section='clients';searchText='';dialog.close();render()})}
       if(op==='download'){b.disabled=true;const r=await fetch('/api/workspace?file='+encodeURIComponent(id),{headers:{Authorization:'Bearer '+await access()}});if(!r.ok)throw Error('Não foi possível baixar o arquivo.');
         const a=document.createElement('a'),url=URL.createObjectURL(await r.blob());a.href=url;a.download=state.records.find(r=>r.file?.id===id)?.file.name||'documento';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}
@@ -244,5 +220,5 @@ const Empresa = (() => {
   });
   document.addEventListener('input',e=>{if(e.target.matches('[data-wsearch]')){searchText=e.target.value;document.getElementById('ws-rows').innerHTML=recordList()}});
   document.addEventListener('submit',e=>{const f=e.target;if(f.dataset.wform!=='profile')return;e.preventDefault();progress(f,async()=>{await api('profile',Object.fromEntries(new FormData(f)));document.querySelector('.portal-name').textContent=state.profile.company||data.workspace;f.querySelector('output').textContent='Alterações salvas.'})});
-  return {saveQuickProfile(company,about){return api('profile',{company,about})},openLeads(){section='leads';searchText='';go('panel')},settings,selectSubscription(selected){if(selected)settingsTab='Assinatura';else if(settingsTab==='Assinatura')settingsTab='Empresa'},integrations,panel,dotContact,agentTools,bindTrial,fact,runForm,allowed,init:reload,get company(){return state.profile.company},get companyFacts(){const p=state.profile;return email?[p.company,p.sector,p.about,p.phone&&'Telefone comercial: '+p.phone,p.website].filter(Boolean).join('\n').slice(0,2000):''},get guidelines(){return email?state.profile.guidelines:''},get privatePage(){return isPrivatePage()},get logged(){return !!email}};
+  return {saveQuickProfile(company,about){return api('profile',{company,about})},openLeads(){section='leads';searchText='';go('panel')},settings,selectSubscription(selected){if(selected)settingsTab='Assinatura';else if(settingsTab==='Assinatura')settingsTab='Empresa'},panel,dotContact,fact,init:reload,get company(){return state.profile.company},get companyFacts(){const p=state.profile;return email?[p.company,p.sector,p.about,p.phone&&'Telefone comercial: '+p.phone,p.website].filter(Boolean).join('\n').slice(0,2000):''},get guidelines(){return email?state.profile.guidelines:''},get privatePage(){return isPrivatePage()},get logged(){return !!email}};
 })();

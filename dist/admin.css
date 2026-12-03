@@ -59,3 +59,17 @@ main{max-width:1280px;margin:0 auto;padding:clamp(25px,4vw,60px) clamp(16px,4vw,
 .account-benefit input,.account-benefit select{min-height:42px;padding:8px;border:1px solid var(--color-line-strong);border-radius:8px;background:var(--color-paper);color:inherit;font:inherit}
 .account-benefit p{margin:0;color:var(--color-ink-2)}
 .account-benefit [hidden]{display:none}
+
+.admin-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}
+.admin-shortcuts a{display:grid;align-content:start;gap:8px;padding:clamp(18px,3vw,32px);border:1px solid var(--color-line);border-radius:18px;background:var(--color-surface);color:var(--color-ink);text-decoration:none}
+.admin-shortcuts strong{font:var(--text-2xl)/1.2 var(--font-serif)}
+.admin-shortcuts small{margin-top:8px;color:var(--color-accent);font-weight:600}
+.admin-shortcuts a:hover small{text-decoration:underline}
+.admin-secondary{margin-block:12px;padding:14px 18px;border:1px solid var(--color-line);border-radius:14px;background:var(--color-surface)}
+.admin-secondary summary,#service-nav summary{min-height:44px;align-content:center;cursor:pointer;font-weight:600}
+.admin-secondary dl{display:flex;gap:24px;flex-wrap:wrap}
+.admin-secondary dd{margin:4px 0;font-size:var(--text-xl)}
+#service-nav summary{padding:0 14px}
+#service-nav a{margin-left:10px}
+#visao .overview-channels{padding:14px 18px}
+@media(max-width:700px){#service-nav{grid-column:1/-1}.admin-shortcuts{grid-template-columns:1fr;gap:10px}}
