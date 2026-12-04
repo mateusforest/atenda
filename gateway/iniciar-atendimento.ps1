@@ -2,7 +2,11 @@ $ErrorActionPreference = 'Stop'
 $stateDir = Join-Path $env:LOCALAPPDATA 'Atenda\WhatsApp-1'
 $envFile = Join-Path $stateDir 'atendimento.env'
 $portalFile = Join-Path $stateDir 'portal.env'
-$config = ConvertFrom-StringData (Get-Content -LiteralPath $envFile -Raw)
+# ConvertFrom-StringData trata \ como escape e falha com caminhos do Windows (\Users).
+$config = @{}
+foreach ($line in Get-Content -LiteralPath $envFile) {
+    if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$') { $config[$Matches[1]] = $Matches[2].Trim().Trim('"') }
+}
 $node = (Get-Command node.exe).Source
 $worker = Join-Path $PSScriptRoot 'atendimento.mjs'
 $mutex = [Threading.Mutex]::new($false, 'Local\AtendaWhatsAppAtendimento')
