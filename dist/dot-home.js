@@ -279,7 +279,7 @@
         return '<li><div><small>'+job.name+'</small><strong>'+esc(row.title)+'</strong>'+(row.kind==='marketing'?['Responsável','Canal','Data prevista','Próxima ação'].map((label,i)=>{
           const value=[row.responsible,row.channel,[row.plannedDate?.split('-').reverse().join('/'),row.plannedTime].filter(Boolean).join(' às '),row.nextAction][i];
           return value?'<small>'+label+' · '+esc(value)+'</small>':'';
-        }).join(''):'')+(row.posts?.length&&!row.done&&!PortalSpaces.shared&&this.doc.canEdit!==false?'<button type="button" class="btn light" data-review-campaign="'+esc(row.id)+'">Revisar campanha</button>':'')+(row.posts||[]).map(post=>'<button type="button" class="link" data-parent="'+esc(row.id)+'" data-view-post="'+esc(post.id)+'">Ver peça · '+esc(post.plannedDate.split('-').reverse().join('/'))+' às '+esc(post.plannedTime)+'</button>').join('')+'</div>'+(row.kind==='marketing'&&this.doc.canEdit!==false?'<button class="link" data-campaign="'+esc(row.id)+'" aria-label="Editar campanha '+esc(row.title)+'">Editar</button>':'')+
+        }).join(''):'')+(row.posts?.length&&!row.done&&!PortalSpaces.shared&&this.doc.canEdit!==false?'<button type="button" class="btn light" data-review-campaign="'+esc(row.id)+'">Revisar campanha</button>':'')+(row.posts||[]).map(post=>'<button type="button" class="link" data-parent="'+esc(row.id)+'" data-view-post="'+esc(post.id)+'">Ver peça · '+esc(post.plannedDate.split('-').reverse().join('/'))+' às '+esc(post.plannedTime)+'</button>').join('')+(row.publicTitle&&!row.done?'<a target="_blank" rel="noopener" href="/interesse.html?empresa='+encodeURIComponent(PortalSpaces.owner)+'&amp;campanha='+encodeURIComponent(row.id)+'">Abrir formulário para compartilhar</a>':'')+'</div>'+(row.kind==='marketing'&&this.doc.canEdit!==false?'<button class="link" data-campaign="'+esc(row.id)+'" aria-label="Editar campanha '+esc(row.title)+'">Editar</button>':'')+
           (detail?'<span>'+esc(detail)+'</span>':'')+(row.remindAt&&!row.done?'<small>Lembrete pelo WhatsApp · '+esc(when.format(new Date(row.remindAt)))+'</small>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':this.doc.canEdit===false?'':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
       }).join('');
     }
@@ -288,7 +288,7 @@
       const job=work[kind];
       const id=existing?.id||crypto.randomUUID();
       let revision=this.doc.rev;
-      const campaignFields=kind==='marketing'?[['Responsável','responsible','text',120],['Canal','channel','text',80],['Data prevista','plannedDate','date',10],['Horário de Brasília','plannedTime','time',5],['Próxima ação','nextAction','text',500]].map(([label,key,type,max])=>'<label class="field">'+label+'<input name="'+key+'" type="'+type+'" maxlength="'+max+'" value="'+esc(existing?.[key]||(key==='plannedDate'?plannedDate||'':''))+'"'+(key==='channel'?' list="marketing-channels"':'')+'></label>').join('')+'<datalist id="marketing-channels"><option value="Instagram"><option value="WhatsApp"><option value="Facebook"></datalist>':'';
+      const campaignFields=kind==='marketing'?[['Responsável','responsible','text',120],['Canal','channel','text',80],['Data prevista','plannedDate','date',10],['Horário de Brasília','plannedTime','time',5],['Próxima ação','nextAction','text',500],['Título do formulário público (em branco para fechar)','publicTitle','text',120]].map(([label,key,type,max])=>'<label class="field">'+label+'<input name="'+key+'" type="'+type+'" maxlength="'+max+'" value="'+esc(existing?.[key]||(key==='plannedDate'?plannedDate||'':''))+'"'+(key==='channel'?' list="marketing-channels"':'')+'></label>').join('')+'<datalist id="marketing-channels"><option value="Instagram"><option value="WhatsApp"><option value="Facebook"></datalist>':'';
       modal(existing?'Editar campanha':job.action,'<form class="stack dh-form" data-entry-kind="'+kind+'"><label class="field">'+job.field+'<input name="title" required maxlength="180" placeholder="Ex.: '+job.example+'"></label>'+
         campaignFields+(kind==='expense'?'<label class="field">Valor (R$)<input name="amount" inputmode="decimal" required maxlength="17" placeholder="0,00"></label>':'')+
         (job.scheduled?'<label class="field">Data e hora<input name="date" type="datetime-local" required></label>':'')+
@@ -327,7 +327,7 @@
         if(!title){fields.title.setCustomValidity('Informe uma descrição.');fields.title.reportValidity();return}
         const row={id,kind,title,created:Date.now(),done:false};
         if(kind==='marketing'){
-          for(const key of ['responsible','channel','plannedDate','plannedTime','nextAction'])row[key]=fields[key].value;
+          for(const key of ['responsible','channel','plannedDate','plannedTime','nextAction','publicTitle'])row[key]=fields[key].value;
           if(row.plannedTime&&!row.plannedDate){fields.plannedDate.setCustomValidity('Escolha a data da publicação.');fields.plannedDate.reportValidity();return}
         }
         if(fields.amount){

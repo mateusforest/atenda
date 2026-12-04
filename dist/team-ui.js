@@ -251,6 +251,13 @@ async function openCapture(id){
   if(!dot.licensed)return activateDialog(id);
   modal('Captação e Leads','<div class="capture-body stack"></div>');
   const box=dc.querySelector('.capture-body');
+  const contacts=document.createElement('button');contacts.type='button';contacts.className='btn light';contacts.textContent='Adicionar ou importar leads';
+  box.before(contacts);contacts.onclick=async()=>{
+    try{
+      const {openLeadImport}=await import('/lead-import.mjs');
+      openLeadImport(modal,rows=>PortalSpaces.request('lead-import',null,{rows}),()=>openCapture(id));
+    }catch(e){box.textContent=e.message}
+  };
   try{
     if(dot.paused){box.innerHTML='<p>Retome este Dot para configurar a captação.</p>';return}
     const scope=selectedWhatsApp===id?id:'';

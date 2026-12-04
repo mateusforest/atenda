@@ -144,6 +144,8 @@ const Empresa = (() => {
     let fields=fld(s==='payments'?'Descrição do pagamento':'Nome ou título','name',r.name,'text','required')+sel('Situação','status',choices(stages[s]||['Aberto','Em andamento','Concluído']),r.status)+fld(s==='payments'?'Vencimento':'Data','date',r.date,'date');
     if(contact)fields+=fld('Telefone','contact',r.contact,'tel')+fld('E-mail','email',r.email,'email');
     else fields+=sel('Contato relacionado','related',{'':'Sem vínculo',...Object.fromEntries(state.records.filter(x=>['clients','leads'].includes(x.section)).map(x=>[x.id,x.name]))},r.related);
+    if(r.leadSource?.title)fields+='<p>Campanha de origem · '+esc(r.leadSource.title)+'</p>';
+    if(r.leadInterest)fields+='<p>Interesse informado · '+esc(r.leadInterest)+'</p>';
     if(s==='leads')fields+='<label class="capture-consent"><input type="checkbox" name="captureConsent" '+(r.captureConsent?'checked':'')+'> Este contato autorizou receber mensagens comerciais neste WhatsApp. Informe o telefone com + e o código do país, por exemplo +55 11 99999-0000.</label>';
     if(s==='payments')fields+=fld('Valor (R$)','amount',r.amount,'number','required min="0" step=".01"');
     if(s==='documents')fields+=r.file?btn('Baixar '+r.file.name,'download',r.file.id):'<label class="field">Arquivo de até 2 MB<input type="file" name="attachment" required></label>';
