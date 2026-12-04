@@ -114,6 +114,10 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
         if(!uuid.test(body.owner))throw fault(400,'Conta inválida.');
         const {requireServiceAccess}=await import('../lib/subscriber-access.mjs');
         await requireServiceAccess(body.owner);
+        if(body.profile?.contactJid){
+          const {salesContext}=await import('../lib/lead-intake.mjs');
+          body.profile.leadContext=await salesContext(body.owner,body.profile.contactJid);
+        }
       }
       if(body.profile?.office&&body.op==='station'){
         const {resolveOfficeTurn}=await import('../lib/office-publication.mjs');
