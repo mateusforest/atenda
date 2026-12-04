@@ -33,10 +33,25 @@
         else if(button.hasAttribute('data-plan-day'))this.addEntry('marketing',undefined,this.marketingDay);
         else if(button.hasAttribute('data-create-art')){
           button.disabled=true;
-          try{const {openEditor}=await import('/marketing-editor.mjs');await openEditor(AtendaAuth.user.id,PortalSpaces.owner||AtendaAuth.user.id)}
+          try{
+            const {openEditor}=await import('/marketing-editor.mjs');
+            if(!this.isConnected)return;
+            await openEditor(AtendaAuth.user.id,PortalSpaces.owner||AtendaAuth.user.id,{
+              campaigns:this.entries().filter(r=>r.kind==='marketing'&&!r.done),
+              save:async post=>{
+                if(!this.isConnected)throw Error('Abra o editor novamente nesta empresa.');
+                try{this.doc=await this.request({...post,op:'schedule-post',rev:this.doc.rev})}
+                catch(error){if(error.status===409)this.doc=await this.request();throw error}
+                this.marketingMonth=post.plannedDate.slice(0,7);this.marketingDay=post.plannedDate;
+                if(this.isConnected)this.draw();
+              }
+            });
+          }
           catch{this.querySelector('[data-editor-status]').textContent='Não foi possível abrir o editor. Tente novamente.'}
           finally{button.disabled=false}
         }
+        else if(button.dataset.reviewCampaign)this.reviewCampaign(button.dataset.reviewCampaign);
+        else if(button.dataset.viewPost)this.viewPost(button.dataset.parent,button.dataset.viewPost);
         else if(button.dataset.kind)this.addEntry(button.dataset.kind);
         else if(button.dataset.campaign)this.addEntry('marketing',this.doc.state.records.find(r=>r.id===button.dataset.campaign));
         else if(button.dataset.complete)this.complete(button.dataset.complete);
@@ -66,7 +81,7 @@
     request(body){return PortalSpaces.request('spaces',this.mode,body,PortalSpaces.owner)}
     entries(){return this.doc.state.records.slice().sort((a,b)=>Number(a.done)-Number(b.done)||b.created-a.created)}
     draw(){
-      this.innerHTML=this.marketingOnly?this.marketing():this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="btn light" data-open-dot>Conversar com o Dot</button></header>'+customerHome():
+      this.innerHTML=this.marketingOnly?this.marketing():this.mode==='customer'?'<header class="dh-title"><h1>Visão geral</h1><button class="link" onclick="showFirstSteps()">Primeiros passos</button></header>'+customerHome():
 
         this.organizer()+(PortalSpaces.shared?'':'<details class="card pane"><summary>Planos e adicionais</summary><atenda-plans></atenda-plans><a href="/checkout">Abrir checkout</a></details>');
     }
@@ -76,7 +91,7 @@
       const active=()=>panel.isConnected&&dialog.open;
       const request=body=>PortalSpaces.request('spaces','marketing-integrations',body,PortalSpaces.owner);
       let current,busy=false;
-      const fields=[['openai','OpenAI','Chave de um projeto de IA.'],['editor','Editor MF','Chave da área de Marketing do Editor MF.']];
+      const fields=[['postiz','Postiz','Chave do Postiz Cloud da empresa. Conecte seu Instagram no Postiz.'],['openai','OpenAI','Chave de um projeto de IA.'],['editor','Editor MF','Chave da área de Marketing do Editor MF.']];
       try{current=await request()}catch(error){if(active())panel.querySelector('output').textContent=error.message;return}
       if(!active())return;
       panel.innerHTML=fields.map(([id,name,detail])=>`<form class="stack marketing-connection" data-provider="${id}">
@@ -201,7 +216,7 @@
         <section class="dh-agenda space-register marketing-register" id="space-register"><h2>Campanhas</h2>
           ${rows.length?'<ul>'+this.recordList(rows)+'</ul>':'<p class="dh-empty">Suas campanhas vão aparecer aqui.</p>'}<output role="status"></output></section>
         <details class="card pane marketing-tools"><summary>Integrações</summary><p>Conecte a IA e o Editor MF para apoiar a criação de campanhas.</p>
-          <p><strong>Instagram</strong> · Selecione Instagram no campo Canal para planejar as postagens na agenda. A publicação é feita no Instagram.</p>
+          <p><strong>Instagram</strong> · Conecte o perfil pelo Postiz. O Dot publica somente as postagens aprovadas, no horário escolhido.</p>
           <div class="actions"><button class="btn light" data-marketing-integrations>Gerenciar integrações</button>${this.localCampaigns()}</div></details>`;
     }
     marketingCalendar(rows,canPlan){
@@ -212,7 +227,8 @@
       const first=new Date(Date.UTC(year,month-1,1));
       const label=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(first);
       const posts=new Map();
-      for(const row of rows){
+      const calendarRows=rows.flatMap(campaign=>[campaign,...(campaign.posts||[]).map(post=>({...post,parent:campaign.id,title:campaign.title}))]);
+      for(const row of calendarRows){
         if(row.plannedDate?.startsWith(this.marketingMonth)){
           if(!posts.has(row.plannedDate))posts.set(row.plannedDate,[]);
           posts.get(row.plannedDate).push(row);
@@ -226,7 +242,33 @@
       return `<section class="card pane marketing-calendar"><div class="marketing-calendar-head"><div><h2>Agenda de publicações</h2><p>${esc(label)}</p></div><div class="actions"><button class="btn light" type="button" data-month-step="-1" aria-label="Mês anterior">‹</button><button class="btn light" type="button" data-month-step="1" aria-label="Próximo mês">›</button></div></div>
         <div class="marketing-days">${['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(day=>'<span>'+day+'</span>').join('')}${'<span aria-hidden="true"></span>'.repeat(first.getUTCDay())}${cells}</div>
         <div class="marketing-calendar-head"><h3>${this.marketingDay.split('-').reverse().join('/')}</h3>${canPlan?'<button class="btn light" type="button" data-plan-day>Planejar para este dia</button>':''}</div>
-        ${scheduled.length?'<ul class="marketing-scheduled">'+scheduled.map(row=>'<li><strong>'+esc(row.title)+'</strong><small>'+esc([row.plannedTime,row.channel,row.done?'Concluída':'Programada'].filter(Boolean).join(' · '))+'</small></li>').join('')+'</ul>':'<p class="muted">Nenhuma publicação programada.</p>'}</section>`;
+        ${scheduled.length?'<ul class="marketing-scheduled">'+scheduled.map(row=>'<li><strong>'+esc(row.title)+'</strong><small>'+esc([row.plannedTime,row.channel,row.parent?'Ver postagem':row.done?'Concluída':'Programada'].filter(Boolean).join(' · '))+'</small>'+(row.parent?'<button class="link" data-parent="'+esc(row.parent)+'" data-view-post="'+esc(row.id)+'">Ver peça e legenda</button>':'')+'</li>').join('')+'</ul>':'<p class="muted">Nenhuma publicação programada.</p>'}</section>`;
+    }
+    async reviewCampaign(campaign,id){
+      modal('Aprovar publicações','<section class="stack" data-approval><output role="status">Carregando revisão…</output></section>');
+      const panel=dc.querySelector('[data-approval]'),owner=PortalSpaces.owner;
+      try{
+        const {reviewInstagram}=await import('/instagram-review.mjs');
+        if(panel.isConnected)await reviewInstagram(panel,campaign,id,body=>PortalSpaces.request('spaces','internal',body,owner));
+      }catch(error){panel.textContent=error.message}
+    }
+    async viewPost(campaign,id){
+      modal('Publicação para Instagram','<section class="stack" data-post-detail><output role="status">Carregando peça…</output></section>');
+      const detail=dc.querySelector('[data-post-detail]');
+      try{
+        const {post,image}=await this.request({op:'view-post',campaign,id});
+        if(!detail.isConnected)return;
+        const url='data:image/jpeg;base64,'+image;
+        detail.innerHTML='<img style="max-height:42vh;max-width:100%;object-fit:contain" alt="Peça da campanha"><p style="white-space:pre-wrap"></p><a class="btn light" download="publicacao-instagram.jpg">Baixar imagem</a>';
+        detail.querySelector('img').src=url;detail.querySelector('a').href=url;
+        detail.querySelector('p').textContent=post.caption||'Peça sem legenda.';
+        if(!PortalSpaces.shared&&this.doc.canEdit!==false){
+          const review=document.createElement('button');
+          review.className='btn';review.textContent='Revisar postagem';
+          review.onclick=()=>this.reviewCampaign(campaign,id);
+          detail.append(review);
+        }
+      }catch(error){detail.textContent=error.message}
     }
     localCampaigns(){
       return ['localhost','127.0.0.1','[::1]'].includes(location.hostname)?'<a class="btn light" href="/editor-mf-local">Campanhas com Editor MF</a>':'';
@@ -237,7 +279,7 @@
         return '<li><div><small>'+job.name+'</small><strong>'+esc(row.title)+'</strong>'+(row.kind==='marketing'?['Responsável','Canal','Data prevista','Próxima ação'].map((label,i)=>{
           const value=[row.responsible,row.channel,[row.plannedDate?.split('-').reverse().join('/'),row.plannedTime].filter(Boolean).join(' às '),row.nextAction][i];
           return value?'<small>'+label+' · '+esc(value)+'</small>':'';
-        }).join(''):'')+'</div>'+(row.kind==='marketing'&&this.doc.canEdit!==false?'<button class="link" data-campaign="'+esc(row.id)+'" aria-label="Editar campanha '+esc(row.title)+'">Editar</button>':'')+
+        }).join(''):'')+(row.posts?.length&&!row.done&&!PortalSpaces.shared&&this.doc.canEdit!==false?'<button type="button" class="btn light" data-review-campaign="'+esc(row.id)+'">Revisar campanha</button>':'')+(row.posts||[]).map(post=>'<button type="button" class="link" data-parent="'+esc(row.id)+'" data-view-post="'+esc(post.id)+'">Ver peça · '+esc(post.plannedDate.split('-').reverse().join('/'))+' às '+esc(post.plannedTime)+'</button>').join('')+'</div>'+(row.kind==='marketing'&&this.doc.canEdit!==false?'<button class="link" data-campaign="'+esc(row.id)+'" aria-label="Editar campanha '+esc(row.title)+'">Editar</button>':'')+
           (detail?'<span>'+esc(detail)+'</span>':'')+(row.remindAt&&!row.done?'<small>Lembrete pelo WhatsApp · '+esc(when.format(new Date(row.remindAt)))+'</small>':'')+(row.kind==='expense'?'':row.done?'<small>Concluído</small>':this.doc.canEdit===false?'':'<button class="link" data-complete="'+esc(row.id)+'" aria-label="Concluir '+esc(row.title)+'">Concluir</button>')+'</li>';
       }).join('');
     }

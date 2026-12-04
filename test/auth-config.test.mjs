@@ -30,7 +30,7 @@ test('envia a recuperação em português com o link de redefinição do Supabas
   const config=parse(await readFile(new URL('../supabase/config.toml',import.meta.url),'utf8'));
   const recovery=config['auth.email.template.recovery.content_path'];
   const html=await readFile(new URL('../'+recovery,import.meta.url),'utf8');
-  assert.equal(config['auth.email.template.recovery.subject'],'Redefina sua senha na Atenda');
+  assert.equal(config['auth.email.template.recovery.subject'],'Redefina sua senha da Atenda');
   assert.match(html,/<html lang="pt-BR">/);
-  assert.match(html,/href="\{\{ \.ConfirmationURL \}\}"[^>]*>Criar nova senha<\/a>/);
+  assert.match(html,/href="\{\{ \.ConfirmationURL \}\}"[^>]*>Escolher nova senha<\/a>/);
 });

@@ -44,6 +44,8 @@ async function syncEditorSales(){
 http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Frame-Options','DENY');res.setHeader('X-Content-Type-Options','nosniff');
  const path=req.url.split('?')[0];
+ // Relatório do Grupo MF: chave própria, avaliada antes do login local e da prévia do Editor.
+ if(path==='/api/grupo-mf/relatorio'){const {default:report}=await import('./api/grupo-mf/relatorio.mjs');return report(req,res)}
  if(portalReceipt){
    const host='127.0.0.1:'+req.socket.localPort;
    if(req.headers.host!==host||req.headers.origin&&req.headers.origin!=='http://'+host){res.writeHead(403);return res.end()}
@@ -141,6 +143,8 @@ http.createServer(async(req,res)=>{
  pages.set('/portal-spaces.js','portal-spaces.js');
  pages.set('/dot-home.js','dot-home.js');
  pages.set('/marketing-editor.mjs','marketing-editor.mjs');
+ pages.set('/instagram-review.mjs','instagram-review.mjs');
+ pages.set('/panel-report.mjs','panel-report.mjs');
  pages.set('/portal-routes.js','portal-routes.js');
  pages.set('/dot-office.js','dot-office.js');
  pages.set('/office-reception.mjs','office-reception.mjs');

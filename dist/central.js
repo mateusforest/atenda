@@ -1,7 +1,7 @@
 const paths={home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',chat:'M4 4h16v13H9l-5 4z',agent:'M5 8h14v11H5z M12 4v4 M9 12h.1 M15 12h.1 M9 16h6',channel:'M7 3h10v18H7z M11 17h2',quotes:'M5 3h10l4 4v14H5z M8 11h8 M8 15h6',clock:'M12 3a9 9 0 1 0 .1 0 M12 7v5l3 2'};
 const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels={home:'Visão geral',chat:'Conversas',agent:'Dots',office:'Escritório dos Dots',channel:'WhatsApp',marketing:'Marketing',panel:'Meu painel',integrations:'Integrações',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
+const labels={home:'Visão geral',chat:'Conversas',agent:'Dots',office:'Escritório dos Dots',channel:'WhatsApp',marketing:'Marketing',panel:'Meu painel',settings:'Configurações'}, states=['Na fila','Com agente','Com equipe','Concluída'];
 const localDataKey='atenda.v1.'+AtendaAuth.user.id;
 const quickCompany=()=>AtendaAuth.user.user_metadata?.atenda_quick_start===true&&!PortalSpaces.shared;
 let data;try{data=JSON.parse(localStorage.getItem(localDataKey))}catch{}
@@ -13,7 +13,7 @@ const catalog = [
  {id:'suporte',name:'Durante a viagem',type:'Suporte ao viajante',description:'Recebe imprevistos com hospedagem, transporte ou serviços e aciona a equipe.',icon:'support',welcome:'Olá! Em qual cidade você está e o que aconteceu?',questions:['Qual serviço ou reserva foi afetado?','Quando você precisa de retorno da equipe?']},
  {id:'retorno',name:'Pós-viagem',type:'Relacionamento',description:'Coleta a avaliação da experiência e encaminha sugestões para a agência.',icon:'heart',welcome:'Que bom ter você de volta! Como foi sua viagem?',questions:['O que mais gostou ou gostaria que fosse diferente?','Deseja que um consultor entre em contato?']}
 ];
-Object.assign(paths,{plane:'m3 13 18-9-6 17-3-7-9-1z M12 14l9-10',support:'M4 14v-2a8 8 0 0 1 16 0v5a3 3 0 0 1-3 3h-3 M4 12h4v6H4z M16 12h4v6h-4z',heart:'M12 20 4 12C-1 4 8 1 12 7c4-6 13-3 8 5z'});
+Object.assign(paths,{connection:'M10 13a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-2 2 M14 11a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l2-2',profile:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2',plane:'m3 13 18-9-6 17-3-7-9-1z M12 14l9-10',support:'M4 14v-2a8 8 0 0 1 16 0v5a3 3 0 0 1-3 3h-3 M4 12h4v6H4z M16 12h4v6h-4z',heart:'M12 20 4 12C-1 4 8 1 12 7c4-6 13-3 8 5z'});
 data.extras??={};
 function activeCount(){return Number(data.enabled)+catalog.filter(a=>data.extras[a.id]?.active).length}
 function agentCard(a){
@@ -131,20 +131,47 @@ function configure(id,additional=false){
  const boostFields='<fieldset class="dot-boost"><legend>Raciocínio e consumo</legend><div class="dot-columns"><label class="field">Nível de raciocínio<select name="boostLevel"><option value="standard">Padrão</option><option value="boost">Boost</option></select></label><label class="field">Tokens por resposta<input type="number" required min="64" max="2048" step="1" name="boostLimit"></label></div><small>De 64 a 2.048 tokens de geração, incluindo raciocínio. A comparação faz duas gerações com o mesmo limite.</small><label class="field">Caso de teste<textarea data-boost-case rows="3" maxlength="1500" placeholder="Descreva o pedido do cliente"></textarea></label><div class="actions"><button type="button" class="btn light" data-run="one">Testar nível escolhido</button><button type="button" class="btn" data-run="both">Comparar Padrão e Boost</button></div><div data-boost-results aria-live="polite"></div></fieldset>';
  modal('Configurar Dot','<form id="memberForm" class="dot-editor">'+
    '<div class="editor-identity">'+dotAvatar(a)+'<div><small>'+esc(models[a.model].name)+'</small><h3>'+esc(a.name)+'</h3></div></div>'+
-   '<fieldset><legend>Identidade e objetivo</legend>'+modelChoice+
+   '<div class="editor-tabs" role="tablist" aria-label="Configuração do Dot">'+
+     [['identity','Identidade e objetivo'],['budget','Raciocínio e consumo'],['conversation','Apresentação na mesa']].map(([key,label])=>
+       '<button type="button" role="tab" id="tab-'+key+'" aria-controls="panel-'+key+'">'+label+'</button>').join('')+'</div>'+
+   '<section class="editor-panel" role="tabpanel" id="panel-identity" aria-labelledby="tab-identity"><fieldset><legend>Identidade e objetivo</legend>'+modelChoice+
    field('Nome no portal','name',a.name)+
    '<label class="field">Objetivo do Dot<textarea name="goal" maxlength="4000" rows="3" required>'+esc(a.goal)+'</textarea></label>'+
    '<button type="button" data-goal class="link">Usar objetivo do modelo</button>'+modelSettings+'</fieldset>'+
-   boostFields+officeIdentityFields(identity)+
+   '</section><section class="editor-panel" role="tabpanel" id="panel-budget" aria-labelledby="tab-budget" hidden>'+boostFields+
+   '</section><section class="editor-panel" role="tabpanel" id="panel-conversation" aria-labelledby="tab-conversation" hidden>'+officeIdentityFields(identity)+
    '<fieldset><legend>Roteiro da conversa</legend>'+field('Mensagem de abertura','greeting',a.greeting,true)+
    '<output class="preview" id="sample" aria-label="Prévia da abertura"></output>'+
    field('Próximas perguntas · uma por linha','question',a.question,true)+'</fieldset>'+
    '<fieldset><legend>Estilo de resposta</legend><div class="dot-columns">'+
    select('Tom de voz','tone',['Humanizado','Profissional','Firme'],a.tone)+select('Ritmo','pace',['Direto','Calmo'],a.pace)+'</div><small data-style></small></fieldset>'+
    '<fieldset><legend>Conhecimento e equipe</legend>'+field('Informações da empresa','knowledge',a.knowledge,true)+
-   field('Encaminhar para uma pessoa ao mencionar','handoff',a.handoff,true)+'<small>Separe os termos por vírgulas.</small></fieldset>'+
+   field('Encaminhar para uma pessoa ao mencionar','handoff',a.handoff,true)+'<small>Separe os termos por vírgulas.</small></fieldset></section>'+
    '<div class="editor-save"><output role="status" data-error></output><button class="btn" type="submit">'+(additional?'Salvar e ver contratação':'Salvar configuração')+'</button></div></form>');
  const form=document.querySelector('#memberForm');
+ const tabs=[...form.querySelectorAll('[role=tab]')];
+ function showPanel(active){
+   for(const tab of tabs){
+     const selected=tab===active;
+     tab.setAttribute('aria-selected',String(selected));
+     tab.tabIndex=selected?0:-1;
+     document.getElementById(tab.getAttribute('aria-controls')).hidden=!selected;
+   }
+ }
+ for(const [index,tab] of tabs.entries()){
+   tab.onclick=()=>showPanel(tab);
+   tab.onkeydown=e=>{
+     const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[e.key];
+     if(next===undefined)return;
+     e.preventDefault();showPanel(tabs[next]);tabs[next].focus();
+   };
+ }
+ showPanel(tabs[0]);
+ form.addEventListener('invalid',e=>{
+   if(e.target!==form.querySelector(':invalid'))return;
+   const panel=e.target.closest('[role=tabpanel]');
+   if(panel)showPanel(document.getElementById(panel.getAttribute('aria-labelledby')));
+ },true);
  {
    form.elements.boostLevel.value=boost.level;form.elements.boostLimit.value=boost.limit;
    const input=form.querySelector('[data-boost-case]'),results=form.querySelector('[data-boost-results]');
@@ -172,13 +199,17 @@ function configure(id,additional=false){
        }
        if(!saved||body){saved=v;dotCap.value=v.dotLimit;acctCap.value=v.accountLimit}
      }
-     refreshBudget=()=>loadCaps().catch(e=>status.textContent=e.message);
+     refreshBudget=async()=>{
+       try{await loadCaps();status.textContent='';apply.textContent='Aplicar limites mensais'}
+       catch(e){status.textContent=e.message;if(!saved)apply.textContent='Consultar limites novamente'}
+     };
      apply.disabled=true;refreshBudget().finally(()=>apply.disabled=false);
      apply.onclick=async()=>{
-       if(!saved||!dotCap.value||!acctCap.value||!dotCap.reportValidity()||!acctCap.reportValidity())return;
+       if(!saved){apply.disabled=true;try{await refreshBudget()}finally{apply.disabled=false}return}
+       if(!dotCap.value||!acctCap.value||!dotCap.reportValidity()||!acctCap.reportValidity())return;
        apply.disabled=true;
        try{await loadCaps({dotLimit:dotCap.valueAsNumber,accountLimit:acctCap.valueAsNumber,previousDot:saved.dotLimit,previousAccount:saved.accountLimit});status.textContent='Limites aplicados.'}
-       catch(e){status.textContent=e.message}finally{apply.disabled=false}
+       catch(e){status.textContent=e.message;if(e.status===409){saved=null;apply.textContent='Consultar limites novamente'}}finally{apply.disabled=false}
      };
    }
    for(const button of buttons)button.onclick=async()=>{
@@ -289,8 +320,10 @@ async function activateDialog(id){
      const button=e.currentTarget;button.disabled=true;
      try{
        await requestSeat(capture?'capture-confirm':'seat-confirm',id,q.id);
-       data.team=await teamStore.refresh();save();dialog.close();go('agent');if(capture)await openCapture(id);
-     }catch(error){modal('Confira a ativação',esc(error.message)+'<p>'+action('Consultar novamente',cmd('activateDialog',id))+'</p>')}
+       data.team=await teamStore.refresh();save();
+       if(!button.isConnected||!dialog.open){if(page==='agent')render();return}
+       dialog.close();go('agent');if(capture)await openCapture(id);
+     }catch(error){if(button.isConnected&&dialog.open)modal('Confira a ativação',esc(error.message)+'<p>'+action('Consultar novamente',cmd('activateDialog',id))+'</p>')}
    };
  }catch(e){if(stillOpen())modal('Ativação do agente',esc(e.message)+'<p><a href="/checkout'+(capture?'?captacao=1':'')+'">Ver assinatura</a></p>')}
 }
@@ -308,8 +341,7 @@ function tryMember(id,roleKey){
  }
  specialist={name:a.name,questions:AgentRules.questions(a.question)};
  trial={id:Math.max(0,...data.threads.map(t=>t.id))+1,name:'Contato de teste',status:1,agentName:a.name,messages:[[1,AgentRules.opening(a)]]};step=0;
- function draw(){Empresa.bindTrial(draw);modal(a.name,(Empresa.guidelines?'<details><summary>Orientações internas</summary><p>'+esc(Empresa.guidelines)+'</p></details>':'')+Empresa.agentTools(a)+bubbles(trial)+'<form id="trialForm" class="compose"><input name="message" aria-label="Resposta de teste" maxlength="500" required><button class="btn">Enviar</button></form>');document.querySelector('#trialForm').onsubmit=e=>{e.preventDefault();const msg=e.target.elements.message.value.trim();if(!msg)return;trial.messages.push([0,msg]);const handoff=AgentRules.requestsTeam(msg,a.handoff);
- if(!handoff&&Empresa.allowed(a.id).length&&/^(buscar|consultar|cadastrar)\b/i.test(msg)){Empresa.runForm('',a.id,msg.replace(/^\S+\s*/,''),draw,/^cadastrar/i.test(msg)?'write':'read');return}
+ function draw(){modal(a.name,(Empresa.guidelines?'<details><summary>Orientações internas</summary><p>'+esc(Empresa.guidelines)+'</p></details>':'')+bubbles(trial)+'<form id="trialForm" class="compose"><input name="message" aria-label="Resposta de teste" maxlength="500" required><button class="btn">Enviar</button></form>');document.querySelector('#trialForm').onsubmit=e=>{e.preventDefault();const msg=e.target.elements.message.value.trim();if(!msg)return;trial.messages.push([0,msg]);const handoff=AgentRules.requestsTeam(msg,a.handoff);
  const companyAnswer=Empresa.fact(msg);if(!handoff&&companyAnswer){trial.messages.push([1,companyAnswer]);draw();return}
  const detail=AgentRules.relevantFact(a.knowledge,msg);
  if(!handoff&&detail){trial.messages.push([1,detail]);draw();return}
@@ -353,17 +385,20 @@ Object.assign(paths, {
   diagonal: 'M6 18 18 6 M7 6h11v11',
   marketing: 'M3 11v4h4l10 4V5L7 9H3z M7 15l2 5h3 M20 10l2-1 M20 14l2 1',
   panel: 'M3 5h18v14H3z M9 5v14 M9 10h12',
-  integrations: 'M3 9h6v6H3z M15 3h6v6h-6z M15 15h6v6h-6z M9 12h3V6h3 M12 12v6h3',
   settings: 'M3 6h18 M3 12h18 M3 18h18 M7 3v6 M16 9v6 M9 15v6'
 });
 function nav() {
   if (data.threads.some(thread => thread.trip)) labels.quotes = 'Cotações';
-  const quick=quickCompany();
   const current = ['setup','office'].includes(page)?'agent':page;
-  document.querySelector('#nav').innerHTML = Object.entries(quick?{home:'Visão geral',chat:'Conversas',agent:'Meu Dot',channel:'WhatsApp',marketing:'Marketing',settings:'Configurações'}:labels).filter(([key])=>key!=='office'&&(key!=='marketing'||PortalSpaces.areas.internal)).map(([key, label]) => {
-    const indicator = key === 'channel' ? '<wa-session-indicator compact></wa-session-indicator>' : '';
-    return `<button type="button" class="sidebtn ${current === key ? 'on' : ''}" ${current === key ? 'aria-current="page"' : ''} onclick="go('${key}')">${icon(key)}<span>${label}</span>${indicator}</button>`;
-  }).join('');
+  function item(key){
+    const indicator=key==='channel'?'<wa-session-indicator compact></wa-session-indicator>':'';
+    return `<button type="button" class="sidebtn ${current===key?'on':''}" ${current===key?'aria-current="page"':''} onclick="go('${key}')">${icon(key)}<span>${labels[key]}</span>${indicator}</button>`;
+  }
+  const primary=['home','chat','agent','channel'];
+  if(PortalSpaces.areas.internal)primary.push('marketing');
+  const more=Object.keys(labels).filter(key=>!primary.includes(key)&&!['office','marketing'].includes(key));
+  document.querySelector('#nav').innerHTML=primary.map(item).join('')+
+    `<details class="company-menu-more" ${more.includes(current)?'open':''}><summary>Mais opções</summary>${more.map(item).join('')}</details>`;
 }
 function operationHeading(h,p){return '<header class="operation-heading">'+title(h,p)+'</header>'}
 function title(h,p){return '<h1>'+h+'</h1><p class="sub">'+p+'</p>'}
@@ -377,29 +412,22 @@ function openWhatsAppInbox(scope='all',chat=null){
   else if(scope!==panel.scope.value){panel.scope.value=scope;panel.changePage(1)}
 }
 function home(){return '<dot-home></dot-home>'}
-document.addEventListener('click',event=>{if(event.target.closest('[data-start-marketing]'))go('marketing')});
 function customerHome() {
-  const metrics = [
-    ['total', 'Conversas no WhatsApp', 'chat', 'all'],
-    ['waiting', 'Aguardando resposta', 'clock', 'waiting'],
-    ['answered', 'Respondidas', 'agent', 'answered']
-  ];
-  return `<p class="first-steps"><button type="button" class="link" onclick="showFirstSteps()">Primeiros passos</button></p><whatsapp-overview>
+  const actions=[['chat','Abrir atendimento'],['agent','Gerenciar equipe'],['channel','Ver conexão']];
+  if(PortalSpaces.areas.internal)actions.push(['marketing','Planejar campanha']);
+  return `<div class="company-launch" aria-label="Áreas da empresa" role="group">${actions.map(([key,hint])=>
+    `<button type="button" onclick="go('${key}')"><span class="launch-icon">${icon(key)}</span><strong>${labels[key]}</strong><small>${hint}</small></button>`).join('')}</div><whatsapp-overview>
     <section class="first-conversation" data-first-conversation hidden aria-labelledby="first-conversation-title">
       <img src="/assets/dot-avatar.webp" alt="" width="52" height="52">
       <div><h2 id="first-conversation-title"></h2><p></p></div>
       <button type="button" class="btn"></button>
     </section>
-    <section class="mini-office"><div class="mini-office-head"><h2>Atendimento no WhatsApp</h2><button type="button" class="btn light" onclick="go('agent')">${quickCompany()?'Meu Dot':'Gerenciar Dots'} <span aria-hidden="true">↗</span></button></div>
-    <div class="metrics">${metrics.map(([key,label,symbol,scope]) => `<button class="stat" onclick="openWhatsAppInbox('${scope}')"><span class="metric-label">${icon(symbol)}${label}</span><strong data-count="${key}">—</strong></button>`).join('')}</div></section>
-    ${additionalDotSlots()}
-    ${PortalSpaces.areas.internal?'<section class="card stack pane"><h2>Marketing</h2><p>Planeje campanhas e organize suas postagens.</p><div><button type="button" class="btn" data-start-marketing>Planejar campanha</button></div></section>':''}
     <section class="recent-desk">
       <div class="cardhead"><h2>Conversas recentes</h2><button class="link" data-open-recent>Ver na caixa de entrada →</button></div>
       <div class="recent-filters" role="group" aria-label="Filtrar conversas recentes">
-        <button data-scope="all" aria-pressed="true">Todas</button>
-        <button data-scope="waiting" aria-pressed="false">Aguardando resposta</button>
-        <button data-scope="answered" aria-pressed="false">Respondidas</button>
+        <button data-scope="all" aria-pressed="true">Todas <span data-count="total">—</span></button>
+        <button data-scope="waiting" aria-pressed="false">Aguardando resposta <span data-count="waiting">—</span></button>
+        <button data-scope="answered" aria-pressed="false">Respondidas <span data-count="answered">—</span></button>
       </div>
       <p class="wa-feedback" role="status">Consultando WhatsApp…</p><div class="wa-recent"></div>
     </section>
@@ -468,7 +496,7 @@ function replySetup(){
 }
 function channel(){
  return operationHeading('WhatsApp','Conecte o número e escolha o Dot que responde por ele.')+numberPicker(true)+
-   '<div class="company-channel-grid"><section class="card stack"><h2>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack"></wa-account-profile><wa-automatic-replies class="card stack"></wa-automatic-replies></div>';
+   '<div class="company-channel-grid"><section class="card stack"><h2 class="channel-heading"><span class="channel-emblem">'+icon('connection')+'</span>Conexão do número</h2><wa-session-indicator></wa-session-indicator></section><wa-account-profile class="card stack"></wa-account-profile><wa-automatic-replies class="card stack"></wa-automatic-replies></div>';
 }
 document.addEventListener('atenda-reply-setup',replySetup);
 function render(){
@@ -488,7 +516,7 @@ function render(){
    document.querySelector('.portal-name').textContent=PortalSpaces.shared?PortalSpaces.companyName||'Equipe':AtendaAuth.user.email;
    document.querySelector('#app').innerHTML=home();return;
  }
- document.querySelector(".portal-name").textContent=Empresa.company||data.workspace;nav();document.querySelector('#app').innerHTML=({home,chat:chats,marketing,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,integrations:Empresa.integrations,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
+ document.querySelector(".portal-name").textContent=Empresa.company||data.workspace;nav();document.querySelector('#app').innerHTML=({home,chat:chats,marketing,agent:teamPage,office:()=>'<dot-office></dot-office>',setup:agent,channel,quotes,settings:Empresa.settings,panel:Empresa.panel})[page]();if(page==='channel'||page==='chat')loadDotNumbers();if(page==='setup')agentForm.onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=f.get('name').trim(),greeting=f.get('greeting').trim();if(!name||!greeting){notice.textContent='Preencha os dois campos.';return}Object.assign(data,{name,greeting,enabled:f.has('enabled')});save();notice.textContent='Ajustes salvos.'}}
 function modal(title,html){dt.textContent=title;dc.innerHTML=html;if(!dialog.open)dialog.showModal();const b=dc.querySelector('.bubbles');if(b)b.scrollTop=b.scrollHeight}
 function bubbles(t){return '<div class="bubbles">'+t.messages.map(([out,msg])=>'<div class="bubble '+(out?'out':'')+'">'+esc(msg)+'</div>').join('')+'</div>'}
 function openThread(id){current=id;const t=data.threads.find(x=>x.id===id);modal(t.name,badge(t.status)+(t.agentName?' <span class="badge">'+esc(t.agentName)+'</span>':'')+(t.trip?'<button class="link" onclick="editQuote('+id+')">Ficha da viagem</button>':'')+bubbles(t)+(t.status===2?'<form class="compose" id="compose"><input name="text" maxlength="2000" required aria-label="Sua resposta" placeholder="Escreva uma resposta…"><button class="btn">Enviar</button></form><p style="margin-top:12px"><button class="link" onclick="statusTo(3)">Concluir atendimento</button></p>':'<button class="btn" onclick="statusTo(2)">'+(t.status===3?'Reabrir conversa':'Assumir atendimento')+'</button>'));const form=dc.querySelector('form');if(form)form.onsubmit=e=>{e.preventDefault();const v=form.elements.text.value.trim();if(v){t.messages.push([1,v]);save();render();openThread(id)}}}
@@ -531,7 +559,7 @@ Empresa.init().then(()=>{
 ;
 (()=>{
 const dock=document.querySelector('.dot-shell'), log=dock.querySelector('.dot-log'), chips=dock.querySelector('.dot-chips'), form=dock.querySelector('form'), input=form.querySelector('input'), toggle=document.querySelector('.dot-toggle');
-const shortcuts={settings:['Informações da empresa','Pagamentos'],panel:['Onde estão meus leads?','Cadastrar lead','Cadastrar cliente'],integrations:['Conectar API externa'],home:['Como está a fila?','Testar agente','Conectar WhatsApp'],chat:['Quem está esperando?','Resumo da fila'],agent:['Testar agente','Criar agente'],setup:['Configurar agente','Testar agente'],channel:['Como parear?','Resposta automática'],billing:['Qual a mensalidade?','Ver equipe'],quotes:['Ver cotações','Resumo da fila']};
+const shortcuts={settings:['Informações da empresa','Pagamentos'],panel:['Onde estão meus leads?','Cadastrar lead','Cadastrar cliente'],home:['Como está a fila?','Testar agente','Conectar WhatsApp'],chat:['Quem está esperando?','Resumo da fila'],agent:['Testar agente','Criar agente'],setup:['Configurar agente','Testar agente'],channel:['Como parear?','Resposta automática'],billing:['Qual a mensalidade?','Ver equipe'],quotes:['Ver cotações','Resumo da fila']};
 const fold=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const currentPage=()=>page==='setup'?'Configurar agente':labels[page]||'Visão geral';
 let previous='';
@@ -549,8 +577,7 @@ async function answer(topic){const team=data.team.filter(a=>!a.archived), first=
  }
  switch(topic){
  case 'settings':return ['Em Configurações você edita a empresa, o perfil e os dados de faturamento.',['Abrir configurações',()=>go('settings')]];
- case 'panel':return ['No Meu painel você encontra leads, clientes, documentos, tarefas e pagamentos.',['Abrir meu painel',()=>go('panel')]];
- case 'integrations':return ['Cadastre os endpoints do portal e escolha quem pode consultar ou enviar cadastros.',['Abrir integrações',()=>go('integrations')]];
+ case 'panel':return ['No Meu painel você pode consultar seus registros e exportar um relatório da seção em CSV.',['Abrir meu painel',()=>go('panel')]];
  case 'test':return first?['Podemos testar '+first.name+'. Responda como cliente para conferir a abertura e as perguntas seguintes.',['Testar '+first.name,()=>tryMember(first.id)]]:['Adicione um agente para começar.',['Adicionar agente',chooseModel]];
  case 'new':return ['Escolha o tipo de agente e personalize o nome, o objetivo e a primeira mensagem.',['Escolher tipo de agente',chooseModel]];
  case 'team':return ['Sua equipe tem '+team.length+' agente(s), com '+team.filter(a=>a.licensed&&!a.paused&&!a.needsBriefing).length+' ativo(s). Em Configurar, você pode ajustar as perguntas e o tom de voz.',['Gerenciar agentes',()=>go('agent')]];
@@ -561,7 +588,7 @@ async function answer(topic){const team=data.team.filter(a=>!a.archived), first=
  default:return ['Você está em '+currentPage()+'. Posso consultar a fila, mostrar sua equipe, iniciar um teste ou orientar a conexão do WhatsApp.']
  }}
 function route(q){
- if(/integrac|api externa|portal externo/.test(q))return 'integrations';
+ if(/relatorio|exportar/.test(q))return 'panel';
  if(/faturamento|senha|perfil|informacoes da empresa|configuracoes/.test(q))return 'settings';
  if(/leads?|clientes?|documento|pagamento|meu painel|tarefa/.test(q))return 'panel';
  if(/automatic|palavra.chave/.test(q))return 'auto';
