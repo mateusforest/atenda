@@ -1,3 +1,4 @@
+import {portalAction} from './worker-portal.mjs';
 import {randomBytes} from 'node:crypto';
 import {fault,privateJid,uuid} from '../lib/wa-transport.mjs';
 import {workerToken} from '../lib/official-channel.mjs';
@@ -9,7 +10,7 @@ const move=new RegExp('^remarcar ('+codePattern+') (?:para )?('+codePattern+')$'
 const formatter=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
 export const displayTime=ms=>formatter.format(ms)+' (Brasília)';
 async function checkSender(owner,channel){
-  const r=await fetch('https://atendadot.com/api/admin?action=agenda-check',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+  const r=await fetch(portalAction('agenda-check'),{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+workerToken('atenda-agenda-v1')},body:JSON.stringify({owner,channel})});
   if(!r.ok)throw Error('Agenda indisponível.');
   return (await r.json()).allowed===true;

@@ -1,8 +1,9 @@
+import {portalAction} from './worker-portal.mjs';
 import {fault,uuid} from '../lib/wa-transport.mjs';
 import {workerToken} from '../lib/official-channel.mjs';
 
 async function portalCheck(body){
-  const response=await fetch('https://atendadot.com/api/admin?action=finance-check',{method:'POST',redirect:'error',
+  const response=await fetch(portalAction('finance-check'),{method:'POST',redirect:'error',
     headers:{authorization:'Bearer '+workerToken('atenda-finance-v1'),'content-type':'application/json'},
     body:JSON.stringify(body),signal:AbortSignal.timeout(11000)});
   if(!response.ok)throw Error('Painel indisponível.');

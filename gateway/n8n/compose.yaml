@@ -20,11 +20,12 @@ services:
     image: ${ATENDA_WORKER_IMAGE:?}
     restart: unless-stopped
     user: "1000:1000"
-    entrypoint: ["node","/service/server.mjs"]
+    entrypoint: ["node","/service/n8n/server.mjs"]
     env_file: ./notices.env
     volumes:
-      - ./server.mjs:/service/server.mjs:ro
-      - ./handoffs.mjs:/service/handoffs.mjs:ro
+      - ./server.mjs:/service/n8n/server.mjs:ro
+      - ./handoffs.mjs:/service/n8n/handoffs.mjs:ro
+      - ../worker-portal.mjs:/service/worker-portal.mjs:ro
       - ${ATENDA_STATE_SOURCE:?}:/source:ro
       - ./state:/state
     networks: [queue, outbound]

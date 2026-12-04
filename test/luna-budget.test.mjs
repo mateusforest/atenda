@@ -7,7 +7,7 @@ import {localCompanyConnector} from './fixtures/local-wa-company.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {lunaBudget,meteredReply,automaticMeteredReply} from '../lib/luna-budget.mjs';
+import {lunaBudget,meteredReply,automaticMeteredReply,planReplies,maxReplyTokens} from '../lib/luna-budget.mjs';
 import {lunaReply} from '../lib/luna.mjs';
 
 function store(){
@@ -17,37 +17,92 @@ function store(){
     rows.set(path,{state,rev:randomUUID()});
   }};
 }
-test('reserva concorrente entre Dots, isolamento entre contas e virada do mês',async()=>{
+const standard=models.findIndex(m=>!m.premium),premium=models.findIndex(m=>m.premium);
+
+test('a franquia segue o plano: 3.000 respostas e mais 1.000 por Dot padrão adicional ativo',()=>{
+  const dot=(licensed=true,extra={})=>({id:randomUUID(),model:standard,licensed,...extra});
+  assert.equal(planReplies(undefined),3000);
+  assert.equal(planReplies({team:[dot()]}),3000);
+  const paid={seatContract:'atual'};
+  assert.equal(planReplies({team:[dot(),dot(true,paid),dot(true,paid)]},'atual'),5000);
+  assert.equal(planReplies({team:[dot(),dot(),dot(true,{seatContract:'anterior'}),dot(false,paid),dot(true,{...paid,archived:true}),dot(true,{...paid,model:premium})]},'atual'),3000);
+});
+
+test('limites antigos continuam valendo em tokens até a troca explícita para respostas',async()=>{
+  const owner=randomUUID(),id=randomUUID(),other=randomUUID(),db=store(),path='empresas/'+owner+'/consumo-luna.json';
+  const opts={...db,now:()=>Date.parse('2026-11-19T15:00:00Z'),allowance:async()=>3000};
+  await db.write(path,{month:'2026-11',limit:0,dots:{[id]:0,[other]:100},used:{[other]:72}},'');
+  const first=lunaBudget(owner,id,opts),second=lunaBudget(owner,other,opts);
+  assert.equal((await first.status()).accountLimit,0);
+  assert.equal((await first.reserve(512,'blocked')).answer.handoff,true);
+  await first.limits({previousAccount:0,previousDot:0,accountLimit:3000,dotLimit:1});
+  assert.equal((await second.reserve(512,'legacy')).grant,28);
+  assert.equal((await second.reserve(512,'at-limit')).answer.handoff,true);
+  assert.equal((await first.reserve(512,'new')).grant,512);
+});
+
+test('um Dot bloqueado continua com zero mesmo quando a conta tem saldo',async()=>{
+  const owner=randomUUID(),id=randomUUID(),db=store();
+  await db.write('empresas/'+owner+'/consumo-luna.json',{limit:50000,dots:{[id]:0}},'');
+  const budget=lunaBudget(owner,id,{...db,allowance:async()=>3000});
+  assert.equal((await budget.status()).dotLimit,0);
+  assert.equal((await budget.reserve(64,'nova')).answer.handoff,true);
+  assert.equal((await budget.status()).accountUsed,0);
+});
+
+test('o cliente só reduz os tetos; concorrência, isolamento entre contas e virada do mês',async()=>{
   let time=Date.parse('2026-12-01T02:59:00Z');
-  const deps={...store(),now:()=>time},owner=randomUUID(),id=randomUUID(),a=lunaBudget(owner,id,deps),b=lunaBudget(owner,randomUUID(),deps);
-  await a.limits({dotLimit:80,accountLimit:100,previousDot:10000,previousAccount:50000});
+  const deps={...store(),now:()=>time,allowance:async()=>3},owner=randomUUID(),id=randomUUID();
+  const a=lunaBudget(owner,id,deps),b=lunaBudget(owner,randomUUID(),deps);
+  assert.deepEqual(await a.status(),{month:'2026-11',plan:3,accountLimit:3,dotLimit:3,accountUsed:0,dotUsed:0,dotTokens:0,accountTokens:0});
+  await assert.rejects(a.limits({dotLimit:100000000,accountLimit:100000000,previousDot:3,previousAccount:3}),{status:400});
+  await assert.rejects(a.limits({dotLimit:4,accountLimit:3,previousDot:3,previousAccount:3}),{status:400});
+  await a.limits({dotLimit:1,accountLimit:2,previousDot:3,previousAccount:3});
+  await assert.rejects(a.limits({dotLimit:1,accountLimit:2,previousDot:3,previousAccount:3}),{status:409});
   const [r,s]=await Promise.all([a.reserve(78,'msg'),b.reserve(78,'other')]);
-  assert.equal(r.grant+s.grant,100);
-  assert.equal((await a.reserve(64,'none')).answer.handoff,true);
+  assert.equal(r.grant,78);assert.equal(s.grant,78);
+  assert.equal((await a.reserve(64,'dot-cheio')).answer.handoff,true,'teto do Dot');
+  assert.equal((await b.reserve(64,'conta-cheia')).answer.handoff,true,'teto da conta');
   assert.equal((await lunaBudget(randomUUID(),id,deps).status()).accountUsed,0);
   await a.finish(r.key,10,{text:'Resposta'});await a.finish(r.key,10,{text:'Resposta'});
   assert.equal((await a.reserve(78,'msg')).answer.text,'Resposta');
-  const remaining=await a.reserve(2048,'next');
-  assert.equal(remaining.grant,Math.min(70,100-s.grant-10));
-  await assert.rejects(a.limits({dotLimit:1,accountLimit:1,previousDot:10000,previousAccount:50000}),{status:409});
+  assert.equal((await a.status()).dotTokens,10);
   time+=120000;
-  await a.finish(remaining.key,1,{text:'OK'});
-  assert.deepEqual(await a.status(),{month:'2026-12',dotLimit:80,accountLimit:100,dotUsed:0,accountUsed:0});
+  assert.deepEqual(await a.status(),{month:'2026-12',plan:3,accountLimit:2,dotLimit:1,accountUsed:0,dotUsed:0,dotTokens:0,accountTokens:0});
 });
-test('Luna recebe o esforço e o saldo real, contabiliza raciocínio e encaminha sem nova geração no teto',async()=>{
-  const member={id:randomUUID(),boost:{level:'boost',limit:512}},owner=randomUUID(),budget=lunaBudget(owner,member.id,store());
-  await budget.limits({dotLimit:64,accountLimit:200,previousDot:10000,previousAccount:50000});
+
+test('cada resposta tem teto de tokens e falha sem geração não consome a franquia',async()=>{
+  const deps={...store(),allowance:async()=>2},budget=lunaBudget(randomUUID(),randomUUID(),deps);
+  assert.equal((await budget.reserve(100000000,'grande')).grant,maxReplyTokens);
+  assert.equal((await budget.reserve(1,'mínimo')).grant,16);
+  assert.equal((await budget.status()).dotUsed,2);
+  const other=lunaBudget(randomUUID(),randomUUID(),deps);
+  const ticket=await other.reserve(512,'falhou');
+  await other.finish(ticket.key,0,{handoff:true});
+  assert.equal((await other.status()).dotUsed,0,'nenhum token gerado');
+  const unknown=await other.reserve(512,'tempo-esgotado');
+  await other.finish(unknown.key,undefined,{handoff:true});
+  assert.equal((await other.status()).dotUsed,1,'consumo desconhecido permanece cobrado');
+});
+
+test('Luna recebe o esforço e o teto por resposta, e encaminha sem nova geração ao esgotar a franquia',async()=>{
+  const member={id:randomUUID(),boost:{level:'boost',limit:512}},owner=randomUUID(),budget=lunaBudget(owner,member.id,{...store(),allowance:async()=>3000});
+  await budget.limits({dotLimit:1,accountLimit:3000,previousDot:3000,previousAccount:3000});
   let calls=0;
   const generate=(p,h,opts)=>lunaReply(p,h,{...opts,request:async(url,init)=>{
-    const payload=JSON.parse(init.body);assert.equal(payload.reasoning.effort,'medium');assert.equal(payload.max_output_tokens,64);calls++;
+    const payload=JSON.parse(init.body);assert.equal(payload.reasoning.effort,'medium');assert.equal(payload.max_output_tokens,512);calls++;
     return Response.json({status:'completed',usage:{output_tokens:64,output_tokens_details:{reasoning_tokens:40}},output:[{type:'message',content:[{type:'output_text',text:'Olá!'}]}]});
   }});
   const opts={owner,member,profile:{},history:[{fromMe:false,text:'Preciso de ajuda'}],key:'teste',budget,generate};
   assert.equal((await meteredReply({...opts,event:'a'})).tokens,64);
   assert.equal((await meteredReply({...opts,event:'a'})).text,'Olá!');
   assert.equal((await meteredReply({...opts,event:'b'})).handoff,true);
-  assert.equal(calls,1);assert.equal((await budget.status()).dotUsed,64);
+  assert.equal(calls,1);
+  const status=await budget.status();assert.equal(status.dotUsed,1);assert.equal(status.dotTokens,64);
   assert.equal((await automaticMeteredReply({...opts,budget:{reserve:async()=>{throw Error('indisponível')}}})).handoff,true);
+  const missingKey=lunaBudget(owner,randomUUID(),{...store(),allowance:async()=>3000});
+  assert.equal((await meteredReply({...opts,key:'',event:'sem-chave',budget:missingKey,generate:lunaReply})).handoff,true);
+  assert.equal((await missingKey.status()).dotUsed,0,'sem chave, nada foi gerado nem cobrado');
 });
 
 test('Recepção encaminha para o Orçamento e o teto do Luna entrega o mesmo histórico à equipe',async()=>{
@@ -59,7 +114,7 @@ test('Recepção encaminha para o Orçamento e o teto do Luna entrega o mesmo hi
   const steps=team.map(a=>({id:a.id,role:models[a.model].key}));
   const config={flow:'recepcao',orders:{recepcao:steps}};
   const deps=store(),budget=lunaBudget(user.id,team[1].id,deps);
-  await budget.limits({dotLimit:64,accountLimit:500,previousDot:10000,previousAccount:50000});
+  await budget.limits({dotLimit:1,accountLimit:500,previousDot:3000,previousAccount:3000});
   let calls=0;
   const office=await localCompanyConnector({dir:mkdtempSync(join(tmpdir(),'luna-escala-')),user,team:()=>team,config,contacts:[{jid,name:'Nina'}],
     cloudReply:async(turn,history,owner,ctx)=>{

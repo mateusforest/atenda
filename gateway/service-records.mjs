@@ -1,3 +1,4 @@
+import {portalAction} from './worker-portal.mjs';
 import {createHash} from 'node:crypto';
 import {incomingTime} from './automatic.mjs';
 import {workerToken} from '../lib/official-channel.mjs';
@@ -28,7 +29,7 @@ export function acceptedHandoff(text,prior){
   return /(?:equipe|atendente|consultor)/i.test(prior||'')&&/\b(?:quero que (?:eles|elas|a equipe)|prefiro (?:eles|a equipe)|pode (?:me )?encaminhar|sim[, ]+pode (?:me )?(?:chamar|encaminhar))\b/i.test(text||'');
 }
 async function publish(owner,event){
-  const resp=await fetch('https://atendadot.com/api/admin?action=service-record',{method:'POST',redirect:'error',signal:AbortSignal.timeout(18000),headers:{authorization:'Bearer '+workerToken('atenda-crm-v1'),'content-type':'application/json'},body:JSON.stringify({owner,event})});
+  const resp=await fetch(portalAction('service-record'),{method:'POST',redirect:'error',signal:AbortSignal.timeout(18000),headers:{authorization:'Bearer '+workerToken('atenda-crm-v1'),'content-type':'application/json'},body:JSON.stringify({owner,event})});
   if(!resp.ok)throw fault(resp.status,'Sincronização do painel respondeu HTTP '+resp.status+'.');
 }
 export function serviceRecords({db,sessionId,gateway,voice,ownerId:tenantId,ownerEmail=process.env.WA_OWNER_EMAIL,save=publish}){
