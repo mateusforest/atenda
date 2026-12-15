@@ -7,6 +7,8 @@ import {promisesHandoff,teamQueueText} from '../dist/agent-rules.mjs';
 // Estados duradouros em que o Dot não pode responder esta conversa: a equipe assume.
 // 402 assinatura sem pagamento, 422 mensagem que o Dot não consegue ler, 423 Dot ou mesa indisponível.
 const teamStatuses=new Set([402,422,423]);
+// Depois de um dia sem resposta, a conversa perdeu o momento: uma pessoa decide como retomar.
+const staleAfter=24*3600000;
 const messageLimit=4000;
 export function fitMessage(text){
   if(text.length<=messageLimit)return text;
@@ -90,6 +92,10 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,b
               failure='Envio sem confirmação do WhatsApp. A conversa foi para a equipe conferir o histórico.';
               db.prepare('insert or replace into team_handoffs values(?,?,?,1)').run(sessionId,chat.jid,last.keyId);
             }
+            continue;
+          }
+          if(Date.now()-incomingTime(last.timestamp)>staleAfter){
+            db.prepare('insert or replace into team_handoffs values(?,?,?,1)').run(sessionId,chat.jid,last.keyId);
             continue;
           }
           const context=await execute({...args,op:'suggestContext',messageId:last.keyId});

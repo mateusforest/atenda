@@ -11,6 +11,8 @@ $node = (Get-Command node.exe).Source
 $worker = Join-Path $PSScriptRoot 'atendimento.mjs'
 $mutex = [Threading.Mutex]::new($false, 'Local\AtendaWhatsAppAtendimento')
 if (!$mutex.WaitOne(0)) { exit }
+$worker = '"--env-file=' + $portalFile + '" "--env-file=' + $envFile + '" "' + $worker + '"'
+$service = $null
 try {
     $gateway = $null
     while ($true) {
@@ -21,10 +23,14 @@ try {
         if (!$online -and (!$gateway -or $gateway.HasExited)) {
             $gateway = Start-Process -FilePath $node -ArgumentList 'iniciar-atenda.cjs' -WorkingDirectory $config.WA_AKG_DIR -WindowStyle Hidden -PassThru
         }
-        if ($online) {
-            & $node "--env-file=$portalFile" "--env-file=$envFile" $worker
+        # O atendimento roda em processo separado para este laco religar o gateway quando so ele cair.
+        if ($online -and (!$service -or $service.HasExited)) {
+            $service = Start-Process -FilePath $node -ArgumentList $worker -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru
         }
         Start-Sleep -Seconds 8
     }
-} finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
+} finally {
+    if ($service -and !$service.HasExited) { $service.Kill() }
+    $mutex.ReleaseMutex(); $mutex.Dispose()
+}
 
