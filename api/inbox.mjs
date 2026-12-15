@@ -64,6 +64,9 @@ export async function handleInbox(req,res,relay) {
         const agent=params.get('agent');
         if(!uuid.test(agent))throw fault(400,'Dot inválido.');
         command.agent=agent;
+        // O painel mostra a fila mesmo com a campanha pausada. Sem a mensalidade, a fila fica vazia.
+        const {captureLeads}=await import('../lib/capture-access.mjs');
+        command.phones=await captureLeads(user.id,agent).then(rows=>rows.map(row=>row.phone),()=>undefined);
       }
     } else if(req.method==='POST'){
       const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
@@ -81,12 +84,15 @@ export async function handleInbox(req,res,relay) {
           command.phone=phone;
         }
       }else if(body?.op==='captureConfigure'){
-        if(!uuid.test(body.agent)||typeof body.enabled!=='boolean'||typeof body.message!=='string'||body.message.length>1200)throw fault(400,'Configuração de captação inválida.');
+        if(!uuid.test(body.agent)||typeof body.enabled!=='boolean')throw fault(400,'Configuração de captação inválida.');
+        const {checkPlan,requireApproval}=await import('../lib/capture-plan.mjs');
+        const plan=body.plan?checkPlan(body.plan):undefined;
+        if(body.enabled&&plan)requireApproval(owner.id,body.agent,plan);
         if(body.enabled){
           const {captureContext}=await import('../lib/capture-access.mjs');
           await captureContext(owner.id,body.agent);
         }
-        command={op:'captureConfigure',owner,agent:body.agent,enabled:body.enabled,message:body.message};
+        command={op:'captureConfigure',owner,agent:body.agent,enabled:body.enabled,...(plan?{plan}:{})};
       }else if(body?.op==='editProfile'){
         if(!['picture','name','status'].includes(body.field)||typeof body.value!=='string'||body.value.length>(body.field==='picture'?190000:139))throw fault(400,'Perfil inválido.');
         command={op:'editProfile',owner,field:body.field,value:body.value};

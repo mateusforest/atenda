@@ -7,6 +7,8 @@ import {promisesHandoff,teamQueueText} from '../dist/agent-rules.mjs';
 // Estados duradouros em que o Dot não pode responder esta conversa: a equipe assume.
 // 402 assinatura sem pagamento, 422 mensagem que o Dot não consegue ler, 423 Dot ou mesa indisponível.
 const teamStatuses=new Set([402,422,423]);
+// Depois de um dia sem resposta, a conversa perdeu o momento: uma pessoa decide como retomar.
+const staleAfter=24*3600000;
 const messageLimit=4000;
 export function fitMessage(text){
   if(text.length<=messageLimit)return text;
@@ -28,7 +30,7 @@ export function incomingTime(time){
   const n=Number(time);
   return time!=null&&Number.isFinite(n)?(n<1e11?n*1000:n):Date.parse(time);
 }
-export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,bookingProcessed,officeDraft,draft=cloudDraft}){
+export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,bookingProcessed,officeDraft,campaign=()=>null,draft=cloudDraft}){
   const session=encodeURIComponent(sessionId);
   db.exec('create table if not exists automatic_agent(session text primary key,owner text,agent text,profile text,since integer,revision text)');
   db.exec('CREATE TABLE IF NOT EXISTS office_route(session TEXT,jid TEXT,revision TEXT,role TEXT,name TEXT,PRIMARY KEY(session,jid))');
@@ -75,6 +77,9 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,b
         try{
           const rows=await gateway('chat/'+session+'/'+encodeURIComponent(chat.jid));last=rows.at(-1);
           if(!last?.keyId||last.fromMe||!(incomingTime(last.timestamp)>=row.since))continue;
+          // Contato da captação: saída, conversa assumida por uma pessoa e número de aviso vêm antes de qualquer resposta.
+          const capture=campaign(),lead=capture?.observe(chat.jid,rows,{settled:true});
+          if(lead?.silent)continue;
           const mark=db.prepare('select active,message from team_handoffs where session=? and jid=?').get(sessionId,chat.jid);
           if(mark?.active||mark?.message===last.keyId)continue;
           const h=createHash('sha256').update(JSON.stringify([sessionId,chat.jid,last.keyId])).digest('hex');
@@ -89,9 +94,17 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,b
             }
             continue;
           }
+          if(Date.now()-incomingTime(last.timestamp)>staleAfter){
+            db.prepare('insert or replace into team_handoffs values(?,?,?,1)').run(sessionId,chat.jid,last.keyId);
+            continue;
+          }
           const context=await execute({...args,op:'suggestContext',messageId:last.keyId});
           // A conversa já está marcada para a equipe: uma falha no aviso não pausa o canal.
-          if(context.handoff){await toTeam().catch(e=>{if(e.status!==409)failure='O aviso de fila não foi confirmado pelo WhatsApp.'});continue}
+          if(context.handoff){
+            if(lead)capture.result(lead,{temperature:'quente',reason:'Pediu para falar com uma pessoa da equipe.',summary:String(last.content||'').slice(0,400),answers:[]});
+            await toTeam().catch(e=>{if(e.status!==409)failure='O aviso de fila não foi confirmado pelo WhatsApp.'});continue;
+          }
+          if(lead&&capture.heard(lead,context.context))continue;
           const booking=await reception?.({isCurrent:async()=>{
             const latest=(await gateway('chat/'+session+'/'+encodeURIComponent(chat.jid))).at(-1);
             return latest?.keyId===last.keyId&&!latest.fromMe&&current()?.revision===row.revision&&!db.prepare('SELECT active FROM team_handoffs WHERE session=? AND jid=?').get(sessionId,chat.jid)?.active;
@@ -102,11 +115,19 @@ export function automaticAgent({db,sessionId,ownerId,gateway,execute,reception,b
           const engine=profile.office&&officeDraft?officeDraft:draft;
           const contactJid=[chat.jid,last.remoteJid,last.senderJid].find(id=>/^\d{8,15}@s\.whatsapp\.net$/.test(id));
           const turnProfile={...profile,needsName:!!context.needsName,...(contactJid?{contactJid}:{})};
+          const plan=lead?.agent===row.agent?capture.conversation(lead):null;
+          if(plan)turnProfile.capture=plan;
           if(prior){turnProfile.previousRole=prior.role;turnProfile.previousIndex=prior.station_index}
-          const answer=booking||(context.text?context:await engine(turnProfile,context.context,owner.id,undefined,{agent:row.agent,event:requestId}));
+          const answer=booking||(context.text?context:await (plan?draft:engine)(turnProfile,context.context,owner.id,undefined,{agent:row.agent,event:requestId}));
           if(answer.station?.id)working={revision:row.revision,station:{id:answer.station.id,role:answer.station.role}};
+          if(plan&&answer.capture){
+            if(answer.capture.stop){capture.stop(lead);continue}
+            // O resultado é gravado antes do envio. Uma queda depois daqui não perde o lead quente.
+            capture.result(lead,answer.capture);
+          }
           const text=!answer.handoff&&promisesHandoff(answer.text)?'Você quer que eu encaminhe seu atendimento para a equipe?':fitMessage(answer.text);
           await execute({...args,op:'send',requestId,text,expectedMessageId:last.keyId,autoRevision:row.revision,station:answer.station,toTeam:answer.handoff===true});
+          if(plan&&answer.capture?.presentation)capture.queuePresentation(lead);
         }catch(e){
           if(e.status===409)continue;
           if(teamStatuses.has(e.status)&&requestId){

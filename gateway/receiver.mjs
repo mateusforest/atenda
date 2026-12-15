@@ -101,7 +101,7 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
       const chats=db.prepare('select jid,name from service_chat where session=? order by jid limit 40 offset ?').all(sessionId,cmd.offset||0);
       return {chats,since,automatic:automatic.status(),profile:automatic.activeProfile()};
     }
-    if(cmd.op==='captureStatus'&&capture)return capture.status(cmd.owner.id,cmd.agent);
+    if(cmd.op==='captureStatus'&&capture)return capture.status(cmd.owner.id,cmd.agent,cmd.phones);
     if(cmd.op==='captureConfigure'&&capture)return capture.configure(cmd);
     if(cmd.op==='automatic'&&automatic){
       const state=automatic.configure(cmd);
@@ -242,6 +242,8 @@ export function receiver({capture,db,gateway,session,sessionId,ownerEmail,ownerI
       }
       db.exec('COMMIT');
     }catch(error){db.exec('ROLLBACK');throw error}
+    // Quem respondeu pelo portal assumiu a conversa com o lead da campanha.
+    if(!cmd.autoRevision&&!postSale)capture?.takeover?.(cmd.jid,sent.key.id,history);
     return {keyId:sent.key.id};
   }
 }

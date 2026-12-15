@@ -32,7 +32,7 @@ async function publish(owner,event){
   const resp=await fetch(portalAction('service-record'),{method:'POST',redirect:'error',signal:AbortSignal.timeout(18000),headers:{authorization:'Bearer '+workerToken('atenda-crm-v1'),'content-type':'application/json'},body:JSON.stringify({owner,event})});
   if(!resp.ok)throw fault(resp.status,'Sincronização do painel respondeu HTTP '+resp.status+'.');
 }
-export function serviceRecords({db,sessionId,gateway,voice,ownerId:tenantId,ownerEmail=process.env.WA_OWNER_EMAIL,save=publish}){
+export function serviceRecords({db,sessionId,gateway,voice,ownerId:tenantId,ownerEmail=process.env.WA_OWNER_EMAIL,campaign,save=publish}){
   const session=encodeURIComponent(sessionId);
   db.exec('create table if not exists service_cursor(session text,jid text,stamp text,primary key(session,jid)); create table if not exists service_start(session text primary key,since integer)');
   const prior=db.prepare('select since from automatic_agent where session=?').get(sessionId);
@@ -55,6 +55,8 @@ export function serviceRecords({db,sessionId,gateway,voice,ownerId:tenantId,owne
           const digest=createHash('sha256').update(stamp).digest('hex');
           if(db.prepare('select stamp from service_cursor where session=? and jid=?').get(sessionId,chat.jid)?.stamp===digest)continue;
           const history=await gateway('chat/'+session+'/'+encodeURIComponent(chat.jid));
+          // Vale também com o atendimento automático pausado: quem pede para sair é bloqueado na hora.
+          campaign?.observe(chat.jid,history.map(r=>r.type==='AUDIO'?{...r,content:voice.state(chat.jid,r).transcript||''}:r));
           const rows=history.filter(r=>incomingTime(r.timestamp)>=since).map(r=>({...r,text:r.type==='AUDIO'?voice.state(chat.jid,r).transcript:r.content}));
           const last=rows.at(-1);
           if(!last)continue;

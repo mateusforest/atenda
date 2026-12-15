@@ -66,6 +66,31 @@ test('o conector atende sem navegador, preserva a fila e cancela rascunhos ultra
   db.close();
 });
 
+test('mensagem parada há mais de um dia vai para a equipe sem resposta automática',async t=>{
+  const start=Date.parse('2026-11-27T13:00:00Z'),day=86400000;
+  t.mock.timers.enable({apis:['Date'],now:start});
+  const owner={id:randomUUID(),email:'conta@example.test'},agent=randomUUID(),db=new DatabaseSync(':memory:'),sent=[];
+  const row=(jid,time)=>[jid,[{keyId:randomUUID(),fromMe:false,content:'Tenho uma dúvida',type:'TEXT',timestamp:time}]];
+  const now=start+18*day,old='5511911111111@s.whatsapp.net',recent='5511922222222@s.whatsapp.net';
+  const chats=new Map([row(old,start+1000),row(recent,now-12*3600000)]);
+  const gateway=async(path,body)=>{
+    if(path==='sessions')return [{sessionId:'s',status:'CONNECTED'}];
+    if(path.includes('inbox=waiting'))return {chats:[...chats].map(([jid,rows])=>({jid,time:rows.at(-1).timestamp}))};
+    const jid=decodeURIComponent(path.split('/')[2]);
+    if(path.endsWith('/send')){sent.push(jid);return {key:{id:randomUUID()}}}
+    return chats.get(jid);
+  };
+  const automatic=automaticAgent({db,sessionId:'s',gateway,execute:cmd=>execute(cmd),draft:async()=>({text:'Resposta.'})});
+  const execute=receiver({db,sessionId:'s',session:'s',ownerEmail:owner.email,automatic,gateway});
+  await execute({op:'automatic',mode:'enable',revision:'',owner,agent,profile:{name:'Dot',goal:'Orientar',greeting:'Olá'}});
+  t.mock.timers.setTime(now);
+  await automatic.tick();await automatic.tick();
+  assert.deepEqual([...new Set(sent)],[recent]);
+  assert.equal((await execute({op:'history',owner,jid:old})).withTeam,true);
+  assert.equal((await execute({op:'history',owner,jid:recent})).withTeam,false);
+  db.close();
+});
+
 test('pedidos de equipe e termos definidos pela empresa',()=>{
   for(const text of ['Pode me passar para um atendente?', 'Pode me transferir para a equipe?', 'Quero falar com alguém da equipe','Humano, por favor','Quero que a equipe me ajude','Equipe, por favor'])
     assert.equal(requestsTeam(text,''),true,text);

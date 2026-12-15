@@ -251,11 +251,11 @@ async function openCapture(id){
   if(!dot.licensed)return activateDialog(id);
   modal('Captação e Leads','<div class="capture-body stack"></div>');
   const box=dc.querySelector('.capture-body');
-  const contacts=document.createElement('button');contacts.type='button';contacts.className='btn light';contacts.textContent='Adicionar ou importar leads';
+  const contacts=document.createElement('button');contacts.type='button';contacts.className='btn light';contacts.textContent='Importar lista de contatos';
   box.before(contacts);contacts.onclick=async()=>{
     try{
       const {openLeadImport}=await import('/lead-import.mjs');
-      openLeadImport(modal,rows=>PortalSpaces.request('lead-import',null,{rows}),()=>openCapture(id));
+      openLeadImport(modal,list=>PortalSpaces.request('lead-import',null,list),()=>openCapture(id));
     }catch(e){box.textContent=e.message}
   };
   try{
@@ -270,25 +270,14 @@ async function openCapture(id){
         const state=await whatsappInboxRequest('?view=captureStatus&agent='+encodeURIComponent(id),{},ch);
         if(!box.isConnected||select.value!==ch)return;
         if(state.enabled&&state.agent!==id){area.textContent='Este número já está em captação com outro Dot.';return}
-        area.innerHTML='<form class="stack"><label class="field">Primeira mensagem<textarea required maxlength="1200" rows="4"></textarea></label>'+
-          '<p>Use {nome} para chamar o lead pelo nome. A captação inicia uma conversa por vez com novos leads autorizados do painel.</p>'+
-          '<div class="actions"><button class="btn" type="submit">'+(state.enabled?'Salvar mensagem':'Iniciar captação')+'</button>'+
-          (state.enabled?'<button type="button" class="btn light" data-stop>Pausar captação</button>':'')+
-          '<button type="button" class="btn light" data-leads>Ver leads</button></div><output role="status"></output></form>';
-        const form=area.querySelector('form'),out=form.querySelector('output');
-        form.querySelector('textarea').value=(state.agent===id&&state.message)||'Olá, {nome}! Você pediu contato da nossa equipe. Podemos conversar por aqui?';
-        const quota=state.monthly;
-        out.textContent=[state.issue,state.enabled?'Captação ativa':'Captação pausada',quota?quota.used+' de '+quota.limit+' contatos usados neste mês':'',
-          quota&&quota.used>=quota.limit?'Os envios poderão continuar no próximo mês.':'',(state.counts?.sent||0)+' enviado(s) neste número',
-          state.counts?.unconfirmed?state.counts.unconfirmed+' envio(s) sem confirmação':''].filter(Boolean).join(' · ');
-        const change=async enabled=>{
-          for(const b of form.querySelectorAll('button'))b.disabled=true;
-          try{await whatsappInboxRequest('',{method:'POST',body:JSON.stringify({op:'captureConfigure',agent:id,enabled,message:form.querySelector('textarea').value})},ch);await draw()}
-          catch(e){out.textContent=e.message;for(const b of form.querySelectorAll('button'))b.disabled=false}
-        };
-        form.onsubmit=e=>{e.preventDefault();change(true)};
-        if(form.querySelector('[data-stop]'))form.querySelector('[data-stop]').onclick=()=>change(false);
-        form.querySelector('[data-leads]').onclick=()=>{dialog.close();Empresa.openLeads()};
+        const {drawCampaign}=await import('/capture-ui.mjs');
+        if(!box.isConnected||select.value!==ch)return;
+        drawCampaign(area,{id,state,
+          resource:body=>PortalSpaces.request('capture',null,{...body,agent:id}),
+          configure:body=>whatsappInboxRequest('',{method:'POST',body:JSON.stringify({op:'captureConfigure',agent:id,...body})},ch),
+          redraw:async note=>{await draw();if(note&&area.isConnected)area.querySelector('[data-result]').textContent=note},
+          openLeads:()=>{dialog.close();Empresa.openLeads()},
+          openChat:jid=>{dialog.close();selectedWhatsApp=ch;location.hash='conversa='+encodeURIComponent(jid)}});
       }catch(e){if(box.isConnected&&select.value===ch)area.textContent=e.message}
     };
     select.onchange=draw;
