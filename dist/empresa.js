@@ -146,14 +146,16 @@ const Empresa = (() => {
     else fields+=sel('Contato relacionado','related',{'':'Sem vínculo',...Object.fromEntries(state.records.filter(x=>['clients','leads'].includes(x.section)).map(x=>[x.id,x.name]))},r.related);
     if(r.leadSource?.title)fields+='<p>Campanha de origem · '+esc(r.leadSource.title)+'</p>';
     if(r.leadInterest)fields+='<p>Interesse informado · '+esc(r.leadInterest)+'</p>';
-    if(s==='leads')fields+='<label class="capture-consent"><input type="checkbox" name="captureConsent" '+(r.captureConsent?'checked':'')+'> Este contato autorizou receber mensagens comerciais neste WhatsApp. Informe o telefone com + e o código do país, por exemplo +55 11 99999-0000.</label>';
+    if(r.captureResult)fields+='<p><strong>Captação · '+esc(({quente:'Quente',morno:'Morno',frio:'Frio'})[r.captureResult.temperature]||'')+'</strong> '+esc(r.captureResult.reason||'')+'</p>'+(r.captureResult.summary?'<p>'+esc(r.captureResult.summary)+'</p>':'');
+    if(r.optOut)fields+='<p>Este contato pediu para não receber mensagens e está bloqueado na captação.</p>';
+    else if(s==='leads')fields+='<label class="capture-consent"><input type="checkbox" name="captureConsent" '+(r.captureConsent?'checked':'')+'> Este contato autorizou receber mensagens comerciais neste WhatsApp. Informe o telefone com DDD.</label>';
     if(s==='payments')fields+=fld('Valor (R$)','amount',r.amount,'number','required min="0" step=".01"');
     if(s==='documents')fields+=r.file?btn('Baixar '+r.file.name,'download',r.file.id):'<label class="field">Arquivo de até 2 MB<input type="file" name="attachment" required></label>';
     if(r.waSummary)fields+='<details open><summary>Solicitação pelo WhatsApp</summary><p style="white-space:pre-line">'+esc(r.waSummary)+'</p></details>';
     if(r.waNotice?.jid)fields+='<a class="btn light" href="/portal#conversa='+encodeURIComponent(r.waNotice.jid)+'" target="_blank" rel="noopener">Abrir conversa no WhatsApp da Atenda</a>';
     fields+=fld('Observações','notes',r.notes,'area');
     modal((id?'Editar ':'Adicionar ')+(singular[s]||'registro'),'<form class="stack" id="ws-record">'+fields+(s==='leads'&&id?btn('Converter em cliente','convert',id):'')+submit('Salvar')+'</form>');
-    const f=document.getElementById('ws-record');if(s==='leads')f.elements.contact.oninput=()=>{f.elements.captureConsent.checked=false};
+    const f=document.getElementById('ws-record');if(f.elements.captureConsent)f.elements.contact.oninput=()=>{f.elements.captureConsent.checked=false};
     f.onsubmit=e=>{e.preventDefault();progress(f,async()=>{
       const value=Object.fromEntries(new FormData(f)),file=value.attachment;delete value.attachment;
       if(file?.size){if(file.size>2*1024*1024)throw Error('O limite é de 2 MB por arquivo.');const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)});value.upload={name:file.name,data}}

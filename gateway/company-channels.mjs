@@ -14,11 +14,11 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official,o
   function open(sessionId,email,ownerId,agent=''){
     const session=encodeURIComponent(sessionId);
     const voice=voiceService(db,sessionId);
-    const automatic=automaticAgent({db,gateway,sessionId,ownerId,officeDraft,bookingProcessed:(owner,id)=>agenda.processed(owner,id),reception:args=>agenda.reception({...args,session:sessionId,channel:agent}),execute:cmd=>execute(cmd)});
+    const automatic=automaticAgent({db,gateway,sessionId,ownerId,officeDraft,bookingProcessed:(owner,id)=>agenda.processed(owner,id),reception:args=>agenda.reception({...args,session:sessionId,channel:agent}),execute:cmd=>execute(cmd),campaign:()=>capture});
     const capture=captureAgent({db,sessionId,gateway,automatic});
     const execute=receiver({capture,db,gateway,session,sessionId,ownerEmail:email,ownerId,automatic,voice,
       official:sessionId===legacySession?official:undefined,crmIssue:()=>crm.issue()});
-    const crm=serviceRecords({db,gateway,sessionId,ownerId,ownerEmail:email,voice});
+    const crm=serviceRecords({db,gateway,sessionId,ownerId,ownerEmail:email,voice,campaign:capture});
     const channel={execute,automatic,crm,capture};
     channels.set(sessionId,channel);
     return channel;
@@ -35,8 +35,15 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official,o
     if(owner.email.toLowerCase()===legacyEmail.toLowerCase())return legacySession;
     return db.prepare('SELECT session FROM company_channels WHERE owner_id=?').get(owner.id)?.session;
   }
-  const finance=financialNotices({db,gateway,resolve});
-  const agenda=appointments({db,gateway,resolve});
+  // Lembretes e cobranças são automáticos: a captação não pode confundi-los com uma pessoa assumindo a conversa.
+  db.exec('CREATE TABLE IF NOT EXISTS system_messages(key_id TEXT PRIMARY KEY)');
+  const recorded=async(...args)=>{
+    const reply=await gateway(...args);
+    if(reply?.key?.id)db.prepare('INSERT OR IGNORE INTO system_messages VALUES(?)').run(reply.key.id);
+    return reply;
+  };
+  const finance=financialNotices({db,gateway:recorded,resolve});
+  const agenda=appointments({db,gateway:recorded,resolve});
   async function execute(cmd){
     if(cmd.op==='health')return legacy.execute(cmd);
     const owner=cmd.owner;
@@ -82,6 +89,7 @@ export function companyChannels({db,gateway,legacySession,legacyEmail,official,o
     }
     return channel.execute(cmd);
   }
-  return {execute,agendaTick:agenda.tick,financeTick:finance.tick,tick(){return Promise.all(Array.from(channels.values(),c=>Promise.all([c.automatic.tick(),c.capture.tick()])))},
+  return {execute,agendaTick:agenda.tick,financeTick:finance.tick,tick(){return Promise.all(Array.from(channels.values(),c=>c.automatic.tick()))},
+    captureTick(){return Promise.all(Array.from(channels.values(),c=>c.capture.tick()))},
     sync(){return Promise.all(Array.from(channels.values(),c=>c.crm.sync()))}};
 }

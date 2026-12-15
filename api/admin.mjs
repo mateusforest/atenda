@@ -132,6 +132,11 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
       if(body.owner){
         if(!body.turn?.agent)return send(200,budgetHandoff());
         const member=await budgetMember(body.owner,body.turn.agent,{active:true});
+        if(body.profile?.capture){
+          const [{captureReply},{captureMember,companyName}]=await Promise.all([import('../lib/capture-ai.mjs'),import('../lib/capture-campaign.mjs')]);
+          body.profile.capture.company=await companyName(body.owner);
+          return send(200,await automaticMeteredReply({owner:body.owner,member:captureMember(member),profile:body.profile,history:body.history,key,event:body.turn.event,generate:captureReply}));
+        }
         return send(200,await automaticMeteredReply({owner:body.owner,member,profile:body.profile,history:body.history,key,event:body.turn.event}));
       }
       return send(200,await lunaReply(body.profile,body.history,{key}));
@@ -149,6 +154,14 @@ export default async function admin(req,res,{localEditor=false,signupLimit=signu
       if(!isWorker(req.headers.authorization,'atenda-capture-v1'))throw fault(401,'Acesso restrito.');
       const {captureLeads}=await import('../lib/capture-access.mjs');
       return send(200,{leads:await captureLeads(body.owner,body.agent)});
+    }
+    if(['capture-message','capture-events','capture-file'].includes(action)&&req.method==='POST'){
+      if(!isWorker(req.headers.authorization,'atenda-capture-v1'))throw fault(401,'Acesso restrito.');
+      const {campaignMessage,campaignEvents,presentationFile}=await import('../lib/capture-campaign.mjs');
+      if(action==='capture-message')return send(200,await campaignMessage(body));
+      if(action==='capture-events')return send(200,await campaignEvents(body));
+      const file=await presentationFile(body);
+      res.statusCode=200;res.setHeader('Content-Type','application/pdf');return res.end(file);
     }
     if(action==='delivery'&&req.method==='POST'){
       if(!isWorker(req.headers.authorization))throw fault(401,'Acesso restrito.');

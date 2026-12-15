@@ -4,6 +4,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {companyChannels} from '../gateway/company-channels.mjs';
 import {captureAgent} from '../gateway/capture.mjs';
+import {approvalFor,checkPlan} from '../lib/capture-plan.mjs';
+import {defaultPlan,stopNotice} from '../dist/capture-rules.mjs';
 import {captureLeads} from '../lib/capture-access.mjs';
 import {companyTeam} from '../lib/company-team.mjs';
 import {activateSeat} from '../lib/stripe-seats.mjs';
@@ -107,6 +109,14 @@ test('captação considera liberação comercial, modelo, telefone autorizado e 
   archived=false;access='requested';await assert.rejects(captureLeads(owner,agent,read),{status:403});
 });
 
+process.env.WA_BRIDGE_SECRET='ab'.repeat(32);
+let clock=Date.parse('2026-12-15T15:00:00Z');
+const daytime=()=>clock+=16000;
+function campaign(owner,agent){
+  const plan={...defaultPlan('2026-12-01'),message:'Olá, {nome}'};
+  plan.approach={...plan.approach,goal:'Conversar',offer:'Atendimento'};
+  return {...plan,approval:approvalFor(owner,agent,checkPlan(plan))};
+}
 test('captação não repete primeiro contato após resultado incerto, reinício ou troca de número',async()=>{
   const db=new DatabaseSync(':memory:'),agent=randomUUID(),owner={id:randomUUID()};
   const leads=async()=>[{phone:'5511900000000',name:'Teste'}];
@@ -115,18 +125,19 @@ test('captação não repete primeiro contato após resultado incerto, reinício
   function open(sessionId){
     const gateway=async(path,body)=>{
       if(path==='sessions')return [{sessionId,status:'CONNECTED'}];
+      if(path.endsWith('/check'))return {results:[{exists:true,jid:body.numbers[0]+'@s.whatsapp.net'}]};
       if(path.startsWith('chat/'))return [];
-      assert.equal(body.message.text,'Olá, Teste');sends++;
+      assert.match(body.message.text,/^Olá, Teste/);sends++;
       if(fail)throw Error('timeout');return {key:{id:'ok'}};
     };
-    const c=captureAgent({db,sessionId,automatic,gateway,leads});
-    c.configure({owner,agent,enabled:true,message:'Olá, {nome}'});return c;
+    const c=captureAgent({db,sessionId,automatic,gateway,leads,now:daytime,publish:async()=>{},compose:async()=>({text:'Olá, Teste '+stopNotice})});
+    c.configure({owner,agent,enabled:true,plan:campaign(owner.id,agent)});return c;
   }
   const first=open('um');await Promise.all([first.tick(),first.tick()]);
   assert.equal(first.status().counts.unconfirmed,1);
   fail=false;const restarted=open('um');await restarted.tick();
   assert.throws(()=>open('dois'),{status:409});
-  restarted.configure({owner,agent,enabled:false,message:'Olá, {nome}'});
+  restarted.configure({owner,agent,enabled:false});
   await open('dois').tick();assert.equal(sends,1);
   owner.id=randomUUID();const other=open('tres');active=null;await other.tick();assert.equal(sends,1);
   active=agent;await other.tick();assert.equal(sends,2);assert.equal(other.status().counts.sent,1);
@@ -157,10 +168,10 @@ test('o premium só usa a liberação do próprio Dot e não gera uma vaga Strip
 test('perda da liberação pausa o envio e outro Dot não altera uma captação ativa',async()=>{
   const db=new DatabaseSync(':memory:'),agent=randomUUID(),owner={id:randomUUID()};
   const gateway=async path=>{assert.equal(path,'sessions');return [{sessionId:'local',status:'CONNECTED'}]};
-  const campaign=captureAgent({db,gateway,sessionId:'local',automatic:{status:()=>({agent})},
+  const running=captureAgent({db,gateway,sessionId:'local',automatic:{status:()=>({agent})},now:daytime,
     leads:async()=>{throw Object.assign(Error('Liberação suspensa'),{status:403})}});
-  campaign.configure({owner,agent,enabled:true,message:'Olá'});
-  assert.throws(()=>campaign.configure({owner,agent:randomUUID(),enabled:false,message:''}),{status:409});
-  await campaign.tick();
-  assert.equal(campaign.status().enabled,false);assert.match(campaign.status().issue,/suspensa/);db.close();
+  running.configure({owner,agent,enabled:true,plan:campaign(owner.id,agent)});
+  assert.throws(()=>running.configure({owner,agent:randomUUID(),enabled:false}),{status:409});
+  await running.tick();
+  assert.equal(running.status().enabled,false);assert.match(running.status().reason,/suspensa/);db.close();
 });

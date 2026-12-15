@@ -18,7 +18,7 @@ async function gateway(path,body,method=body?'POST':'GET'){
   const multipart=body instanceof FormData;
   const res=await fetch(new URL('/api/'+path,origin),{method,redirect:'error',
     headers:{'X-API-Key':WA_AKG_API_KEY,...(multipart?{}:{'Content-Type':'application/json'})},
-    body:multipart?body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(11000)});
+    body:multipart?body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(multipart?60000:11000)});
   if(!res.ok)throw Object.assign(fault(502,'O WA-AKG respondeu HTTP '+res.status+'.'),{gatewayStatus:res.status});
   const payload=await res.json();
   if(payload.status===false)throw fault(502,'O WA-AKG recusou a operação.');
@@ -31,6 +31,7 @@ const officeDraft=process.env.ATENDA_OFFICE_ENGINE==='local'
 const channels=companyChannels({db,gateway,legacySession:WA_AKG_SESSION,legacyEmail:WA_OWNER_EMAIL,official,officeDraft});
 supervise(channels.sync,12000,'Falha ao sincronizar o atendimento.');
 supervise(channels.tick,5000,'Falha ao processar os agentes de atendimento.');
+supervise(channels.captureTick,5000,'Falha ao processar a captação.');
 supervise(official.tick,12000,'Falha ao processar o suporte oficial.');
 supervise(official.tickReminders,1000,'Falha ao processar os lembretes.');
 supervise(channels.financeTick,5000,'Falha no processamento dos avisos financeiros.');

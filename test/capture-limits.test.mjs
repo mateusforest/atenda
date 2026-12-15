@@ -6,11 +6,19 @@ import {mkdtempSync,rmSync,rmdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {captureAgent} from '../gateway/capture.mjs';
+import {approvalFor,checkPlan} from '../lib/capture-plan.mjs';
+import {defaultPlan,stopNotice} from '../dist/capture-rules.mjs';
+
+process.env.WA_BRIDGE_SECRET='ab'.repeat(32);
 
 const oldSchema=`CREATE TABLE capture_settings(session TEXT PRIMARY KEY,owner TEXT,agent TEXT,message TEXT,enabled INTEGER);
   CREATE TABLE capture_delivery(owner TEXT,phone TEXT,session TEXT,agent TEXT,state TEXT,created INTEGER,PRIMARY KEY(owner,phone));`;
 const owner={id:randomUUID()},agent=randomUUID();
-const cfg=(enabled=true)=>({owner,agent,enabled,message:'Olá, {nome}'});
+const plan={...defaultPlan('2026-11-01'),message:'Olá, {nome}'};
+plan.approach={...plan.approach,goal:'Conversar',offer:'Atendimento'};
+Object.assign(plan.schedule,{days:[0,1,2,3,4,5,6],from:'08:00',to:'20:00',perDay:50,interval:3,gradual:false});
+plan.approval=approvalFor(owner.id,agent,checkPlan(plan));
+const cfg=(enabled=true)=>({owner,agent,enabled,...(enabled?{plan}:{})});
 
 test('migração preserva números e mensagens e mantém uma campanha ativa por conta e Dot',()=>{
   const db=new DatabaseSync(':memory:');
@@ -43,10 +51,10 @@ test('reserva compartilhada, troca de número e virada de mês em São Paulo pre
   const db1=new DatabaseSync(path),db2=new DatabaseSync(path);
   try{
     db1.exec(oldSchema);
-    let time=Date.UTC(2026,11,1,2,59); // 30/11, 23h59 em São Paulo
+    let time=Date.UTC(2026,10,30,22,59); // 30/11, 19h59 em São Paulo
     const seed=db1.prepare('INSERT INTO capture_delivery VALUES(?,?,?,?,?,?)');
     db1.exec('BEGIN');
-    for(let i=0;i<299;i++)seed.run(owner.id,'55119000'+String(i).padStart(5,'0'),'antigo',agent,i===0?'unconfirmed':'sent',time-60000);
+    for(let i=0;i<299;i++)seed.run(owner.id,'55119000'+String(i).padStart(5,'0'),'antigo',agent,i===0?'unconfirmed':'sent',time-3*86400000);
     seed.run(owner.id,'551130000001','antigo',agent,'existing',time);
     seed.run(owner.id,'551130000002','antigo',agent,'sent',Date.UTC(2026,10,1,2,59));
     seed.run(owner.id,'551130000003','outro',randomUUID(),'sent',time);
@@ -55,8 +63,9 @@ test('reserva compartilhada, troca de número e virada de mês em São Paulo pre
 
     const sends=[];
     const open=(db,sessionId,contacts,history=async()=>[])=>captureAgent({db,sessionId,automatic:{status:()=>({agent})},
-      now:()=>time,leads:async()=>contacts.map(phone=>({phone,name:'Teste'})),gateway:async(path)=>{
+      now:()=>time,leads:async()=>contacts.map(phone=>({phone,name:'Teste'})),compose:async()=>({text:'Olá\n\n'+stopNotice}),publish:async()=>{},gateway:async(path,body)=>{
         if(path==='sessions')return [{sessionId,status:'CONNECTED'}];
+        if(path.endsWith('/check'))return {results:[{exists:true,jid:body.numbers[0]+'@s.whatsapp.net'}]};
         if(path.startsWith('chat/'))return history();
         assert.ok(path.startsWith('messages/'));sends.push(path);
         throw Error('sem confirmação do gateway');
@@ -84,7 +93,7 @@ test('reserva compartilhada, troca de número e virada de mês em São Paulo pre
     const restored=open(db1,'dedicado',phones);
     await restored.tick();assert.equal(sends.length,1);
     assert.equal(restored.status().monthly.used,300);
-    time+=60000; // 01/12, 00h00
+    time=Date.UTC(2026,11,1,11,0); // 01/12, 8h00
     assert.equal(restored.status().monthly.used,0);
     await restored.tick();
     assert.equal(sends.length,2);
